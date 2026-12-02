@@ -1,0 +1,23 @@
+package main
+import("flag";"log";"net";"net/http";"time"
+ "github.com/ityuan/goPay/apps/api/admin"
+ "github.com/ityuan/goPay/pkg/bootstrap"
+ "github.com/ityuan/goPay/pkg/rpcwire"
+)
+func main(){
+ addr:=flag.String("listen","127.0.0.1:8080","loopback HTTP address")
+ system:=flag.String("system","127.0.0.1:9101","system RPC")
+ merchant:=flag.String("merchant","127.0.0.1:9102","merchant RPC")
+ channel:=flag.String("channel","127.0.0.1:9103","channel RPC")
+ internal:=flag.String("internal-key","./secrets/internal.key","private RPC key")
+ flag.Parse()
+ host,_,e:=net.SplitHostPort(*addr);if e!=nil||net.ParseIP(host)==nil||!net.ParseIP(host).IsLoopback(){log.Fatal("development API must bind to loopback")}
+ k,e:=bootstrap.Key(*internal);if e!=nil{log.Fatal(e)}
+ clients:=map[string]rpcwire.Client{}
+ for name,address:=range map[string]string{"system":*system,"merchant":*merchant,"channel":*channel}{
+  c,e:=rpcwire.Dial(address,k);if e!=nil{log.Fatal(e)};defer c.Conn.Close();clients[name]=c
+ }
+ // Explicit HTTP limits and no request-body logging (credentials).
+ s:=http.Server{Addr:*addr,Handler:&admin.Gateway{Clients:clients},ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:20*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16*1024}
+ log.Fatal(s.ListenAndServe())
+}

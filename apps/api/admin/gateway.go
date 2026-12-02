@@ -1,0 +1,109 @@
+package admin
+import(
+ "context"
+ "encoding/json"
+ "io"
+ "mime"
+ "net/http"
+ "strings"
+ "sync"
+ "time"
+
+ "github.com/ityuan/goPay/apps/rpc/system"
+ "github.com/ityuan/goPay/pkg/rpcwire"
+ "google.golang.org/grpc/codes"
+ "google.golang.org/grpc/status"
+)
+type Route struct{Service,Permission string;Root bool}
+var routes=map[string]Route{
+ "config.list":{"system","system:config:read",false},
+ "config.update":{"system","system:config:write",false},
+ "role.list":{"system","system:role:read",false},
+ // Root only: delegated administrators cannot grant themselves permissions.
+ "role.save":{"system","system:role:write",true},
+ "admin.list":{"system","system:admin:read",false},
+ "admin.save":{"system","system:admin:write",true},
+ "merchant.list":{"merchant","merchant:read",false},
+ "merchant.save":{"merchant","merchant:write",false},
+ "credential.list":{"merchant","merchant:credential:write",false},
+ "credential.create":{"merchant","merchant:credential:write",false},
+ "credential.revoke":{"merchant","merchant:credential:write",false},
+ "plugin.list":{"channel","channel:read",false},
+ "method.list":{"channel","channel:read",false},
+ "method.save":{"channel","channel:write",false},
+ "channel.list":{"channel","channel:read",false},
+ "channel.save":{"channel","channel:write",false},
+ "group.list":{"channel","channel:read",false},
+ "group.save":{"channel","channel:write",false},
+ "authorization.list":{"channel","channel:read",false},
+ "authorization.save":{"channel","channel:write",false},
+ "paymentconfig.list":{"channel","channel:read",false},
+ "paymentconfig.save":{"channel","channel:write",false},
+ "quota.get":{"channel","channel:read",false},
+}
+type Gateway struct{
+ Clients map[string]rpcwire.Client
+ mu sync.Mutex
+ loginWindow time.Time
+ loginCount int
+}
+func(g *Gateway) allowLogin()bool{
+ // Conservative gateway-wide development guard. Account lockouts live in
+ // MySQL; distributed IP/device throttling is required before public access.
+ g.mu.Lock();defer g.mu.Unlock()
+ now:=time.Now();if now.Sub(g.loginWindow)>=time.Minute{g.loginWindow=now;g.loginCount=0}
+ if g.loginCount>=30{return false};g.loginCount++;return true
+}
+func permitted(i system.Identity,r Route)bool{
+ if i.Root{return true};if r.Root{return false}
+ for _,p:=range i.Permissions{if p==r.Permission{return true}};return false
+}
+func respond(w http.ResponseWriter,code int,data any,msg string){
+ w.Header().Set("Content-Type","application/json; charset=utf-8")
+ w.Header().Set("Cache-Control","no-store")
+ w.Header().Set("X-Content-Type-Options","nosniff")
+ w.WriteHeader(code)
+ _=json.NewEncoder(w).Encode(map[string]any{"code":code,"message":msg,"data":data})
+}
+func fail(w http.ResponseWriter,e error){
+ st:=status.Convert(e);n:=500;msg:="operation failed"
+ switch st.Code(){
+ case codes.InvalidArgument:n=400;msg=st.Message()
+ case codes.Unauthenticated:n=401;msg="authentication required or invalid credentials"
+ case codes.PermissionDenied:n=403;msg="permission denied"
+ case codes.NotFound:n=404;msg=st.Message()
+ case codes.AlreadyExists,codes.Aborted,codes.FailedPrecondition:n=409;msg=st.Message()
+ case codes.ResourceExhausted:n=429;msg="too many requests"
+ case codes.Unavailable,codes.DeadlineExceeded:n=503;msg="service unavailable"
+ }
+ respond(w,n,nil,msg)
+}
+func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
+ if r.URL.Path=="/health/live"&&r.Method==http.MethodGet{respond(w,200,map[string]string{"service":"admin-api","status":"alive"},"ok");return}
+ if r.Method!=http.MethodPost||!strings.HasPrefix(r.URL.Path,"/admin/v1/"){respond(w,404,nil,"not found");return}
+ action:=strings.TrimPrefix(r.URL.Path,"/admin/v1/")
+ ct,_,e:=mime.ParseMediaType(r.Header.Get("Content-Type"));if e!=nil||ct!="application/json"{respond(w,415,nil,"JSON required");return}
+ b,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,256*1024));if e!=nil{respond(w,400,nil,"invalid or oversized body");return}
+ var body json.RawMessage
+ if e=json.Unmarshal(b,&body);e!=nil||len(body)==0||body[0]!='{'{respond(w,400,nil,"JSON object required");return}
+ ctx,cancel:=context.WithTimeout(r.Context(),12*time.Second);defer cancel()
+ sys:=g.Clients["system"]
+ var out json.RawMessage
+ if action=="login"{
+  if !g.allowLogin(){respond(w,429,nil,"too many login attempts");return}
+  if e=sys.Call(ctx,"login",body,&out);e!=nil{fail(w,e);return}
+  respond(w,200,out,"ok");return
+ }
+ route,known:=routes[action]
+ if !known&&action!="me"&&action!="logout"{respond(w,404,nil,"not found");return}
+ token,ok:=strings.CutPrefix(r.Header.Get("Authorization"),"Bearer ")
+ if !ok||token==""||len(token)>4096{respond(w,401,nil,"authentication required");return}
+ authBody:=map[string]string{"token":token}
+ var identity system.Identity
+ if e=sys.Call(ctx,"authorize",authBody,&identity);e!=nil{fail(w,e);return}
+ if action=="me"{respond(w,200,identity,"ok");return}
+ if action=="logout"{if e=sys.Call(ctx,"logout",authBody,&out);e!=nil{fail(w,e);return};respond(w,200,out,"ok");return}
+ if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
+ if e=g.Clients[route.Service].Call(ctx,action,body,&out);e!=nil{fail(w,e);return}
+ respond(w,200,out,"ok")
+}

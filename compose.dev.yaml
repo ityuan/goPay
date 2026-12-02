@@ -1,0 +1,7 @@
+# Use only for local host development; no public database port.
+services:
+  mysql:
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - ./migrations/002_admin.sql:/docker-entrypoint-initdb.d/02-admin.sql:ro

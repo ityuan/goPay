@@ -1,0 +1,31 @@
+# 管理后台开发阶段运行手册
+
+目标 Go 1.26.x / Node 24 / MySQL 8.0.46。尚未完成生产部署与真实支付。
+在仓库根目录执行：
+```bash
+cp .env.example .env
+# 修改开发数据库/Redis 密码。仅在本地开发电脑启动。
+docker compose -f compose.yaml -f compose.dev.yaml up -d mysql redis
+# 等待 mysql healthy 后执行（已初始化的开发库也需要执行新增 SQL）
+bash deploy/dev/migrate.sh
+bash deploy/dev/provision-db.sh
+bash deploy/dev/create-keys.sh
+go mod tidy
+```
+首次安装（非公开 HTTP，输入密码不少于 12 字节）：
+```bash
+read -rs -p 'Initial admin password: ' password; echo
+printf '%s\n' "$password" | bash deploy/dev/run-rpc.sh system -install admin
+unset password
+```
+然后在四个终端分别执行：
+```bash
+bash deploy/dev/run-rpc.sh system
+bash deploy/dev/run-rpc.sh merchant
+bash deploy/dev/run-rpc.sh channel
+go run ./cmd/admin-api
+```
+前端：cd web && npm install && npm run dev，浏览器访问 Vite 本地地址。
+开发期 RPC 与 HTTP 均限制 loopback，使用私有挂载文件认证；跨主机部署必须升级 mTLS 与服务级 ACL。管理网关当前使用 Go 标准 HTTP 显式超时与限制，原 Go-Zero liveness 骨架保留；后续再统一 Go-Zero 生成式 API。RPC 为 gRPC + Protobuf BytesValue JSON envelope 过渡方案，未使用最终生成的强类型 protobuf。
+管理员 JWT 存内存，不落 localStorage；会话数据库可撤销，管理员停用/修改密码时旧 token 失效。根管理员 CLI 一次创建，不能通过普通编辑停用；角色和管理员写入仅 root。MFA、根账号安全恢复、跨实例登录限流、TLS、配置密钥轮换尚待实现。
+系统配置仅允许白名单写入；支付/转账开关及业务时区暂时锁定。商户 API Secret 只创建时返回一次，加密保存。轮换先创建新 Key，再停用旧 Key。通道配置只保存加密密文，修改时完整重录全部参数；官方插件只是配置描述，启用通道被服务端拒绝。QuotaStore 真实统计可读，交易写入仍未开放。
