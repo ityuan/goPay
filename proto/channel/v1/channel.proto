@@ -1,0 +1,19 @@
+syntax = "proto3";
+package gopay.channel.v1;
+option go_package = "github.com/ityuan/goPay/gen/channel/v1;channelv1";
+
+message ReserveRequest {
+ string pay_no = 1;
+ uint64 merchant_id = 2;
+ uint64 channel_id = 3;
+ int64 amount = 4;
+}
+message ReserveResponse { string status = 1; }
+message ConfirmRequest { string pay_no = 1; int64 paid_at_unix_ms = 2; }
+message ReleaseRequest { string pay_no = 1; string verified_reason = 2; }
+message QuotaResponse { string status = 1; }
+service ChannelService {
+ rpc Reserve(ReserveRequest) returns (ReserveResponse);
+ rpc Confirm(ConfirmRequest) returns (QuotaResponse);
+ rpc Release(ReleaseRequest) returns (QuotaResponse);
+}

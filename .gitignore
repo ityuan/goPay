@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+bin/
+coverage/
+*.log
+*.pem
+*.key
+.idea/
+.DS_Store
