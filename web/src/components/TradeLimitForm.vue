@@ -2,11 +2,12 @@
 import { computed, reactive, ref } from 'vue'
 import { NForm,NFormItem,NInputNumber,NSwitch,NButton,NSpace,NDivider,NInput,NAlert,NText } from 'naive-ui'
 const props=defineProps<{merchant:boolean}>()
-const form=reactive({daily:true,max:props.merchant?30000:100000,single:true,min:props.merchant?10:1,singleMax:props.merchant?2000:5000,periods:[{start:'09:00',end:'12:00'},{start:'14:00',end:'23:00'}],inside:true,insideMinutes:1,insideCount:props.merchant?10:60,outside:true,outsideMinutes:5,outsideCount:props.merchant?2:10})
+type Form={daily:boolean;max:number|null;single:boolean;min:number|null;singleMax:number|null;periods:{start:string;end:string}[];inside:boolean;insideMinutes:number|null;insideCount:number|null;outside:boolean;outsideMinutes:number|null;outsideCount:number|null}
+const form=reactive<Form>({daily:true,max:props.merchant?30000:100000,single:true,min:props.merchant?10:1,singleMax:props.merchant?2000:5000,periods:[{start:'09:00',end:'12:00'},{start:'14:00',end:'23:00'}],inside:true,insideMinutes:1,insideCount:props.merchant?10:60,outside:true,outsideMinutes:5,outsideCount:props.merchant?2:10})
 const preview=ref('')
 const minute=(s:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):-1
-const cents=(n:number|null)=>n!==null&&Number.isFinite(n)&&n>0&&Number.isSafeInteger(Math.round(n*100))&&Math.abs(n*100-Math.round(n*100))<1e-6
-const rate=(n:number|null)=>n!==null&&Number.isSafeInteger(n)&&n>0
+const cents=(n:number|null):n is number=>n!==null&&Number.isFinite(n)&&n>0&&Number.isSafeInteger(Math.round(n*100))&&Math.abs(n*100-Math.round(n*100))<1e-6
+const rate=(n:number|null):n is number=>n!==null&&Number.isSafeInteger(n)&&n>0
 const error=computed(()=>{
  if(form.daily&&!cents(form.max))return '每日金额上限必须为正数，最多两位小数'
  if(form.single&&(!cents(form.min)||!cents(form.singleMax)||form.min>form.singleMax))return '单笔金额区间无效'
@@ -17,7 +18,7 @@ const error=computed(()=>{
  if(form.outside&&(!rate(form.outsideMinutes)||form.outsideMinutes>1440||!rate(form.outsideCount)))return '时段外限频无效'
  return ''
 })
-function makePreview(){if(error.value)return;preview.value=JSON.stringify({daily_limit:{enabled:form.daily,max_amount:form.daily?Math.round(form.max*100):0},single_limit:{enabled:form.single,min_amount:form.single?Math.round(form.min*100):0,max_amount:form.single?Math.round(form.singleMax*100):0},trade_periods:form.periods,frequency:{inside:{enabled:form.inside,window_minutes:form.insideMinutes,max_orders:form.insideCount},outside:{enabled:form.outside,window_minutes:form.outsideMinutes,max_orders:form.outsideCount}}},null,2)}
+function makePreview(){if(error.value)return;preview.value=JSON.stringify({daily_limit:{enabled:form.daily,max_amount:form.daily?Math.round((form.max??0)*100):0},single_limit:{enabled:form.single,min_amount:form.single?Math.round((form.min??0)*100):0,max_amount:form.single?Math.round((form.singleMax??0)*100):0},trade_periods:form.periods,frequency:{inside:{enabled:form.inside,window_minutes:form.insideMinutes??0,max_orders:form.insideCount??0},outside:{enabled:form.outside,window_minutes:form.outsideMinutes??0,max_orders:form.outsideCount??0}}},null,2)}
 </script>
 <template>
 <n-alert v-if="merchant" type="info">仅控制当前商户与当前通道，平台限制始终同时生效。</n-alert>
