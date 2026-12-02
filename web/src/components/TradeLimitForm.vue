@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import { NForm,NFormItem,NInputNumber,NSwitch,NButton,NSpace,NDivider,NInput,NAlert,NText } from 'naive-ui'
-const props=defineProps<{merchant:boolean}>()
+const props=defineProps<{merchant:boolean; initial?: Record<string, any>}>()
+const emit=defineEmits<{change:[value:Record<string,any>|null]}>()
 type Form={daily:boolean;max:number|null;single:boolean;min:number|null;singleMax:number|null;periods:{start:string;end:string}[];inside:boolean;insideMinutes:number|null;insideCount:number|null;outside:boolean;outsideMinutes:number|null;outsideCount:number|null}
-const form=reactive<Form>({daily:true,max:props.merchant?30000:100000,single:true,min:props.merchant?10:1,singleMax:props.merchant?2000:5000,periods:[{start:'09:00',end:'12:00'},{start:'14:00',end:'23:00'}],inside:true,insideMinutes:1,insideCount:props.merchant?10:60,outside:true,outsideMinutes:5,outsideCount:props.merchant?2:10})
-const preview=ref('')
+const c=props.initial
+const yuan=(v:unknown)=>typeof v==='number'?v/100:0
+const form=reactive<Form>({daily:c?.daily_limit?.enabled??false,max:yuan(c?.daily_limit?.max_amount),single:c?.single_limit?.enabled??false,min:yuan(c?.single_limit?.min_amount),singleMax:yuan(c?.single_limit?.max_amount),periods:(c?.trade_periods??[]).map((p:{start:string;end:string})=>({...p})),inside:c?.frequency?.inside?.enabled??false,insideMinutes:c?.frequency?.inside?.window_minutes||1,insideCount:c?.frequency?.inside?.max_orders||10,outside:c?.frequency?.outside?.enabled??false,outsideMinutes:c?.frequency?.outside?.window_minutes||5,outsideCount:c?.frequency?.outside?.max_orders||2})
 const minute=(s:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):-1
 const cents=(n:number|null):n is number=>n!==null&&Number.isFinite(n)&&n>0&&Number.isSafeInteger(Math.round(n*100))&&Math.abs(n*100-Math.round(n*100))<1e-6
 const rate=(n:number|null):n is number=>n!==null&&Number.isSafeInteger(n)&&n>0
@@ -18,7 +20,10 @@ const error=computed(()=>{
  if(form.outside&&(!rate(form.outsideMinutes)||form.outsideMinutes>1440||!rate(form.outsideCount)))return '时段外限频无效'
  return ''
 })
-function makePreview(){if(error.value)return;preview.value=JSON.stringify({daily_limit:{enabled:form.daily,max_amount:form.daily?Math.round((form.max??0)*100):0},single_limit:{enabled:form.single,min_amount:form.single?Math.round((form.min??0)*100):0,max_amount:form.single?Math.round((form.singleMax??0)*100):0},trade_periods:form.periods,frequency:{inside:{enabled:form.inside,window_minutes:form.insideMinutes??0,max_orders:form.insideCount??0},outside:{enabled:form.outside,window_minutes:form.outsideMinutes??0,max_orders:form.outsideCount??0}}},null,2)}
+watch([form,error],()=>{
+ if(error.value){emit('change',null);return}
+ emit('change',{daily_limit:{enabled:form.daily,max_amount:form.daily?Math.round((form.max??0)*100):0},single_limit:{enabled:form.single,min_amount:form.single?Math.round((form.min??0)*100):0,max_amount:form.single?Math.round((form.singleMax??0)*100):0},trade_periods:form.periods.map(p=>({...p})),frequency:{inside:{enabled:form.inside,window_minutes:form.insideMinutes??0,max_orders:form.insideCount??0},outside:{enabled:form.outside,window_minutes:form.outsideMinutes??0,max_orders:form.outsideCount??0}}})
+},{deep:true,immediate:true})
 </script>
 <template>
 <n-alert v-if="merchant" type="info">仅控制当前商户与当前通道，平台限制始终同时生效。</n-alert>
@@ -38,7 +43,6 @@ function makePreview(){if(error.value)return;preview.value=JSON.stringify({daily
 <n-form-item label="非交易时段限频"><n-switch v-model:value="form.outside"/></n-form-item><n-space v-if="form.outside"><n-input-number v-model:value="form.outsideMinutes" :min="1" :max="1440"/><n-text>分钟最多</n-text><n-input-number v-model:value="form.outsideCount" :min="1"/><n-text>单</n-text></n-space>
 <p>时段外仍可交易；共用滚动窗口历史，修改、启停、失败、退款均不清零。</p>
 <n-alert v-if="error" type="error">{{error}}</n-alert>
-<n-button type="primary" :disabled="!!error" @click="makePreview">校验并预览 JSON</n-button>
-<pre v-if="preview" style="white-space:pre-wrap">{{preview}}</pre>
+
 </n-form>
 </template>
