@@ -1,0 +1,109 @@
+package admin
+
+import(
+ "bytes"
+ "context"
+ "database/sql"
+ "encoding/json"
+ "io"
+ "net"
+ "net/http"
+ "net/http/httptest"
+ "os"
+ "testing"
+ "time"
+
+ "github.com/go-sql-driver/mysql"
+ "github.com/ityuan/goPay/apps/rpc/channel"
+ "github.com/ityuan/goPay/apps/rpc/merchant"
+ "github.com/ityuan/goPay/apps/rpc/system"
+ "github.com/ityuan/goPay/apps/rpc/trade"
+ "github.com/ityuan/goPay/pkg/rpcwire"
+)
+
+// Run only on the disposable, newly initialized database used by CI.
+func TestAdminRPCMySQL(t *testing.T){
+ dsn:=os.Getenv("GOPAY_TEST_ADMIN_DSN")
+ if dsn==""{t.Skip("disposable admin test database not configured")}
+ cfg,e:=mysql.ParseDSN(dsn);if e!=nil{t.Fatal(e)}
+ open:=func(schema string)*sql.DB{
+  c:=cfg.Clone();c.DBName=schema;c.ParseTime=true;c.Loc=time.UTC
+  db,e:=sql.Open("mysql",c.FormatDSN());if e!=nil{t.Fatal(e)}
+  t.Cleanup(func(){db.Close()})
+  if e=db.Ping();e!=nil{t.Fatal(e)}
+  return db
+ }
+ sysDB,merDB,chDB,trDB:=open("mpay_system"),open("mpay_merchant"),open("mpay_channel"),open("mpay_trade")
+ key:=[]byte("0123456789abcdef0123456789abcdef")
+ sys:=system.Service{DB:sysDB,JWTKey:key}
+ ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel()
+ if e=sys.Install(ctx,"ci_root","ci-only-password-123");e!=nil{t.Fatal(e)}
+ if e=sys.Install(ctx,"another_root","ci-only-password-123");e==nil{t.Fatal("second installation accepted")}
+ start:=func(h rpcwire.Handler)rpcwire.Client{
+  l,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{t.Fatal(e)}
+  server:=rpcwire.NewServer(key,h)
+  go server.Serve(l)
+  t.Cleanup(func(){server.Stop();l.Close()})
+  c,e:=rpcwire.Dial(l.Addr().String(),key);if e!=nil{t.Fatal(e)}
+  t.Cleanup(func(){c.Conn.Close()})
+  return c
+ }
+ sc:=start(sys.Handle);mc:=start((merchant.Service{DB:merDB,Key:key}).Handle)
+ ch:=channel.Service{DB:chDB,Key:key,Merchant:mc,System:sc}
+ if e=ch.SyncPlugins();e!=nil{t.Fatal(e)}
+ cc:=start(ch.Handle);tc:=start((trade.Service{DB:trDB}).Handle)
+ srv:=httptest.NewServer(&Gateway{Clients:map[string]rpcwire.Client{"system":sc,"merchant":mc,"channel":cc,"trade":tc}})
+ defer srv.Close()
+ hc:=srv.Client();hc.Timeout=15*time.Second
+ call:=func(token,action string,body any,want int)json.RawMessage{
+  t.Helper()
+  b,e:=json.Marshal(body);if e!=nil{t.Fatal(e)}
+  req,e:=http.NewRequest(http.MethodPost,srv.URL+"/admin/v1/"+action,bytes.NewReader(b));if e!=nil{t.Fatal(e)}
+  req.Header.Set("Content-Type","application/json");if token!=""{req.Header.Set("Authorization","Bearer "+token)}
+  resp,e:=hc.Do(req);if e!=nil{t.Fatal(e)};defer resp.Body.Close()
+  raw,e:=io.ReadAll(resp.Body);if e!=nil{t.Fatal(e)}
+  if resp.StatusCode!=want{t.Fatalf("%s: HTTP %d, want %d",action,resp.StatusCode,want)}
+  var r struct{Data json.RawMessage `json:"data"`};if e=json.Unmarshal(raw,&r);e!=nil{t.Fatal(e)}
+  return r.Data
+ }
+ login:=func(username,password string)string{
+  var out struct{Token string `json:"token"`}
+  if e:=json.Unmarshal(call("","login",map[string]string{"username":username,"password":password},200),&out);e!=nil||out.Token==""{t.Fatal("login failed",e)}
+  return out.Token
+ }
+ getID:=func(raw json.RawMessage)uint64{
+  var out struct{ID uint64 `json:"id"`};if e:=json.Unmarshal(raw,&out);e!=nil||out.ID==0{t.Fatal("missing id",e)};return out.ID
+ }
+ call("","merchant.list",struct{}{},401)
+ token:=login("ci_root","ci-only-password-123")
+ roleID:=getID(call(token,"role.save",map[string]any{"name":"CI read-only","permissions":[]string{"merchant:read"}},200))
+ call(token,"admin.save",map[string]any{"id":0,"username":"ci_reader","password":"reader-test-password","role_id":roleID,"status":1},200)
+ reader:=login("ci_reader","reader-test-password")
+ call(reader,"merchant.list",struct{}{},200)
+ call(reader,"merchant.save",map[string]any{},403)
+ call(reader,"role.save",map[string]any{},403)
+ mid:=getID(call(token,"merchant.save",map[string]any{"id":0,"code":"CI_MERCHANT","name":"CI merchant","status":1},200))
+ call(token,"merchant.save",map[string]any{"id":mid,"code":"CI_MERCHANT","name":"CI updated","status":1},200)
+ raw:=call(token,"credential.create",map[string]any{"merchant_id":mid},200)
+ var credential struct{ID uint64 `json:"id"`;APIKey string `json:"api_key"`;Secret string `json:"api_secret"`}
+ if e=json.Unmarshal(raw,&credential);e!=nil||credential.Secret==""{t.Fatal("credential creation failed",e)}
+ var cipher string;if e=merDB.QueryRow("SELECT secret_cipher FROM merchant_api_credential WHERE id=?",credential.ID).Scan(&cipher);e!=nil||cipher==credential.Secret{t.Fatal("credential must be encrypted",e)}
+ raw=call(token,"credential.list",map[string]any{"merchant_id":mid},200)
+ if bytes.Contains(raw,[]byte(credential.Secret))||bytes.Contains(raw,[]byte("api_secret")){t.Fatal("secret leaked on list")}
+ call(token,"credential.revoke",map[string]any{"merchant_id":mid,"id":credential.ID},200)
+ methodID:=getID(call(token,"method.save",map[string]any{"id":0,"code":"alipay","name":"支付宝","status":1},200))
+ limit:=map[string]any{"daily_limit":map[string]any{"enabled":true,"max_amount":10000}}
+ chID:=getID(call(token,"channel.save",map[string]any{"id":0,"code":"CI_CH","name":"CI channel","method_id":methodID,"plugin_code":"alipay_api","status":0,"trade_limit":limit,"version":0},200))
+ call(token,"channel.save",map[string]any{"id":chID,"code":"CI_CH","name":"CI channel","method_id":methodID,"plugin_code":"alipay_api","status":1,"trade_limit":limit,"version":1},409)
+ call(token,"authorization.save",map[string]any{"merchant_id":mid,"channel_id":chID,"status":1,"version":0,"trade_limit":map[string]any{"daily_limit":map[string]any{"enabled":true,"max_amount":3000}}},200)
+ groupID:=getID(call(token,"group.save",map[string]any{"id":0,"name":"CI group","method_id":methodID,"strategy":"FIXED","fixed_channel_id":chID,"status":1,"members":[]map[string]any{{"channel_id":chID,"weight":1,"sort_order":1}}},200))
+ call(token,"paymentconfig.save",map[string]any{"merchant_id":mid,"method_id":methodID,"group_id":groupID,"fee_bp":60,"status":1},200)
+ var quota struct{Platform struct{Remaining *int64 `json:"remaining"`} `json:"platform"`;Merchant struct{Remaining *int64 `json:"remaining"`} `json:"merchant"`}
+ raw=call(token,"quota.get",map[string]any{"channel_id":chID,"merchant_id":mid},200)
+ if e=json.Unmarshal(raw,&quota);e!=nil||quota.Platform.Remaining==nil||*quota.Platform.Remaining!=10000||quota.Merchant.Remaining==nil||*quota.Merchant.Remaining!=3000{t.Fatal("quota snapshot mismatch",e)}
+ call(token,"quota.reserve",map[string]any{},404)
+ call(token,"bizorder.list",struct{}{},200)
+ call(token,"payorder.list",struct{}{},200)
+ call(token,"logout",struct{}{},200)
+ call(token,"merchant.list",struct{}{},401)
+}

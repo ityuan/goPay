@@ -15,5 +15,5 @@ func main(){
  k,e:=bootstrap.Key(*internal);if e!=nil{log.Fatal(e)};sk,e:=bootstrap.Key(*secret);if e!=nil{log.Fatal(e)}
  m,e:=rpcwire.Dial(*merchantAddr,k);if e!=nil{log.Fatal(e)};defer m.Conn.Close()
  sys,e:=rpcwire.Dial(*systemAddr,k);if e!=nil{log.Fatal(e)};defer sys.Conn.Close()
- s:=channel.Service{DB:db,Key:sk,Merchant:m,System:sys};log.Fatal(rpcwire.Serve(*addr,k,s.Handle))
+ s:=channel.Service{DB:db,Key:sk,Merchant:m,System:sys};if e=s.SyncPlugins();e!=nil{log.Fatal(e)};log.Fatal(rpcwire.Serve(*addr,k,s.Handle))
 }

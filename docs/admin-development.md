@@ -18,11 +18,12 @@ read -rs -p 'Initial admin password: ' password; echo
 printf '%s\n' "$password" | bash deploy/dev/run-rpc.sh system -install admin
 unset password
 ```
-然后在四个终端分别执行：
+然后在五个终端分别执行：
 ```bash
 bash deploy/dev/run-rpc.sh system
 bash deploy/dev/run-rpc.sh merchant
 bash deploy/dev/run-rpc.sh channel
+bash deploy/dev/run-rpc.sh trade
 go run ./cmd/admin-api
 ```
 前端：cd web && npm install && npm run dev，浏览器访问 Vite 本地地址。

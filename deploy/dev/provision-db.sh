@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 077
 mkdir -p secrets
-for name in system merchant channel; do
+for name in system merchant channel trade; do
   path="secrets/$name.db.env"
   if [ ! -e "$path" ]; then
     password="$(openssl rand -hex 24)"
