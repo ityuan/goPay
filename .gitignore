@@ -8,5 +8,6 @@ coverage/
 *.log
 *.pem
 *.key
+secrets/
 .idea/
 .DS_Store

@@ -1,0 +1,8 @@
+syntax = "proto3";
+package gopay.internal.v1;
+import "google/protobuf/wrappers.proto";
+// Transitional internal transport. Each operation has a Go request DTO.
+// Generated typed contracts will replace this envelope before production.
+service AdminService {
+ rpc Call(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
+}
