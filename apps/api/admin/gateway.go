@@ -40,6 +40,8 @@ var routes=map[string]Route{
  "paymentconfig.list":{"channel","channel:read",false},
  "paymentconfig.save":{"channel","channel:write",false},
  "quota.get":{"channel","channel:read",false},
+ "bizorder.list":{"trade","trade:read",false},
+ "payorder.list":{"trade","trade:read",false},
 }
 type Gateway struct{
  Clients map[string]rpcwire.Client

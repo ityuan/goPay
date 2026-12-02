@@ -58,9 +58,14 @@ func loopback(addr string)bool{
 func Serve(addr string,key []byte,h Handler)error{
  if !loopback(addr)||len(key)!=32{return errors.New("loopback address and internal key required")}
  l,err:=net.Listen("tcp",addr);if err!=nil{return err};defer l.Close()
+ s:=NewServer(key,h)
+ return s.Serve(l)
+}
+// NewServer is used by loopback service hosts and isolated integration tests.
+func NewServer(key []byte,h Handler)*grpc.Server{
  s:=grpc.NewServer(grpc.MaxRecvMsgSize(1<<20),grpc.MaxSendMsgSize(4<<20))
  s.RegisterService(&grpc.ServiceDesc{ServiceName:"gopay.internal.v1.AdminService",HandlerType:(*service)(nil),Methods:[]grpc.MethodDesc{{MethodName:"Call",Handler:callHandler}}},&Server{Handler:h,Key:key})
- return s.Serve(l)
+ return s
 }
 type Client struct { Conn *grpc.ClientConn; Key []byte }
 func Dial(addr string,key []byte)(Client,error){

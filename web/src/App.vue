@@ -5,11 +5,11 @@ import {api,has,setToken,type Identity} from './api'
 import {pages} from './pages'
 import AdminPage from './components/AdminPage.vue'
 const identity=ref<Identity|null>(null),active=ref('dashboard'),username=ref(''),password=ref(''),error=ref(''),busy=ref(false)
-const groups=[{label:'商户管理',key:'merchant-menu',children:['merchants','paymentconfigs','authorizations','credentials']},{label:'支付中心',key:'payment-menu',children:['methods','plugins','channels','groups']},{label:'系统管理',key:'system-menu',children:['configs','admins','roles']}]
+const groups=[{label:'商户管理',key:'merchant-menu',children:['merchants','paymentconfigs','authorizations','credentials']},{label:'支付中心',key:'payment-menu',children:['methods','plugins','channels','groups']},{label:'交易管理',key:'trade-menu',children:['bizorders','payorders']},{label:'系统管理',key:'system-menu',children:['configs','admins','roles']}]
 const menus=computed<MenuOption[]>(()=>[{label:'运营概览',key:'dashboard'},...groups.map(g=>({label:g.label,key:g.key,children:g.children.filter(k=>identity.value&&has(identity.value,pages[k].permission)).map(k=>({label:pages[k].title,key:k}))})).filter(g=>g.children.length>0)])
 async function login(){if(busy.value)return;busy.value=true;error.value='';try{const r=await api<{token:string;identity:Identity}>('login',{username:username.value,password:password.value});setToken(r.token);identity.value=r.identity;password.value='';active.value='dashboard'}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
 function clear(){setToken('');identity.value=null;password.value='';active.value='dashboard'}
-async function logout(){try{await api('logout')}finally{clear()}}
+async function logout(){try{await api('logout')}catch{/* clear local state even if server unavailable */}finally{clear()}}
 function expired(){clear();error.value='会话已过期，请重新登录'}
 onMounted(()=>window.addEventListener('gopay-session-expired',expired));onUnmounted(()=>window.removeEventListener('gopay-session-expired',expired))
 </script>

@@ -41,10 +41,11 @@ function opts(f:Field){
  return list.map(x=>({label:String(x.name??x.username??x.code??x.id),value:f.source==='plugins'?x.code:x.id}))
 }
 const channelOpts=computed(()=> (options.value.channels??[]).filter(c=>c.method_id===form.value.method_id).map(c=>({label:c.name,value:c.id})))
-function showDetail(row:Row){detailRow.value=structuredClone(row);detail.value=true}
+const clone=(r:Row):Row=>JSON.parse(JSON.stringify(r))
+function showDetail(row:Row){detailRow.value=clone(row);detail.value=true}
 function edit(row?:Row){
- original.value=structuredClone(row??{})
- form.value=structuredClone(row??page.value.defaults)
+ original.value=clone(row??{})
+ form.value=clone(row??page.value.defaults)
  if(page.value.scoped)form.value.merchant_id=merchantId.value
  if(props.pageKey==='admins')form.value.password=''
  if(props.pageKey==='configs')configText.value=JSON.stringify(row?.value,null,2)
@@ -86,7 +87,7 @@ async function showQuota(row:Row){
 }
 const canEditRow=(r:Row)=>canWrite.value&&!!page.value.save&&!r.root&&(props.pageKey!=='configs'||mutableConfigs.includes(r.key))
 function cell(r:Row,k:string){
- if(k==='status')return h(NTag,{type:r[k]===1?'success':'default',size:'small'},()=>r[k]===1?'启用':'停用')
+ if(k==='status')return typeof r[k]==='string'?h(NTag,{type:r[k]==='SUCCESS'?'success':r[k]==='UNKNOWN'?'warning':r[k]==='FAILED'?'error':'default',size:'small'},()=>r[k]):h(NTag,{type:r[k]===1?'success':'default',size:'small'},()=>r[k]===1?'启用':'停用')
  if(k==='implemented')return h(NTag,{type:r[k]?'success':'warning',size:'small'},()=>r[k]?'可用':'待开发')
  if(k==='configured'||k==='root')return r[k]?'是':'否'
  const v=r[k];return v==null?'—':typeof v==='object'?JSON.stringify(v):String(v)

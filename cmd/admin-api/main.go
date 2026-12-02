@@ -9,12 +9,13 @@ func main(){
  system:=flag.String("system","127.0.0.1:9101","system RPC")
  merchant:=flag.String("merchant","127.0.0.1:9102","merchant RPC")
  channel:=flag.String("channel","127.0.0.1:9103","channel RPC")
+ trade:=flag.String("trade","127.0.0.1:9104","trade RPC")
  internal:=flag.String("internal-key","./secrets/internal.key","private RPC key")
  flag.Parse()
  host,_,e:=net.SplitHostPort(*addr);if e!=nil||net.ParseIP(host)==nil||!net.ParseIP(host).IsLoopback(){log.Fatal("development API must bind to loopback")}
  k,e:=bootstrap.Key(*internal);if e!=nil{log.Fatal(e)}
  clients:=map[string]rpcwire.Client{}
- for name,address:=range map[string]string{"system":*system,"merchant":*merchant,"channel":*channel}{
+ for name,address:=range map[string]string{"system":*system,"merchant":*merchant,"channel":*channel,"trade":*trade}{
   c,e:=rpcwire.Dial(address,k);if e!=nil{log.Fatal(e)};defer c.Conn.Close();clients[name]=c
  }
  // Explicit HTTP limits and no request-body logging (credentials).

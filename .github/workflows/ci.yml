@@ -3,11 +3,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+concurrency:
+  group: gopay-ci-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   go:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       mysql:
         image: mysql:8.0.46
@@ -28,13 +33,18 @@ jobs:
           go-version: '1.26.x'
           cache: false
       - name: Initialize disposable database
-        run: docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/init.sql
+        run: |
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/init.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/002_admin.sql
       - run: go mod tidy
+      - run: go build ./...
       - run: go test -race ./...
         env:
+          GOPAY_TEST_ADMIN_DSN: root:ci-test-only@tcp(127.0.0.1:${{ job.services.mysql.ports[3306] }})/?parseTime=true&loc=UTC
           GOPAY_TEST_MYSQL_DSN: root:ci-test-only@tcp(127.0.0.1:${{ job.services.mysql.ports[3306] }})/mpay_channel?parseTime=true&loc=UTC
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
