@@ -46,9 +46,11 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/007_merchant_payout.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/008_ledger_identity_and_payout_reference.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/009_refund_idempotency.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/010_refund_idempotency_lock.sql
           # Verify both new migrations are safe to resume/re-run.
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/008_ledger_identity_and_payout_reference.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/009_refund_idempotency.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/010_refund_idempotency_lock.sql
       - run: go mod tidy
       - run: go build ./...
       - run: go test -race ./...
@@ -110,7 +112,7 @@ jobs:
           compose gopay-clean up -d --wait mysql
           run_migrator gopay-clean
           run_migrator gopay-clean
-          test "$(query gopay-clean "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "8"
+          test "$(query gopay-clean "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "9"
 
           # A database created by the old one-shot migration flow must be
           # adopted, not migrated a second time.
@@ -122,7 +124,7 @@ jobs:
           legacy_output="$(run_migrator gopay-legacy)"
           printf '%s\n' "$legacy_output"
           grep -Fq "Adopting fully initialized legacy schema" <<< "$legacy_output"
-          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "8"
+          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "9"
 
           # A partially applied legacy schema must fail closed rather than
           # replaying non-idempotent DDL.
