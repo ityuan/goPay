@@ -68,6 +68,11 @@ func TestReconciliationCaseWorkflowMySQL(t *testing.T) {
 	assign := map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo,"request_key":"assign_"+suffix,"expected_version":1}
 	assigned,err:=call("ledger.reconcile.case.assign",assign)
 	if err!=nil || assigned.(map[string]any)["status"]!="INVESTIGATING" { t.Fatal("assign",assigned,err) }
+	assignReplay,err:=call("ledger.reconcile.case.assign",assign)
+	if err!=nil || assignReplay.(map[string]any)["idempotent"]!=true { t.Fatal("assignment retry must be idempotent",assignReplay,err) }
+	if _,err=call("ledger.reconcile.case.assign",map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo,"request_key":"stale_"+suffix,"expected_version":1});status.Code(err)!=codes.Aborted {
+		t.Fatal("stale case version was accepted",err)
+	}
 
 	note:=map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo,"request_key":"note_"+suffix,"expected_version":2,"reason":"Provider statement requires manual review"}
 	if _,err=call("ledger.reconcile.case.add-note",note);err!=nil{t.Fatal("add note",err)}
@@ -77,6 +82,8 @@ func TestReconciliationCaseWorkflowMySQL(t *testing.T) {
 		"request_key":"evidence_"+suffix,"expected_version":2,"object_key":"reconciliation/"+caseNo+"/proof.pdf",
 		"filename":"proof.pdf","mime_type":"application/pdf","byte_size":int64(128),"sha256":hex.EncodeToString(digest[:])}
 	if _,err=call("ledger.reconcile.case.add-evidence",evidence);err!=nil{t.Fatal("add evidence metadata",err)}
+	evidenceReplay,err:=call("ledger.reconcile.case.add-evidence",evidence)
+	if err!=nil || evidenceReplay.(map[string]any)["idempotent"]!=true { t.Fatal("evidence retry must be idempotent",evidenceReplay,err) }
 	evidenceList,err:=call("ledger.reconcile.case.evidence",map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo})
 	if err!=nil || resultArrayLength(evidenceList)!=1 { t.Fatal("list evidence",evidenceList,err) }
 
@@ -116,6 +123,12 @@ func TestReconciliationCaseWorkflowMySQL(t *testing.T) {
 	reopened,err:=call("ledger.reconcile.case.reopen",map[string]any{"actor_id":reviewer["actor_id"],"permissions":admin,
 		"case_no":caseNo,"request_key":"reopen_"+suffix,"expected_version":5,"reason":"New provider evidence received"})
 	if err!=nil || reopened.(map[string]any)["status"]!="REOPENED" { t.Fatal("reopen",reopened,err) }
+	reassign,err:=call("ledger.reconcile.case.assign",map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo,"request_key":"reassign_"+suffix,"expected_version":6})
+	if err!=nil || reassign.(map[string]any)["status"]!="INVESTIGATING" { t.Fatal("reassign reopened case",reassign,err) }
+	resubmit,err:=call("ledger.reconcile.case.submit-approval",map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo,"request_key":"resubmit_"+suffix,"expected_version":7,"reason":"Reopened case requires a second review"})
+	if err!=nil || resubmit.(map[string]any)["status"]!="PENDING_APPROVAL" { t.Fatal("resubmit",resubmit,err) }
+	rejected,err:=call("ledger.reconcile.case.reject",map[string]any{"actor_id":reviewer["actor_id"],"permissions":admin,"case_no":caseNo,"request_key":"reject_"+suffix,"expected_version":8,"decision_note":"Additional supporting document required"})
+	if err!=nil || rejected.(map[string]any)["status"]!="INVESTIGATING" { t.Fatal("reject",rejected,err) }
 
 	events,err:=call("ledger.reconcile.case.events",map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo})
 	if err!=nil || resultArrayLength(events)<7 { t.Fatal("audit event history",events,err) }
