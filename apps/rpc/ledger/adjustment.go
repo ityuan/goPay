@@ -93,6 +93,13 @@ func (s Service) handleAdjustment(ctx context.Context,action string,raw []byte)(
  default:return nil,status.Error(codes.Unimplemented,"unknown adjustment action")
  }
 }
+func adjustmentReplay(ctx context.Context,tx *sql.Tx,no,key,actor,action string)(any,bool,error){
+ var oldActor,oldAction string
+ err:=tx.QueryRowContext(ctx,"SELECT actor_id,action FROM ledger_adjustment_event WHERE adjustment_no=? AND request_key=?",no,key).Scan(&oldActor,&oldAction)
+ if err==sql.ErrNoRows{return nil,false,nil};if err!=nil{return nil,false,err}
+ if oldActor!=actor||oldAction!=action{return nil,false,status.Error(codes.AlreadyExists,"adjustment request key already used")}
+ v,err:=scanAdjustment(ctx,tx,no,true);return v,true,err
+}
 func adjustmentEvent(ctx context.Context,tx *sql.Tx,no,action,from,to,actor,reason,key string,version uint64)error{
  _,err:=tx.ExecContext(ctx,`INSERT INTO ledger_adjustment_event(adjustment_no,action,from_status,to_status,actor_id,reason,request_key,request_version) VALUES(?,?,?,?,?,?,?,?)`,no,action,from,to,actor,reason,key,version)
  return err
@@ -152,10 +159,11 @@ func (s Service) updateAdjustment(ctx context.Context,q adjustmentCommand)(any,e
  if !code.MatchString(q.AdjustmentNo)||!validRequestKey(q.RequestKey)||q.ExpectedVersion==0||strings.TrimSpace(q.Reason)==""{return nil,rpcwire.Bad("invalid update request")}
  if err:=validAdjustmentLines(q.Lines,q.Currency,q.TotalAmount);err!=nil{return nil,err}
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return nil,err};defer tx.Rollback()
- var maker,state,currency string;var version uint64
- err=tx.QueryRowContext(ctx,"SELECT maker_id,status,currency,version FROM ledger_adjustment_request WHERE adjustment_no=? FOR UPDATE",q.AdjustmentNo).Scan(&maker,&state,&currency,&version)
+ if replay,found,e:=adjustmentReplay(ctx,tx,q.AdjustmentNo,q.RequestKey,q.ActorID,"UPDATED");e!=nil{return nil,e}else if found{if e=tx.Commit();e!=nil{return nil,e};return replay,nil}
+ var maker,state,currency,adjustmentType string;var version uint64
+ err=tx.QueryRowContext(ctx,"SELECT maker_id,status,currency,adjustment_type,version FROM ledger_adjustment_request WHERE adjustment_no=? FOR UPDATE",q.AdjustmentNo).Scan(&maker,&state,&currency,&adjustmentType,&version)
  if err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"adjustment not found")};if err!=nil{return nil,err}
- if maker!=q.ActorID{return nil,status.Error(codes.PermissionDenied,"only maker may edit adjustment")}
+ if maker!=q.ActorID{return nil,status.Error(codes.PermissionDenied,"only maker may edit adjustment")};if adjustmentType!="MANUAL_ADJUSTMENT"{return nil,status.Error(codes.FailedPrecondition,"reversal lines are immutable")}
  if state!="DRAFT"&&state!="REJECTED"{return nil,status.Error(codes.FailedPrecondition,"only draft or rejected adjustment may be edited")}
  if version!=q.ExpectedVersion{return nil,status.Error(codes.Aborted,"adjustment version conflict")}
  if q.Currency!=currency{return nil,status.Error(codes.FailedPrecondition,"currency cannot be changed after creation")}
@@ -168,6 +176,7 @@ func (s Service) updateAdjustment(ctx context.Context,q adjustmentCommand)(any,e
 func (s Service) submitAdjustment(ctx context.Context,q adjustmentCommand)(any,error){
  if !code.MatchString(q.AdjustmentNo)||!validRequestKey(q.RequestKey)||q.ExpectedVersion==0{return nil,rpcwire.Bad("invalid submission request")}
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return nil,err};defer tx.Rollback()
+ if replay,found,e:=adjustmentReplay(ctx,tx,q.AdjustmentNo,q.RequestKey,q.ActorID,"SUBMITTED");e!=nil{return nil,e}else if found{if e=tx.Commit();e!=nil{return nil,e};return replay,nil}
  var maker,currency,state string;var total int64;var version uint64
  err=tx.QueryRowContext(ctx,"SELECT maker_id,currency,status,total_amount,version FROM ledger_adjustment_request WHERE adjustment_no=? FOR UPDATE",q.AdjustmentNo).Scan(&maker,&currency,&state,&total,&version)
  if err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"adjustment not found")};if err!=nil{return nil,err}
@@ -193,6 +202,9 @@ func lockAdjustmentAccounts(ctx context.Context,tx *sql.Tx,lines []adjustmentLin
 func (s Service) decideAdjustment(ctx context.Context,q adjustmentCommand,action string)(any,error){
  if !code.MatchString(q.AdjustmentNo)||!validRequestKey(q.RequestKey)||q.ExpectedVersion==0||strings.TrimSpace(q.DecisionNote)==""{return nil,rpcwire.Bad("decision note and version are required")}
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return nil,err};defer tx.Rollback()
+ decisionAction:="APPROVED";if action=="ledger.adjustment.reject"{decisionAction="REJECTED"}
+ if replay,found,e:=adjustmentReplay(ctx,tx,q.AdjustmentNo,q.RequestKey,q.ActorID,decisionAction);e!=nil{return nil,e}else if found{if e=tx.Commit();e!=nil{return nil,e};return replay,nil}
+ if replay,found,e:=adjustmentReplay(ctx,tx,q.AdjustmentNo,q.RequestKey,q.ActorID,"CANCELLED");e!=nil{return nil,e}else if found{if e=tx.Commit();e!=nil{return nil,e};return replay,nil}
  var maker,state string;var version uint64
  err=tx.QueryRowContext(ctx,"SELECT maker_id,status,version FROM ledger_adjustment_request WHERE adjustment_no=? FOR UPDATE",q.AdjustmentNo).Scan(&maker,&state,&version)
  if err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"adjustment not found")};if err!=nil{return nil,err}
@@ -214,7 +226,7 @@ func (s Service) cancelAdjustment(ctx context.Context,q adjustmentCommand)(any,e
  var maker,state string;var version uint64
  err=tx.QueryRowContext(ctx,"SELECT maker_id,status,version FROM ledger_adjustment_request WHERE adjustment_no=? FOR UPDATE",q.AdjustmentNo).Scan(&maker,&state,&version)
  if err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"adjustment not found")};if err!=nil{return nil,err}
- if maker!=q.ActorID||state!="DRAFT"||version!=q.ExpectedVersion{return nil,status.Error(codes.FailedPrecondition,"only maker may cancel a draft at the expected version")}
+ if maker!=q.ActorID||(state!="DRAFT"&&state!="REJECTED")||version!=q.ExpectedVersion{return nil,status.Error(codes.FailedPrecondition,"only maker may cancel a draft at the expected version")}
  if _,err=tx.ExecContext(ctx,"UPDATE ledger_adjustment_request SET status='CANCELLED',version=version+1 WHERE adjustment_no=? AND version=?",q.AdjustmentNo,version);err!=nil{return nil,err}
  if err=adjustmentEvent(ctx,tx,q.AdjustmentNo,"CANCELLED",state,"CANCELLED",q.ActorID,q.Reason,q.RequestKey,version+1);err!=nil{return nil,err}
  v,err:=scanAdjustment(ctx,tx,q.AdjustmentNo,true);if err!=nil{return nil,err};if err=tx.Commit();err!=nil{return nil,err};return v,nil
