@@ -1,5 +1,5 @@
 package trade
-import("context";"database/sql";"encoding/json";"net/http";"time";"errors";"github".com/ityuan/goPay/pkg/payment/notification")
+import("context";"database/sql";"encoding/json";"net/http";"time";"errors";"github.com/ityuan/goPay/pkg/payment/notification")
 func(rt *Runtime) workNotify(ctx context.Context)error{
  cfg,e:=rt.configs(ctx);if e!=nil{return e};var delays []int
  if e=json.Unmarshal(cfg["notify.retry_seconds"],&delays);e!=nil||len(delays)==0||len(delays)>12{return errors.New("invalid notification retry schedule")}

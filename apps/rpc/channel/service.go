@@ -5,6 +5,7 @@ import(
  "encoding/json"
  "errors"
  "regexp"
+ "net/http"
  "strings"
  "time"
 
@@ -15,7 +16,7 @@ import(
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
-type Service struct{DB *sql.DB; Key []byte; Merchant rpcwire.Client; System rpcwire.Client}
+type Service struct{DB *sql.DB; Key []byte; Merchant rpcwire.Client; System rpcwire.Client; testTransport http.RoundTripper}
 var codePattern=regexp.MustCompile(`^[A-Za-z0-9_-]{2,64}$`)
 type Method struct{ID uint64 `json:"id"`;Code string `json:"code"`;Name string `json:"name"`;Status int `json:"status"`}
 type Channel struct{

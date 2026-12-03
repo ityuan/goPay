@@ -97,11 +97,11 @@ func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
  case "alipay_api":
   pub,e:=provider.PublicPEM(c["alipay_public_key"]);if e!=nil{return nil,e}
   if c["app_id"]==""||c["seller_id"]==""{return nil,errors.New("missing Alipay identity")}
-  return alipay.Scan{AppID:c["app_id"],SellerID:c["seller_id"],NotifyURL:v.Callback,PrivateKey:key,AlipayKey:pub},nil
+  return alipay.Scan{AppID:c["app_id"],SellerID:c["seller_id"],NotifyURL:v.Callback,PrivateKey:key,AlipayKey:pub,Transport:s.testTransport},nil
  case "wechat_api":
   pub,e:=provider.PublicPEM(c["platform_public_key"]);if e!=nil{return nil,e}
   if len(c["api_v3_key"])!=32||c["app_id"]==""||c["mch_id"]==""||c["serial_no"]==""||c["platform_key_id"]==""{return nil,errors.New("missing WeChat identity or API v3 key")}
-  return wechat.Native{AppID:c["app_id"],MchID:c["mch_id"],MerchantSerial:c["serial_no"],PlatformKeyID:c["platform_key_id"],NotifyURL:v.Callback,PrivateKey:key,PlatformKey:pub,APIv3Key:[]byte(c["api_v3_key"])},nil
+  return wechat.Native{AppID:c["app_id"],MchID:c["mch_id"],MerchantSerial:c["serial_no"],PlatformKeyID:c["platform_key_id"],NotifyURL:v.Callback,PrivateKey:key,PlatformKey:pub,APIv3Key:[]byte(c["api_v3_key"]),Transport:s.testTransport},nil
  }
  return nil,errors.New("unknown provider")
 }
