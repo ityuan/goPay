@@ -157,7 +157,8 @@ func TestPaymentChainMySQL(t *testing.T){
   resp,e=client.Post(server.URL+"/callback/v1/"+a.PayNo,"application/x-www-form-urlencoded",strings.NewReader(form.Encode()));if e!=nil{t.Fatal(e)}
   b,e:=io.ReadAll(resp.Body);resp.Body.Close();if e!=nil||resp.StatusCode!=200||string(b)!="success"{t.Fatal("callback not accepted",resp.StatusCode,e)}
  }
- if _,e=rt.WorkerHandle(ctx,rpcwire.Command{Action:"worker.tick"});e!=nil{t.Fatal(e)}
+ workerResult,e:=rt.WorkerHandle(ctx,rpcwire.Command{Action:"worker.tick"});if e!=nil{t.Fatal(e)}
+ if detail,ok:=workerResult.(map[string]any);ok{if categories,ok:=detail["retry_categories"].([]string);ok{for _,category:=range categories{if category=="outbox"{t.Fatalf("outbox worker failed during payment confirmation: %v",detail)}}}}
  refund,e:=ts.CreateRefund(ctx,trade.CreateRefundRequest{MerchantID:1,IdempotencyKey:"ci-refund-idempotency-001",MerchantOrderNo:"CI_CHAIN_ORDER",MerchantRefundNo:"CI_REFUND_001",Amount:200,Reason:"integration test"});if e!=nil{t.Fatal(e)}
  refundAgain,e:=ts.CreateRefund(ctx,trade.CreateRefundRequest{MerchantID:1,IdempotencyKey:"ci-refund-idempotency-001",MerchantOrderNo:"CI_CHAIN_ORDER",MerchantRefundNo:"CI_REFUND_001",Amount:200,Reason:"integration test"});if e!=nil||refund.RefundNo!=refundAgain.RefundNo{t.Fatal("refund idempotency",e)}
  if _,e=rt.WorkerHandle(ctx,rpcwire.Command{Action:"worker.tick"});e!=nil{t.Fatal(e)}
