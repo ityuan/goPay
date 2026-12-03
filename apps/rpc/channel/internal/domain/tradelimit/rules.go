@@ -90,7 +90,7 @@ func Check(c Config,u Usage,amount int64,now time.Time) error {
   left:=c.Daily.MaxAmount
   if u.SuccessAmount>left{return fmt.Errorf("%w: daily_limit",ErrLimit)}
   left-=u.SuccessAmount
-  if u.PendingAmount>left || amount>left-u.PendingAmount{return errors.New("daily_limit")}
+  if u.PendingAmount>left || amount>left-u.PendingAmount{return fmt.Errorf("%w: daily_limit",ErrLimit)}
  }
  if r.Enabled && u.WindowCount>=r.MaxOrders{return fmt.Errorf("%w: frequency_limit",ErrLimit)}
  return nil

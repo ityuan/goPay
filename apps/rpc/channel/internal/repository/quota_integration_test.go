@@ -3,6 +3,7 @@ package repository
 import (
  "context"
  "database/sql"
+ "errors"
  "fmt"
  "os"
  "strings"
@@ -46,7 +47,7 @@ func TestConcurrentQuotaLifecycle(t *testing.T) {
  close(start);wg.Wait()
  winner,loser:=0,1
  if errs[0]!=nil{winner,loser=1,0}
- if errs[winner]!=nil || errs[loser]==nil || !strings.Contains(errs[loser].Error(),"platform: daily_limit"){t.Fatalf("expected one platform-limit rejection: %v",errs)}
+ if errs[winner]!=nil || !errors.Is(errs[loser],ErrLimit) || !strings.HasPrefix(errs[loser].Error(),"platform:") || !strings.Contains(errs[loser].Error(),"daily_limit"){t.Fatalf("expected one platform-limit rejection: %v",errs)}
  w,l:=requests[winner],requests[loser]
  if _,err=s.Reserve(ctx,w);err!=nil{t.Fatal(err)}
  var pending,orders int64
