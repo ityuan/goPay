@@ -45,9 +45,9 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/006_refunds.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/007_merchant_payout.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/008_ledger_identity_and_payout_reference.sql
-          # Verify the new migration can be safely resumed/re-run.
-          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/008_ledger_identity_and_payout_reference.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/009_refund_idempotency.sql
+          # Verify both new migrations are safe to resume/re-run.
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/008_ledger_identity_and_payout_reference.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/009_refund_idempotency.sql
       - run: go mod tidy
       - run: go build ./...
