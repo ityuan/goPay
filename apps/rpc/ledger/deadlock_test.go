@@ -30,6 +30,7 @@ func TestMySQLDeadlockDetectionForOppositeAccountLockOrder(t *testing.T){
  <-started
  time.Sleep(150*time.Millisecond)
  err2:=lock(tx2,ids[0])
+ if err2==nil{_ = tx2.Rollback()}
  err1:=<-done
  if err1==nil&&err2==nil{t.Fatal("opposite lock order did not produce a deadlock victim")}
  if err1!=nil&&!strings.Contains(strings.ToLower(err1.Error()),"deadlock")&&!strings.Contains(err1.Error(),"1213")&&!strings.Contains(err1.Error(),"1205"){t.Fatalf("unexpected first transaction error: %v",err1)}
