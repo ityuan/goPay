@@ -110,7 +110,7 @@ func(s Service) journal(tx *sql.Tx,idempotency,event,biz,pay,trade,currency stri
  }
  if debit==0||debit!=credit{return "",errors.New("unbalanced journal")}
  no,e:=randomNo("J");if e!=nil{return "",e}
- res,e:=tx.Exec("INSERT INTO ledger_journal(journal_no,idempotency_key,event_type,biz_no,pay_no,channel_id,provider_trade_no,currency,amount,fee_amount,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",no,idempotency,event,biz,pay,trade,currency,channel,amount,feeAmount,occurred.UTC());if e!=nil{return "",e}
+ res,e:=tx.Exec("INSERT INTO ledger_journal(journal_no,idempotency_key,event_type,biz_no,pay_no,channel_id,provider_trade_no,currency,amount,fee_amount,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",no,idempotency,event,biz,pay,channel,trade,currency,amount,feeAmount,occurred.UTC());if e!=nil{return "",e}
  jid,e:=res.LastInsertId();if e!=nil{return "",e}
  for _,v:=range entries{
   if v.amount==0{continue}
