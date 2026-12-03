@@ -160,6 +160,28 @@ func (s *s3EvidenceStore) Delete(ctx context.Context,key string)error{
  for _,target:=range []*s3EvidenceStore{s,s.backupStore}{r,err:=target.signed(ctx,http.MethodDelete,target.bucket,key,"","","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","",nil,0);if err!=nil{return err};if err=target.check(r,200,204,404);err!=nil{return err}}
  return nil
 }
+func (s *s3EvidenceStore) HealthCheck(ctx context.Context)error{
+ payload:=[]byte("gopay-evidence-storage-healthcheck")
+ key:=fmt.Sprintf("healthcheck/%d",time.Now().UTC().UnixNano())
+ digest:=hexSHA(payload)
+ if err:=s.Put(ctx,key,"text/plain",digest,int64(len(payload)),strings.NewReader(string(payload)));err!=nil{return fmt.Errorf("S3 primary/backup write check: %w",err)}
+ got,err:=s.Get(ctx,key,digest,int64(len(payload)))
+ deleteErr:=s.Delete(context.Background(),key)
+ if err!=nil{return fmt.Errorf("S3 read check: %w",err)}
+ if !strings.EqualFold(hexSHA(got),digest){return errors.New("S3 healthcheck digest mismatch")}
+ if deleteErr!=nil{return fmt.Errorf("S3 healthcheck cleanup: %w",deleteErr)}
+ return nil
+}
+func ClamAVVersion(ctx context.Context,address string)(string,time.Time,error){
+ if address==""{return "",time.Time{},errors.New("ClamAV scanner is required")}
+ d:=net.Dialer{Timeout:5*time.Second};conn,err:=d.DialContext(ctx,"tcp",address);if err!=nil{return "",time.Time{},err};defer conn.Close()
+ if err=conn.SetDeadline(time.Now().Add(5*time.Second));err!=nil{return "",time.Time{},err}
+ if _,err=io.WriteString(conn,"zVERSION\\x00");err!=nil{return "",time.Time{},err}
+ line,err:=bufio.NewReader(conn).ReadString('\\n');if err!=nil{return "",time.Time{},err}
+ value:=strings.TrimSpace(line);parts:=strings.SplitN(value,"/",3);if len(parts)!=3{return value,time.Time{},fmt.Errorf("unexpected ClamAV VERSION response: %s",value)}
+ updated,err:=time.Parse("Mon Jan _2 15:04:05 2006",strings.TrimSpace(parts[2]));if err!=nil{return value,time.Time{},fmt.Errorf("cannot parse ClamAV database timestamp: %w",err)}
+ return value,updated,nil
+}
 func scanClamAV(ctx context.Context,address string,r io.Reader)error{
  if address==""{return errors.New("ClamAV scanner is required")}
  d:=net.Dialer{Timeout:5*time.Second};conn,err:=d.DialContext(ctx,"tcp",address);if err!=nil{return fmt.Errorf("connect ClamAV: %w",err)};defer conn.Close()
