@@ -9,6 +9,8 @@ type BizRow struct{BizNo string `json:"biz_no"`;MerchantID uint64 `json:"merchan
 type PayRow struct{PayNo string `json:"pay_no"`;BizNo string `json:"biz_no"`;MerchantID uint64 `json:"merchant_id"`;ChannelID uint64 `json:"channel_id"`;Attempt int `json:"attempt_no"`;Amount int64 `json:"amount"`;Currency string `json:"currency"`;Status string `json:"status"`;ChannelTradeNo *string `json:"channel_trade_no"`;CreatedAt time.Time `json:"created_at"`}
 func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
+ case "open.create":return s.create(ctx,c.Body)
+ case "open.query":return s.query(ctx,c.Body)
  case "bizorder.list":
   rows,e:=s.DB.QueryContext(ctx,"SELECT biz_no,merchant_id,merchant_order_no,amount,currency,status,created_at FROM biz_order ORDER BY created_at DESC,biz_no DESC LIMIT 500");if e!=nil{return nil,e};defer rows.Close()
   out:=[]BizRow{};for rows.Next(){var v BizRow;if e=rows.Scan(&v.BizNo,&v.MerchantID,&v.MerchantOrderNo,&v.Amount,&v.Currency,&v.Status,&v.CreatedAt);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
