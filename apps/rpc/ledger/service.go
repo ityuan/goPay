@@ -233,12 +233,13 @@ func(s Service) reconcile(ctx context.Context,v ReconciliationRun)(any,error){
  seen:=map[string]bool{};matched,mismatch:=0,0
  type reconItem struct{line ReconciliationLine;expected int64;state string};items:=make([]reconItem,0,len(v.Lines))
  for _,line:=range v.Lines{
-  if !code.MatchString(line.ExternalRef)||!code.MatchString(line.PayNo)||line.Amount<0||line.Currency!="CNY"{return nil,rpcwire.Bad("invalid reconciliation line")}
+  if !code.MatchString(line.ExternalRef)||(line.PayNo!=""&&!code.MatchString(line.PayNo))||line.Amount<0||line.Currency!="CNY"{return nil,rpcwire.Bad("invalid reconciliation line")}
   state:="MISSING";expected:=int64(0)
   if seen[line.ExternalRef]{state="DUPLICATE"}else{
    seen[line.ExternalRef]=true
    var cur string
-   qe:=tx.QueryRow("SELECT amount,currency FROM ledger_journal WHERE pay_no=? AND event_type='payment.success'",line.PayNo).Scan(&expected,&cur)
+   var qe error
+   if line.PayNo!=""{qe=tx.QueryRow("SELECT amount,currency FROM ledger_journal WHERE pay_no=? AND event_type='payment.success'",line.PayNo).Scan(&expected,&cur)}else{qe=tx.QueryRow("SELECT amount,currency FROM ledger_journal WHERE provider_trade_no=? AND event_type='merchant.payout'",line.ExternalRef).Scan(&expected,&cur)}
    if qe==nil{if expected==line.Amount&&cur==line.Currency{state="MATCHED"}else{state="AMOUNT_MISMATCH"}}else if qe!=sql.ErrNoRows{return nil,qe}
   }
   if state=="MATCHED"{matched++}else{mismatch++}
