@@ -3,6 +3,7 @@ import(
  "context"
  "database/sql"
  "encoding/json"
+ "sort"
 
  "github.com/ityuan/goPay/apps/rpc/channel/routing"
  "github.com/ityuan/goPay/apps/rpc/channel/internal/domain/tradelimit"
@@ -10,10 +11,12 @@ import(
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
-func(s Service) selectRoute(ctx context.Context,raw []byte)(any,error){
- var r struct{MerchantID uint64 `json:"merchant_id"`;Method string `json:"payment_method"`;Amount int64 `json:"amount"`;Exclude []uint64 `json:"exclude"`}
+func(s Service) selectRoute(ctx context.Context,raw []byte)(any,error){return s.evaluateRoute(ctx,raw,false)}
+func(s Service) previewRoute(ctx context.Context,raw []byte)(any,error){return s.evaluateRoute(ctx,raw,true)}
+func(s Service) evaluateRoute(ctx context.Context,raw []byte,preview bool)(any,error){
+ var r struct{MerchantID uint64 `json:"merchant_id"`;Method string `json:"payment_method"`;Amount int64 `json:"amount"`;Exclude []uint64 `json:"exclude"`;GroupID uint64 `json:"group_id,omitempty"`}
  if e:=rpcwire.Decode(raw,&r);e!=nil{return nil,e}
- if r.MerchantID==0||!codePattern.MatchString(r.Method)||r.Amount<=0||len(r.Exclude)>100{return nil,rpcwire.Bad("invalid route request")}
+ if (!preview&&r.GroupID!=0)||(preview&&r.GroupID==0)||r.MerchantID==0||!codePattern.MatchString(r.Method)||r.Amount<=0||len(r.Exclude)>100{return nil,rpcwire.Bad("invalid route request")}
  var merchant map[string]int
  if e:=s.Merchant.Call(ctx,"merchant.exists",map[string]uint64{"id":r.MerchantID},&merchant);e!=nil{return nil,e}
  if merchant["status"]!=1{return nil,status.Error(codes.FailedPrecondition,"merchant disabled")}
@@ -23,6 +26,7 @@ func(s Service) selectRoute(ctx context.Context,raw []byte)(any,error){
  no:=status.Error(codes.FailedPrecondition,"no eligible channel")
  e=tx.QueryRowContext(ctx,"SELECT mc.channel_group_id,mc.payment_method_id,mc.fee_bp FROM merchant_payment_config mc JOIN payment_method pm ON pm.id=mc.payment_method_id WHERE mc.merchant_id=? AND pm.code=? AND pm.status=1 AND mc.status=1",r.MerchantID,r.Method).Scan(&gid,&methodID,&fee)
  if e==sql.ErrNoRows{return nil,no};if e!=nil{return nil,e}
+ if preview&&gid!=r.GroupID{return nil,status.Error(codes.FailedPrecondition,"merchant is not configured for this group")}
  var strategy string;var fixed sql.NullInt64
  e=tx.QueryRowContext(ctx,"SELECT strategy,fixed_channel_id FROM channel_group WHERE id=? AND payment_method_id=? AND status=1 FOR UPDATE",gid,methodID).Scan(&strategy,&fixed)
  if e==sql.ErrNoRows{return nil,no};if e!=nil{return nil,e}
@@ -52,6 +56,7 @@ func(s Service) selectRoute(ctx context.Context,raw []byte)(any,error){
  }
  if e=rows.Err();e!=nil{return nil,e};rows.Close()
  candidates:=[]routing.Candidate{}
+ rejected:=[]map[string]any{}
  for _,x:=range list{
   for _,scope:=range []struct{m uint64;c tradelimit.Config;u *tradelimit.Usage}{{0,x.p,&x.pu},{r.MerchantID,x.m,&x.mu}}{
    rule,e:=scope.c.ActiveRule(now);if e!=nil{return nil,e}
@@ -62,7 +67,13 @@ func(s Service) selectRoute(ctx context.Context,raw []byte)(any,error){
     if e=tx.QueryRowContext(ctx,q,args...).Scan(&scope.u.WindowCount);e!=nil{return nil,e}
    }
   }
-  if tradelimit.CheckBoth(x.p,x.m,x.pu,x.mu,r.Amount,now)==nil{candidates=append(candidates,x.c)}
+  if check:=tradelimit.CheckBoth(x.p,x.m,x.pu,x.mu,r.Amount,now);check==nil{candidates=append(candidates,x.c)}else if preview{rejected=append(rejected,map[string]any{"channel_id":x.c.ChannelID,"reason":check.Error()})}
+ }
+ if preview {
+  sort.Slice(candidates,func(i,j int)bool{if candidates[i].SortOrder!=candidates[j].SortOrder{return candidates[i].SortOrder<candidates[j].SortOrder};return candidates[i].ChannelID<candidates[j].ChannelID})
+  var total int64; for _,c:=range candidates{total+=int64(c.Weight)}
+  eligible:=[]map[string]any{};for _,c:=range candidates{if strategy=="FIXED"&&c.ChannelID!=uint64(fixed.Int64){rejected=append(rejected,map[string]any{"channel_id":c.ChannelID,"reason":"not fixed channel"});continue};var probability *float64;if strategy=="WEIGHTED_RANDOM"&&total>0{p:=float64(c.Weight)/float64(total);probability=&p};eligible=append(eligible,map[string]any{"channel_id":c.ChannelID,"weight":c.Weight,"sort_order":c.SortOrder,"probability":probability})}
+  return map[string]any{"group_id":gid,"strategy":strategy,"evaluated_at":now,"eligible":eligible,"rejected":rejected},nil
  }
  var last uint64
  if strategy=="ROUND_ROBIN"{

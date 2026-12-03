@@ -18,6 +18,7 @@ func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "bizorder.get":return s.businessOrderDetail(ctx,c.Body)
  case "payorder.get":return s.paymentOrderDetail(ctx,c.Body)
  case "refund.list":return s.refundList(ctx,c.Body)
+ case "refund.get":return s.adminRefundDetail(ctx,c.Body)
  case "notify.list":return s.notifyList(ctx,c.Body)
  case "notify.retry":return s.retryNotification(ctx,c.Body)
  case "notify.retry.history":return s.notificationRetryHistory(ctx,c.Body)

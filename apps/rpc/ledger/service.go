@@ -90,6 +90,9 @@ func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
   lines,e:=parseSettlementCSV(v.CSVContent);if e!=nil{return nil,e}
   return s.importSettlement(ctx,SettlementImport{BatchNo:v.BatchNo,ChannelID:v.ChannelID,Currency:v.Currency,StatementDate:v.StatementDate,Lines:lines})
  case "ledger.settlement.post":return s.postSettlement(ctx,c.Body)
+ case "ledger.settlement.list":return s.settlementList(ctx,c.Body)
+ case "ledger.settlement.get":return s.settlementDetail(ctx,c.Body)
+ case "ledger.settlement.lines":return s.settlementLines(ctx,c.Body)
  case "ledger.reconcile.run":var v ReconciliationRun;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.reconcile(ctx,v)
  case "ledger.reconcile.list":return s.reconciliationRuns(ctx,c.Body)
  case "ledger.reconcile.items":return s.reconciliationItems(ctx,c.Body)
