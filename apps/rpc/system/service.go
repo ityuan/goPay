@@ -42,16 +42,18 @@ func (s Service) identity(ctx context.Context,q interface{QueryRowContext(contex
  return i,json.Unmarshal(raw,&i.Permissions)
 }
 func (s Service) login(ctx context.Context,raw []byte)(any,error){
- var r struct{Username string `json:"username"`;Password string `json:"password"`}
+ var r struct{Username string `json:"username"`;Password string `json:"password"`;Factor string `json:"factor"`}
  if e:=rpcwire.Decode(raw,&r);e!=nil{return nil,e}
- deny:=status.Error(codes.Unauthenticated,"invalid username or password")
+ deny:=status.Error(codes.Unauthenticated,"invalid username, password or verification code")
  if !usernamePattern.MatchString(r.Username)||len(r.Password)>256{return nil,deny}
  tx,e:=s.DB.BeginTx(ctx,nil);if e!=nil{return nil,e};defer tx.Rollback()
  a,e:=readAccount(tx.QueryRowContext(ctx,"SELECT "+accountCols+" FROM sys_admin WHERE username=? FOR UPDATE",r.Username))
  if errors.Is(e,sql.ErrNoRows){return nil,deny};if e!=nil{return nil,e}
  now:=time.Now().UTC()
  if a.Status!=1||a.Locked.Valid&&a.Locked.Time.After(now){return nil,deny}
- if !auth.CheckPassword(r.Password,a.Hash){
+ valid:=auth.CheckPassword(r.Password,a.Hash)
+ if valid{valid,e=s.verifyLoginFactor(ctx,tx,a.ID,r.Factor,now);if e!=nil{return nil,e}}
+ if !valid{
   failed:=a.Failed+1;var locked any
   if a.Locked.Valid&&!a.Locked.Time.After(now){failed=1}
   if failed>=5{locked=now.Add(15*time.Minute)}
@@ -78,6 +80,7 @@ func (s Service) authorize(ctx context.Context,token string)(Identity,auth.Claim
 func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action {
  case "login":return s.login(ctx,c.Body)
+ case "mfa.status","mfa.begin","mfa.confirm","mfa.disable":return s.manageMFA(ctx,c.Action,c.Body)
  case "authorize","logout":
   var r struct{Token string `json:"token"`}
   if e:=rpcwire.Decode(c.Body,&r);e!=nil{return nil,e}

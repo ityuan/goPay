@@ -184,7 +184,8 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   respond(w,200,out,"ok");return
  }
  route,known:=routes[action]
- if !known&&action!="me"&&action!="logout"{respond(w,404,nil,"not found");return}
+ ownMFA:=action=="mfa.status"||action=="mfa.begin"||action=="mfa.confirm"||action=="mfa.disable"
+ if !known&&!ownMFA&&action!="me"&&action!="logout"{respond(w,404,nil,"not found");return}
  token,ok:=strings.CutPrefix(r.Header.Get("Authorization"),"Bearer ")
  if !ok||token==""||len(token)>4096{respond(w,401,nil,"authentication required");return}
  authBody:=map[string]string{"token":token}
@@ -192,6 +193,12 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if e=sys.Call(ctx,"authorize",authBody,&identity);e!=nil{fail(w,e);return}
  if action=="me"{respond(w,200,identity,"ok");return}
  if action=="logout"{if e=sys.Call(ctx,"logout",authBody,&out);e!=nil{fail(w,e);return};respond(w,200,out,"ok");return}
+ if ownMFA{
+  var q struct{Password string `json:"password"`;Factor string `json:"factor"`}
+  if e=rpcwire.Decode(body,&q);e!=nil{fail(w,e);return}
+  if e=sys.Call(ctx,action,map[string]string{"token":token,"password":q.Password,"factor":q.Factor},&out);e!=nil{fail(w,e);return}
+  respond(w,200,out,"ok");return
+ }
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
  if route.Service=="trade" && action=="notify.retry" {
   var payload map[string]json.RawMessage
