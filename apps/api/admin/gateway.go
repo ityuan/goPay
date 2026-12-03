@@ -78,6 +78,18 @@ var routes=map[string]Route{
  "ledger.trial-balance.snapshot":{"ledger","ledger:trial-balance:snapshot",false},
  "ledger.trial-balance.report":{"ledger","ledger:trial-balance:read",false},
  "ledger.adjustment.audit-export":{"ledger","ledger:adjustment:audit-export",false},
+ "ledger.balance":{"ledger","ledger:account:read",false},
+ "ledger.journal.list":{"ledger","ledger:journal:read",false},
+ "ledger.settlement.import":{"ledger","ledger:settlement:write",false},
+ "ledger.settlement.import-csv":{"ledger","ledger:settlement:write",false},
+ "ledger.settlement.post":{"ledger","ledger:settlement:write",false},
+ "ledger.reconcile.run":{"ledger","ledger:reconcile:run",false},
+ "ledger.reconcile.list":{"ledger","ledger:settlement:read",false},
+ "ledger.reconcile.items":{"ledger","ledger:settlement:read",false},
+ "ledger.merchant-payout.list":{"ledger","ledger:payout:read",false},
+ "ledger.merchant-payout.prepare":{"ledger","ledger:payout:prepare",false},
+ "ledger.merchant-payout.confirm":{"ledger","ledger:payout:confirm",false},
+ "ledger.merchant-payout.fail":{"ledger","ledger:payout:fail",false},
  
 }
 type Gateway struct{
