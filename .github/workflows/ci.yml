@@ -138,7 +138,7 @@ jobs:
           legacy_output="$(run_migrator gopay-legacy)"
           printf '%s\n' "$legacy_output"
           grep -Fq "Adopting fully initialized legacy schema" <<< "$legacy_output"
-          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "14"
+          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "15"
 
           # A partially applied legacy schema must fail closed rather than
           # replaying non-idempotent DDL.
