@@ -26,3 +26,19 @@
 - Worker 使用同一个 provider refund number 重试；网络结果未知时先查询，不创建新退款号。只有可信上游 SUCCESS 后才向 ledger 过账，随后投递 payment.refunded 商户通知。
 
 - 退款：`POST /open/v1/refunds` 与 `GET /open/v1/refunds/{merchant_refund_no}`，使用商户 HMAC 和幂等键；Worker 先创建、未知结果查原退款号，可信成功后才入账。
+
+
+## 商户工作台只读 API（当前 main）
+
+所有接口使用商户 API Key 的 HMAC-SHA256 鉴权；服务端从凭证解析 merchant_id，不接受客户端指定 merchant_id。GET 请求签名必须包含规范化 query，重复 query 参数会被拒绝。
+
+- `GET /open/v1/overview`：商户订单、支付和退款汇总。
+- `GET /open/v1/orders`：业务订单列表，支持状态、日期、limit 和游标。
+- `GET /open/v1/payments`：支付订单列表，支持状态、日期、通道、limit 和游标。
+- `GET /open/v1/refunds`：退款列表。
+- `GET /open/v1/notifications`：商户通知投递状态列表。
+- `GET /open/v1/balance`：商户 Ledger 账户余额。
+- `GET /open/v1/journals`：仅查询当前商户的 Journal。
+- `GET /open/v1/payouts`：当前商户出款批次状态。
+
+这些 API 为商户工作台提供服务端数据，不包含浏览器商户账号/子账号登录系统；商户门户用户、子账号和 MFA 仍按项目总体清单单独开发。银行实际出款执行不在这些只读接口中。
