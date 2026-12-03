@@ -3,11 +3,11 @@ package admin
 import (
  "bytes"
  "context"
- "fmt"
  "io"
  "net"
  "net/http"
  "net/http/httptest"
+ "net/url"
  "strconv"
  "strings"
  "sync"
@@ -65,4 +65,3 @@ func TestClamAVInstreamProtocol(t *testing.T){
   if strings.Contains(reply,"OK")&&err!=nil{t.Fatal("clean result rejected",err)}
  }
 }
-var _ = fmt.Sprint
