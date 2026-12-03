@@ -18,3 +18,9 @@
 - system callback base 仅接受安全 HTTPS URL；通知重试时间必须递增；支付/转账开关保持只读。
 - admin Gateway 对 Ledger 余额、Journal、清算、对账、出款、交易运营和通知人工重试执行独立 RBAC。
 - notification retry 只允许 EXHAUSTED 记录，使用 trusted actor、request_key、reason 和 Migration 018 审计。
+
+
+## 最新 CI 验收记录（2026-12-03）
+- CI #75 / Run 47105739066：Go build、go test -race、Migration Runner、Vue build 全部成功。
+- Migration Runner 验证 002–018 共 17 个迁移，包含 Migration 018 重放和旧库接管。
+- CI #73 的迁移数量断言错误已在 workflow 修复；CI #75 为修复后的完整通过记录。
