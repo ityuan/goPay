@@ -1,5 +1,5 @@
 package ledger
-import("context";"database/sql";"fmt";"os";"testing";"time";"github.com/go-sql-driver/mysql")
+import("context";"database/sql";"encoding/json";"fmt";"os";"testing";"time";"github.com/go-sql-driver/mysql")
 func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  dsn:=os.Getenv("GOPAY_TEST_ADMIN_DSN");if dsn==""{t.Skip("disposable MySQL required")}
  cfg,e:=mysql.ParseDSN(dsn);if e!=nil{t.Fatal(e)};cfg.DBName="mpay_ledger"
@@ -22,10 +22,12 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  if _,e=s.postSettlement(ctx,[]byte(`{"batch_no":"S`+suffix+`"}`));e!=nil{t.Fatal(e)}
  rec:=ReconciliationRun{RunNo:"C"+suffix,Source:"provider",StatementDate:now,Lines:[]ReconciliationLine{{ExternalRef:p2.ProviderTradeNo,PayNo:p2.PayNo,Amount:p2.Amount,Currency:p2.Currency},{ExternalRef:"missing"+suffix,PayNo:"missing"+suffix,Amount:100,Currency:"CNY"}}}
  payout:=PayoutPrepare{BatchNo:"MP"+suffix,IdempotencyKey:"payout-idem-"+suffix,MerchantID:mid,Amount:500,Currency:"CNY"}
- if _,e=s.preparePayout(ctx,payoutJSON(payout));e!=nil{t.Fatal("prepare payout",e)}
- if _,e=s.preparePayout(ctx,payoutJSON(payout));e!=nil{t.Fatal("payout idempotency",e)}
+ payoutRaw,e:=json.Marshal(payout);if e!=nil{t.Fatal(e)}
+ if _,e=s.preparePayout(ctx,payoutRaw);e!=nil{t.Fatal("prepare payout",e)}
+ if _,e=s.preparePayout(ctx,payoutRaw);e!=nil{t.Fatal("payout idempotency",e)}
  conf:=PayoutConfirm{BatchNo:payout.BatchNo,BankReference:"BANK"+suffix,PaidAt:now.Add(3*time.Minute)}
- if _,e=s.confirmPayout(ctx,payoutConfirmJSON(conf));e!=nil{t.Fatal("confirm payout",e)}
+ confRaw,e:=json.Marshal(conf);if e!=nil{t.Fatal(e)}
+ if _,e=s.confirmPayout(ctx,confRaw);e!=nil{t.Fatal("confirm payout",e)}
  rec.Lines=append(rec.Lines,ReconciliationLine{ExternalRef:conf.BankReference,Amount:500,Currency:"CNY"})
  rv,e:=s.reconcile(ctx,rec);if e!=nil{t.Fatal(e)};if rv.(map[string]any)["status"]!="MISMATCH"||rv.(map[string]any)["matched_lines"]!=2{t.Fatal(rv)}
 }
