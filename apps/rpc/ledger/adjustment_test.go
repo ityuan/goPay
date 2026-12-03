@@ -28,7 +28,7 @@ func TestLedgerAdjustmentPostingAndReversalMySQL(t *testing.T){
   id,e:=res.LastInsertId();if e!=nil{t.Fatal(e)};return uint64(id)
  }
  a,b:=addAccount("debit"),addAccount("credit")
- admin:=[]string{"ledger.adjustment.admin"}
+ admin:=[]string{"ledger.adjustment.admin","ledger.adjustment.account.equity","ledger.adjustment.account.revenue","ledger.adjustment.account.expense","ledger.adjustment.approve.high_value"}
  call:=func(action string,body map[string]any)(any,error){
   body["actor_id"]=body["actor_id"];body["permissions"]=admin
   raw,e:=json.Marshal(body);if e!=nil{return nil,e}
