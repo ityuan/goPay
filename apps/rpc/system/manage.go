@@ -3,6 +3,7 @@ import(
  "context"
  "database/sql"
  "encoding/json"
+ "net/url"
  "strings"
 
  "github.com/ityuan/goPay/pkg/auth"
@@ -21,8 +22,9 @@ func(s Service) configUpdate(ctx context.Context,raw []byte)(any,error){
  valid:=false
  switch v.Key{
  case "site.name":var x string;valid=json.Unmarshal(v.Value,&x)==nil&&len(strings.TrimSpace(x))>0&&len(x)<=128
+ case "payment.callback_base":var x string;if json.Unmarshal(v.Value,&x)==nil&&x==strings.TrimSpace(x)&&len(x)<=1800{u,e:=url.Parse(x);valid=e==nil&&u.Scheme=="https"&&u.Hostname()!=""&&u.User==nil&&u.RawQuery==""&&u.Fragment==""}
  case "payment.expire_seconds","security.session_minutes":var x int;if json.Unmarshal(v.Value,&x)==nil{if v.Key=="payment.expire_seconds"{valid=x>=60&&x<=86400}else{valid=x>=5&&x<=1440}}
- case "notify.retry_seconds":var x []int;if json.Unmarshal(v.Value,&x)==nil&&len(x)>0&&len(x)<=12{valid=true;for _,n:=range x{if n<1||n>86400{valid=false}}}
+ case "notify.retry_seconds":var x []int;if json.Unmarshal(v.Value,&x)==nil&&len(x)>0&&len(x)<=12{valid=true;last:=0;for _,n:=range x{if n<1||n>86400||n<=last{valid=false};last=n}}
  // Timezone must not change after financial activity. Payment and transfer
  // switches remain read-only until the trading pipeline is complete.
  }
