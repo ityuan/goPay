@@ -40,6 +40,7 @@ func(g Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  path:=r.URL.Path
  if r.Method=="POST"&&strings.HasPrefix(path,"/callback/v1/")&&strings.Count(path,"/")==3&&openauth.ValidPath(path)&&r.URL.EscapedPath()==path&&r.URL.RawQuery==""{g.callback(w,r);return}
  if path=="/cashier/v1/payment"&&r.Method=="GET"&&r.URL.RawQuery==""{g.cashier(w,r);return}
+ if strings.HasPrefix(path,"/open/v1/refunds"){g.refund(w,r);return}
  create:=r.Method=="POST"&&path=="/open/v1/payments"
  query:=r.Method=="GET"&&strings.HasPrefix(path,"/open/v1/payments/")&&strings.Count(path,"/")==4
  if !create&&!query||!openauth.ValidPath(path)||r.URL.EscapedPath()!=path||r.URL.RawQuery!=""{write(w,404,nil,"not found");return}
@@ -71,4 +72,28 @@ func(g Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   tok,e:=IssueCashier(g.CashierKey,identity.MerchantID,v.OrderNo,expiry);if e!=nil{fail(w,e);return};result.CashierURL="/#/cashier/"+tok
  }
  write(w,200,result,"success")
+}
+
+func(g Gateway) refund(w http.ResponseWriter,r *http.Request){
+ path:=r.URL.Path
+ create:=r.Method=="POST"&&path=="/open/v1/refunds"
+ query:=r.Method=="GET"&&strings.HasPrefix(path,"/open/v1/refunds/")&&strings.Count(path,"/")==4
+ if !create&&!query||!openauth.ValidPath(path)||r.URL.EscapedPath()!=path||r.URL.RawQuery!=""{write(w,404,nil,"not found");return}
+ if create{ct,_,e:=mime.ParseMediaType(r.Header.Get("Content-Type"));if e!=nil||ct!="application/json"{write(w,415,nil,"JSON required");return}}
+ body,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,65536));if e!=nil{write(w,400,nil,"invalid body");return}
+ auth:=openauth.Request{APIKey:header(r,"X-Api-Key"),Timestamp:header(r,"X-Timestamp"),Nonce:header(r,"X-Nonce"),Signature:header(r,"X-Signature"),Method:r.Method,Path:path,Body:body,IdempotencyKey:header(r,"Idempotency-Key")}
+ if e=auth.Validate(time.Now());e!=nil{write(w,401,nil,"invalid API authentication");return}
+ ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second);defer cancel()
+ var identity struct{MerchantID uint64 `json:"merchant_id"`}
+ if e=g.Merchant.Call(ctx,"open.authenticate",auth,&identity);e!=nil{fail(w,e);return}
+ var out json.RawMessage
+ if create{
+  var p struct{MerchantOrderNo string `json:"merchant_order_no"`;MerchantRefundNo string `json:"merchant_refund_no"`;Amount int64 `json:"amount"`;Reason string `json:"reason"`}
+  if e=rpcwire.Decode(body,&p);e!=nil{fail(w,e);return}
+  e=g.Trade.Call(ctx,"refund.create",trade.CreateRefundRequest{MerchantID:identity.MerchantID,IdempotencyKey:auth.IdempotencyKey,MerchantOrderNo:p.MerchantOrderNo,MerchantRefundNo:p.MerchantRefundNo,Amount:p.Amount,Reason:p.Reason},&out)
+ }else{
+  e=g.Trade.Call(ctx,"refund.query",map[string]any{"merchant_id":identity.MerchantID,"merchant_refund_no":strings.TrimPrefix(path,"/open/v1/refunds/")},&out)
+ }
+ if e!=nil{fail(w,e);return}
+ write(w,200,out,"success")
 }
