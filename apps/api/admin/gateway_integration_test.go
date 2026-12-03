@@ -110,6 +110,12 @@ func TestAdminRPCMySQL(t *testing.T){
  if e=chDB.QueryRow("SELECT COUNT(*) FROM channel_route_cursor WHERE group_id=?",groupID).Scan(&cursorCount);e!=nil||cursorCount!=0{t.Fatal("preview mutated route cursor",cursorCount,e)}
  call(reader,"ledger.settlement.list",struct{}{},403)
  call(token,"ledger.balance",map[string]any{"merchant_id":mid},200)
+ call(reader,"ledger.funds.overview",map[string]any{"currency":"CNY"},403)
+ call(token,"ledger.funds.overview",map[string]any{"merchant_id":mid,"currency":"CNY"},200)
+ call(token,"channel.stats",map[string]any{"channel_id":chID,"platform_only":true},200)
+ call(token,"channel.stats",map[string]any{"channel_id":chID,"platform_only":true,"merchant_id":mid},400)
+ call(reader,"config.update-batch",map[string]any{},403)
+ call(reader,"merchant.get",map[string]any{"id":mid},200)
  call(token,"ledger.settlement.list",map[string]any{"channel_id":chID},200)
  call(token,"ledger.settlement.get",map[string]any{"batch_no":"NOT_FOUND_CI"},404)
  call(token,"refund.get",map[string]any{"refund_no":"NOT_FOUND_CI"},404)
