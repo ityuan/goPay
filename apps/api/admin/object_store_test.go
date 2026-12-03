@@ -85,3 +85,12 @@ func TestS3PutSignsServerSideEncryptionHeaders(t *testing.T){
  s.backupStore=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"backup",access:"test-access",secret:"test-secret",encryption:"aws:kms",kmsKeyID:"arn:aws:kms:us-east-1:111122223333:key/test-key",client:server.Client()}
  if err:=s.Put(context.Background(),"evidence/object","application/pdf",digest,int64(len(data)),bytes.NewReader(data));err!=nil{t.Fatal(err)}
 }
+
+func TestClamAVVersionDatabaseTimestamp(t *testing.T){
+ ln,err:=net.Listen("tcp","127.0.0.1:0");if err!=nil{t.Fatal(err)};defer ln.Close()
+ updated:=time.Now().UTC().Truncate(time.Second)
+ go func(){conn,e:=ln.Accept();if e!=nil{return};defer conn.Close();buf:=make([]byte,8);_,_=conn.Read(buf);_,_=io.WriteString(conn,"ClamAV 1.4.1/27405/"+updated.Format("Mon Jan _2 15:04:05 2006")+"\n")}()
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ version,got,err:=ClamAVVersion(ctx,ln.Addr().String());if err!=nil{t.Fatal(err)}
+ if !strings.HasPrefix(version,"ClamAV 1.4.1/")||!got.Equal(updated){t.Fatalf("unexpected ClamAV version response: %s %s",version,got)}
+}
