@@ -1,0 +1,106 @@
+# 对账差异处理与人工审批设计
+
+## 目标
+
+在现有 `ledger.reconcile.run/list/items` 只负责识别和记录差异的基础上，增加可审计的差异处理流程。第一阶段只管理差异案件、调查记录和审批，不自动修改原始 Journal、余额或对账结果。
+
+## 现有边界
+
+- 对账运行及明细是事实快照；创建后不得因人工处理而改写原始金额、外部引用、匹配状态或请求指纹。
+- 差异处理不能直接更新 `ledger_journal`、`ledger_entry` 或账户累计额。
+- 任何账务更正必须通过独立、幂等、可追溯的 Ledger 调整/冲正能力；本阶段不实现自动冲正。
+- 账单原始文件及凭证不应存入数据库大字段；数据库保存受控对象存储引用、SHA-256、文件名、大小和上传者。
+
+## 差异案件生命周期
+
+建议状态：
+
+1. `OPEN`：系统从对账差异创建案件。
+2. `INVESTIGATING`：经办人已认领并调查。
+3. `PENDING_APPROVAL`：经办人提交处理建议，等待独立审批人。
+4. `APPROVED`：审批通过，允许执行被批准的非账务操作或后续账务更正流程。
+5. `REJECTED`：审批拒绝，案件回到 `INVESTIGATING`，必须记录拒绝理由。
+6. `RESOLVED`：处理完成，必须填写处理类型、说明及关联凭证/外部工单。
+7. `REOPENED`：已解决案件因新证据重新打开，保留完整历史。
+
+状态转换必须由服务端校验，不接受客户端直接指定任意目标状态。每次转换均写入不可变审计事件。
+
+## 案件来源与幂等
+
+- 每个案件唯一关联 `run_no + reconciliation_item_id`；同一差异重复触发创建时返回已有案件。
+- 对账项目必须属于指定 run；只允许对非 `MATCHED` 项创建案件。
+- 案件保存来源快照：事件类型、外部引用、支付号、预期金额、实际金额、币种及原始差异状态。
+- 如果后续重新运行对账，不覆盖旧案件；可通过显式关联建立新旧案件关系。
+
+## 数据模型建议
+
+### `ledger_reconciliation_case`
+
+- `id`：主键
+- `case_no`：全局唯一案件号
+- `run_no`、`reconciliation_item_id`：来源及唯一约束
+- `channel_id`、`statement_date`、`event_type`、`external_ref`、`pay_no`
+- `expected_amount`、`actual_amount`、`currency`、`source_state`
+- `status`、`assignee_id`、`resolution_type`、`resolution_note`
+- `created_at`、`updated_at`、`resolved_at`
+
+### `ledger_reconciliation_case_event`
+
+追加写入的状态及操作历史：案件号、动作、前后状态、操作者、理由、请求指纹、创建时间。应用层禁止 UPDATE/DELETE。
+
+### `ledger_reconciliation_case_evidence`
+
+记录凭证元数据：案件号、对象存储 key、原文件名、MIME、字节数、SHA-256、上传者、创建时间。对象存储访问必须经授权签名 URL；不能接受任意外部 URL 作为可信凭证。
+
+### `ledger_reconciliation_case_approval`
+
+记录审批决定、审批人、决定理由、提交版本及时间。审批人不得与提交审批的经办人相同；同一审批版本只能产生一个有效决定。
+
+## 权限与职责分离
+
+- 查询案件、认领案件、提交调查记录、上传凭证、提交审批、审批、驳回、重新打开分别定义权限。
+- maker-checker：提交审批的用户不能审批自己的申请。
+- 审批时必须校验案件版本，防止调查内容在审批期间被修改。
+- 已解决案件不可直接编辑；只能通过 `REOPENED` 重新打开并新增事件。
+- 内部 RPC 必须继续使用现有 HMAC 服务间鉴权，不暴露给商户开放 API。
+
+## 第一阶段 RPC 草案
+
+- `ledger.reconcile.case.create-from-item`
+- `ledger.reconcile.case.list`
+- `ledger.reconcile.case.get`
+- `ledger.reconcile.case.assign`
+- `ledger.reconcile.case.add-note`
+- `ledger.reconcile.case.submit-approval`
+- `ledger.reconcile.case.approve`
+- `ledger.reconcile.case.reject`
+- `ledger.reconcile.case.resolve`
+- `ledger.reconcile.case.reopen`
+- `ledger.reconcile.case.events`
+
+每个写操作都需要幂等请求标识、操作者身份、版本校验和审计事件。RPC 仅在内部 Ledger 服务使用。
+
+## 实施顺序
+
+1. Migration：创建案件、事件、审批、凭证元数据表及唯一键/索引。
+2. 领域状态机：实现允许的状态转换、乐观锁版本、maker-checker 校验。
+3. RPC：先实现创建、查询、认领、备注、审批和解决；凭证只实现元数据登记接口。
+4. 测试：MySQL 集成测试覆盖重复创建、非法状态转换、并发审批、越权、自己审批自己、版本冲突、重开及审计完整性。
+5. 运维：补充案件积压、待审批时长和超时未处理差异的查询指标。
+
+## 验收标准
+
+- 同一对账差异重复创建只产生一个案件。
+- 原始对账运行和 Journal 不会因案件处理而被修改。
+- 未授权用户不能执行状态变更。
+- 经办人与审批人必须不同。
+- 并发审批最多一个决定成功。
+- 所有成功和失败的业务状态变更均可通过审计事件追溯。
+- 账务更正必须走单独的 Ledger 调整/冲正流程，不允许通过案件状态变更直接改余额。
+
+## 暂不纳入
+
+- 支付宝/微信官方账单下载、解密和字段适配（需要真实脱敏样本）。
+- 银行转账执行。
+- 自动冲正或自动调账。
+- 会计期间关账、账期结转及完整财务报表。
