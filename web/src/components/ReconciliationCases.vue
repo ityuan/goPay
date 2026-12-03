@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
 import { NAlert,NButton,NCard,NDataTable,NDescriptions,NDescriptionsItem,NInput,NInputNumber,NModal,NSelect,NStatistic,NGrid,NGridItem,NSpace,NTag,NForm,NFormItem,type DataTableColumns } from 'naive-ui'
-import { api,has,type Identity } from '../api'
+import { api,has,uploadEvidence,downloadEvidence,type Identity } from '../api'
 
 type CaseRow={case_no:string;run_no:string;reconciliation_item_id:number;channel_id:number;statement_date:string;event_type:string;external_ref:string;pay_no:string;expected_amount:number;actual_amount:number;currency:string;source_state:string;status:string;assignee_id:string;resolution_type:string;resolution_note:string;version:number;created_at:string;updated_at:string}
 type EventRow={action:string;from_status:string;to_status:string;actor_id:string;reason:string;request_key:string;case_version:number;created_at:string}
+type Evidence={id:number;filename:string;mime_type:string;byte_size:number;sha256:string;uploaded_by:string;created_at:string}
 type Metrics={total:number;open:number;investigating:number;pending_approval:number;approved:number;resolved:number;overdue_1h:number;overdue_24h:number;oldest_open_minutes:number}
 const props=defineProps<{identity:Identity}>()
-const rows=ref<CaseRow[]>([]),metrics=ref<Metrics|null>(null),loading=ref(false),busy=ref(false),error=ref('')
+const rows=ref<CaseRow[]>([]),metrics=ref<Metrics|null>(null),loading=ref(false),busy=ref(false),error=ref(''),evidence=ref<Evidence[]>([])
 const search=ref(''),status=ref<string|null>(null),selected=ref<CaseRow|null>(null),events=ref<EventRow[]>([])
 const runNo=ref(''),itemID=ref<number|null>(null),note=ref(''),decisionNote=ref(''),resolutionType=ref('PROVIDER_CONFIRMED'),resolutionNote=ref('')
 const detailOpen=ref(false)
@@ -35,7 +36,7 @@ async function createCase(){
 }
 async function openDetail(row:CaseRow){
  selected.value=row;detailOpen.value=true;note.value='';decisionNote.value='';resolutionNote.value=''
- try{events.value=await api<EventRow[]>('ledger.reconcile.case.events',{case_no:row.case_no})}catch(e){error.value=(e as Error).message}
+ try{const [history,files]=await Promise.all([api<EventRow[]>('ledger.reconcile.case.events',{case_no:row.case_no}),api<Evidence[]>('ledger.reconcile.case.evidence',{case_no:row.case_no})]);events.value=history;evidence.value=files}catch(e){error.value=(e as Error).message}
 }
 function key(){return crypto.randomUUID().replaceAll('-','')}
 async function mutate(action:string,extra:Record<string,unknown>={}){
@@ -48,6 +49,23 @@ async function mutate(action:string,extra:Record<string,unknown>={}){
   if(latest){selected.value=latest;events.value=await api<EventRow[]>('ledger.reconcile.case.events',{case_no:latest.case_no})}
  }catch(e){error.value=(e as Error).message}finally{busy.value=false}
 }
+async function onFile(event:Event){
+ const input=event.target as HTMLInputElement,file=input.files?.[0]
+ if(!file||!selected.value)return
+ busy.value=true;error.value=''
+ try{await uploadEvidence(selected.value.case_no,selected.value.version,file);evidence.value=await api<Evidence[]>('ledger.reconcile.case.evidence',{case_no:selected.value.case_no})}
+ catch(e){error.value=(e as Error).message}
+ finally{busy.value=false;input.value=''}
+}
+async function downloadFile(file:Evidence){
+ if(!selected.value)return
+ try{await downloadEvidence(selected.value.case_no,file.id,file.filename)}catch(e){error.value=(e as Error).message}
+}
+const evidenceColumns:DataTableColumns<Evidence>=[
+ {title:'文件名',key:'filename'},{title:'类型',key:'mime_type'},{title:'大小（字节）',key:'byte_size'},
+ {title:'SHA-256',key:'sha256',ellipsis:{tooltip:true}},{title:'上传者',key:'uploaded_by'},
+ {title:'操作',key:'action',render:r=>h(NButton,{text:true,type:'primary',onClick:()=>downloadFile(r)},()=> '校验并下载')}
+]
 const eventColumns:DataTableColumns<EventRow>=[{title:'动作',key:'action'},{title:'操作者',key:'actor_id'},{title:'状态变化',key:'state',render:r=>r.from_status+' → '+r.to_status},{title:'原因',key:'reason'},{title:'时间',key:'created_at'}]
 const columns:DataTableColumns<CaseRow>=[
  {title:'案件号',key:'case_no',width:210,ellipsis:{tooltip:true}},
@@ -121,7 +139,10 @@ onMounted(refresh)
    </n-space>
    <h3>审计事件</h3>
    <n-data-table :columns="eventColumns" :data="events" :pagination="{pageSize:6}"/>
-   <n-alert v-if="canEvidence" type="info" style="margin-top:12px">凭证上传和授权下载入口正在接入对象存储，当前仅展示已登记元数据。</n-alert>
+   <h3>案件凭证</h3>
+   <input v-if="canEvidence&&selected.status!=='RESOLVED'" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.csv,application/pdf,image/png,image/jpeg,text/plain,text/csv" :disabled="busy" @change="onFile"/>
+   <n-data-table :columns="evidenceColumns" :data="evidence" :pagination="{pageSize:5}"/>
+   <div class="muted">文件存入受控私有目录；下载前重新计算 SHA-256 并与 Ledger 元数据比对。</div>
   </template>
   <template #footer><n-button @click="detailOpen=false">关闭</n-button></template>
  </n-modal>
