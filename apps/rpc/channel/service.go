@@ -27,6 +27,7 @@ func validStatus(v int)bool{return v==0||v==1}
 func notFound(e error,what string)error{if errors.Is(e,sql.ErrNoRows){return status.Error(codes.NotFound,what+" not found")};return e}
 func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
+ case "route.select":return s.selectRoute(ctx,c.Body)
  case "plugin.list":return plugins,nil
  case "method.list":return s.methods(ctx)
  case "method.save":return s.methodSave(ctx,c.Body)

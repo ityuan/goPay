@@ -5,3 +5,4 @@ services:
       - "127.0.0.1:3306:3306"
     volumes:
       - ./migrations/002_admin.sql:/docker-entrypoint-initdb.d/02-admin.sql:ro
+      - ./migrations/003_trade.sql:/docker-entrypoint-initdb.d/03-trade.sql:ro

@@ -18,6 +18,7 @@ type Merchant struct{ID uint64 `json:"id"`;Code string `json:"code"`;Name string
 type Credential struct{ID uint64 `json:"id"`;MerchantID uint64 `json:"merchant_id"`;APIKey string `json:"api_key"`;Status int `json:"status"`}
 func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
+ case "open.authenticate":return s.authenticate(ctx,c.Body)
  case "merchant.list":
   rows,e:=s.DB.QueryContext(ctx,"SELECT id,merchant_code,name,status FROM merchant ORDER BY id DESC LIMIT 500");if e!=nil{return nil,e};defer rows.Close()
   out:=[]Merchant{};for rows.Next(){var m Merchant;if e=rows.Scan(&m.ID,&m.Code,&m.Name,&m.Status);e!=nil{return nil,e};out=append(out,m)};return out,rows.Err()

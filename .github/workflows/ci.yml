@@ -36,6 +36,7 @@ jobs:
         run: |
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/init.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/002_admin.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/003_trade.sql
       - run: go mod tidy
       - run: go build ./...
       - run: go test -race ./...
