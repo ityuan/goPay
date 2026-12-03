@@ -294,20 +294,24 @@ func normalizeReconciliationLine(line ReconciliationLine) normalizedReconciliati
 }
 
 func reconciliationRequestHash(v ReconciliationRun, lines []normalizedReconciliationLine) ([32]byte, error) {
-	sorted := append([]normalizedReconciliationLine(nil), lines...)
+	sorted := make([]ReconciliationLine, len(lines))
+	for i, normalized := range lines {
+		sorted[i] = normalized.line
+		sorted[i].EventType = normalized.eventType
+	}
 	sort.Slice(sorted, func(i, j int) bool {
 		a, b := sorted[i], sorted[j]
-		if a.eventType != b.eventType { return a.eventType < b.eventType }
-		if a.line.ExternalRef != b.line.ExternalRef { return a.line.ExternalRef < b.line.ExternalRef }
-		if a.line.PayNo != b.line.PayNo { return a.line.PayNo < b.line.PayNo }
-		if a.line.Amount != b.line.Amount { return a.line.Amount < b.line.Amount }
-		return a.line.Currency < b.line.Currency
+		if a.EventType != b.EventType { return a.EventType < b.EventType }
+		if a.ExternalRef != b.ExternalRef { return a.ExternalRef < b.ExternalRef }
+		if a.PayNo != b.PayNo { return a.PayNo < b.PayNo }
+		if a.Amount != b.Amount { return a.Amount < b.Amount }
+		return a.Currency < b.Currency
 	})
 	payload := struct {
 		Source string `json:"source"`
 		ChannelID uint64 `json:"channel_id"`
 		StatementDate string `json:"statement_date"`
-		Lines []normalizedReconciliationLine `json:"lines"`
+		Lines []ReconciliationLine `json:"lines"`
 	}{v.Source, v.ChannelID, v.StatementDate.Format("2006-01-02"), sorted}
 	raw, err := json.Marshal(payload)
 	if err != nil { return [32]byte{}, err }
