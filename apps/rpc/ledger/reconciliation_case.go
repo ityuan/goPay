@@ -139,8 +139,9 @@ func (s Service) createReconciliationCase(ctx context.Context, raw []byte) (any,
 		caseNo,item.RunNo,item.ReconciliationItemID,item.ChannelID,item.StatementDate.Format("2006-01-02"),
 		item.EventType,item.ExternalRef,item.PayNo,item.ExpectedAmount,item.ActualAmount,item.Currency,item.SourceState)
 	if err != nil { return nil, err }
+	createKey := sha256.Sum256([]byte(q.RunNo + ":" + fmt.Sprint(q.ItemID)))
 	if err = insertCaseEvent(ctx, tx, caseNo, "CREATED", "", "OPEN", q.ActorID,
-		"Created from reconciliation item", "create:"+q.RunNo+":"+fmt.Sprint(q.ItemID), 1); err != nil { return nil, err }
+		"Created from reconciliation item", "create:"+hex.EncodeToString(createKey[:]), 1); err != nil { return nil, err }
 	if err = tx.Commit(); err != nil { return nil, err }
 	return map[string]any{"case_no":caseNo,"status":"OPEN","version":uint64(1)},nil
 }
@@ -204,6 +205,33 @@ func (s Service) getReconciliationCase(ctx context.Context, raw []byte) (any, er
 	return v,err
 }
 
+func caseEventAction(action string) string {
+	switch action {
+	case "ASSIGN": return "ASSIGNED"
+	case "NOTE": return "NOTE"
+	case "SUBMIT_APPROVAL": return "SUBMITTED_FOR_APPROVAL"
+	case "APPROVE": return "APPROVED"
+	case "REJECT": return "REJECTED"
+	case "RESOLVE": return "RESOLVED"
+	case "REOPEN": return "REOPENED"
+	}
+	return action
+}
+
+func caseEventReplay(ctx context.Context, tx *sql.Tx, caseNo, requestKey, actorID, expectedAction string) (any, bool, error) {
+	var oldActor, oldAction, oldStatus, oldReason string
+	var oldVersion uint64
+	err := tx.QueryRowContext(ctx, `SELECT actor_id,action,to_status,reason,case_version
+		FROM ledger_reconciliation_case_event WHERE case_no=? AND request_key=? FOR UPDATE`,
+		caseNo, requestKey).Scan(&oldActor,&oldAction,&oldStatus,&oldReason,&oldVersion)
+	if err == sql.ErrNoRows { return nil,false,nil }
+	if err != nil { return nil,false,err }
+	if oldActor != actorID || oldAction != expectedAction {
+		return nil,false,status.Error(codes.AlreadyExists,"request key already used for a different operation")
+	}
+	return map[string]any{"case_no":caseNo,"status":oldStatus,"version":oldVersion,"idempotent":true},true,nil
+}
+
 func (s Service) mutateReconciliationCase(ctx context.Context, raw []byte, action string) (any, error) {
 	var q struct {
 		caseRequest
@@ -223,6 +251,9 @@ func (s Service) mutateReconciliationCase(ctx context.Context, raw []byte, actio
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil { return nil, err }
 	defer tx.Rollback()
+	replay, found, replayErr := caseEventReplay(ctx,tx,q.CaseNo,q.RequestKey,q.ActorID,caseEventAction(action))
+	if replayErr != nil { return nil,replayErr }
+	if found { return replay,tx.Commit() }
 	var current caseItem
 	current, err = scanReconciliationCase(tx.QueryRowContext(ctx, "SELECT "+reconciliationCaseColumns+" FROM ledger_reconciliation_case WHERE case_no=? FOR UPDATE", q.CaseNo))
 	if err == sql.ErrNoRows { return nil, status.Error(codes.NotFound, "case not found") }
@@ -320,6 +351,15 @@ func (s Service) addReconciliationEvidence(ctx context.Context, raw []byte) (any
 	tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted})
 	if err!=nil{return nil,err}
 	defer tx.Rollback()
+	replay, found, replayErr := caseEventReplay(ctx,tx,q.CaseNo,q.RequestKey,q.ActorID,"EVIDENCE_ADDED")
+	if replayErr != nil { return nil,replayErr }
+	if found {
+		var oldHash string
+		if err=tx.QueryRowContext(ctx,`SELECT LOWER(HEX(sha256)) FROM ledger_reconciliation_case_evidence
+			WHERE case_no=? AND uploaded_by=? ORDER BY id DESC LIMIT 1`,q.CaseNo,q.ActorID).Scan(&oldHash);err!=nil{return nil,err}
+		if !strings.EqualFold(oldHash,q.SHA256){return nil,status.Error(codes.AlreadyExists,"request key already used for different evidence")}
+		return replay,tx.Commit()
+	}
 	var state string
 	var version uint64
 	if err=tx.QueryRowContext(ctx,"SELECT status,version FROM ledger_reconciliation_case WHERE case_no=? FOR UPDATE",q.CaseNo).Scan(&state,&version);err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"case not found")}
@@ -331,7 +371,7 @@ func (s Service) addReconciliationEvidence(ctx context.Context, raw []byte) (any
 		VALUES(?,?,?,?,?,?,?)`,q.CaseNo,q.ObjectKey,q.Filename,q.MIME,q.Size,digest,q.ActorID)
 	if err!=nil{return nil,err}
 	if err=insertCaseEvent(ctx,tx,q.CaseNo,"EVIDENCE_ADDED",state,state,q.ActorID,
-		"Evidence metadata registered: "+q.Filename,q.RequestKey,version);err!=nil{return nil,err}
+		"Evidence metadata registered: "+q.Filename+":"+strings.ToLower(q.SHA256),q.RequestKey,version);err!=nil{return nil,err}
 	if err=tx.Commit();err!=nil{return nil,err}
 	return map[string]any{"case_no":q.CaseNo,"status":state,"version":version},nil
 }
