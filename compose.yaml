@@ -23,11 +23,6 @@ services:
     command: ["server", "/data", "--console-address", ":9001"]
     volumes:
       - minio_data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 20
   clamav:
     image: clamav/clamav:1.4
     volumes:
@@ -47,3 +42,5 @@ services:
 volumes:
   mysql_data:
   redis_data:
+  minio_data:
+  clamav_db:
