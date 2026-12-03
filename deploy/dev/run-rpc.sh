@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-case "${1:-}" in system|merchant|channel|trade) name="$1";; *) echo "usage: $0 system|merchant|channel|trade [flags]" >&2; exit 2;; esac
+case "${1:-}" in system|merchant|channel|trade|ledger) name="$1";; *) echo "usage: $0 system|merchant|channel|trade|ledger [flags]" >&2; exit 2;; esac
 shift
 set -a
 . "secrets/$name.db.env"
