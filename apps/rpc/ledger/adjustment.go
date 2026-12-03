@@ -204,7 +204,6 @@ func (s Service) decideAdjustment(ctx context.Context,q adjustmentCommand,action
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return nil,err};defer tx.Rollback()
  decisionAction:="APPROVED";if action=="ledger.adjustment.reject"{decisionAction="REJECTED"}
  if replay,found,e:=adjustmentReplay(ctx,tx,q.AdjustmentNo,q.RequestKey,q.ActorID,decisionAction);e!=nil{return nil,e}else if found{if e=tx.Commit();e!=nil{return nil,e};return replay,nil}
- if replay,found,e:=adjustmentReplay(ctx,tx,q.AdjustmentNo,q.RequestKey,q.ActorID,"CANCELLED");e!=nil{return nil,e}else if found{if e=tx.Commit();e!=nil{return nil,e};return replay,nil}
  var maker,state string;var version uint64
  err=tx.QueryRowContext(ctx,"SELECT maker_id,status,version FROM ledger_adjustment_request WHERE adjustment_no=? FOR UPDATE",q.AdjustmentNo).Scan(&maker,&state,&version)
  if err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"adjustment not found")};if err!=nil{return nil,err}
@@ -223,6 +222,7 @@ func (s Service) decideAdjustment(ctx context.Context,q adjustmentCommand,action
 func (s Service) cancelAdjustment(ctx context.Context,q adjustmentCommand)(any,error){
  if !code.MatchString(q.AdjustmentNo)||!validRequestKey(q.RequestKey)||q.ExpectedVersion==0{return nil,rpcwire.Bad("invalid cancellation")}
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return nil,err};defer tx.Rollback()
+ if replay,found,e:=adjustmentReplay(ctx,tx,q.AdjustmentNo,q.RequestKey,q.ActorID,"CANCELLED");e!=nil{return nil,e}else if found{if e=tx.Commit();e!=nil{return nil,e};return replay,nil}
  var maker,state string;var version uint64
  err=tx.QueryRowContext(ctx,"SELECT maker_id,status,version FROM ledger_adjustment_request WHERE adjustment_no=? FOR UPDATE",q.AdjustmentNo).Scan(&maker,&state,&version)
  if err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"adjustment not found")};if err!=nil{return nil,err}
