@@ -106,7 +106,7 @@ func (g *Gateway) downloadEvidence(w http.ResponseWriter,r *http.Request){
  for i:=range out{if out[i].ID==id{item=&out[i];break}}
  if item==nil{respond(w,404,nil,"evidence not found");return}
  if item.ScanStatus!="CLEAN"{respond(w,409,nil,"evidence is not approved for download");return}
- data,err:=g.EvidenceStore.Get(ctx,item.ObjectKey);if err!=nil{respond(w,503,nil,"evidence object unavailable");return}
+ data,err:=g.EvidenceStore.Get(ctx,item.ObjectKey,item.SHA256,int64(item.Size));if err!=nil{respond(w,503,nil,"evidence object unavailable");return}
  if uint64(len(data))!=item.Size||hex.EncodeToString(sha256Bytes(data))!=strings.ToLower(item.SHA256){respond(w,409,nil,"evidence integrity check failed");return}
  disposition:=mime.FormatMediaType("attachment",map[string]string{"filename":item.Filename})
  w.Header().Set("Content-Type",item.MIME);w.Header().Set("Content-Disposition",disposition)
