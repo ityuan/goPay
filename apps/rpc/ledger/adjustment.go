@@ -288,7 +288,7 @@ func (s Service) adjustmentReport(ctx context.Context)(any,error){
  SUM(status='DRAFT'),SUM(status='PENDING_APPROVAL'),SUM(status='APPROVED'),
  SUM(status='REJECTED'),SUM(status='POSTED'),SUM(status='CANCELLED'),
  COALESCE(SUM(IF(status='POSTED',total_amount,0)),0),
- SUM(status='POSTED' AND adjustment_type='JOURNAL_REVERSAL'),
+ COALESCE(SUM(status='POSTED' AND adjustment_type='JOURNAL_REVERSAL'),0),
  COALESCE(MAX(IF(status IN ('PENDING_APPROVAL','APPROVED'),TIMESTAMPDIFF(MINUTE,created_at,UTC_TIMESTAMP(6)),0)),0)
  FROM ledger_adjustment_request`).Scan(&r.Total,&r.Draft,&r.PendingApproval,&r.Approved,&r.Rejected,&r.Posted,&r.Cancelled,&r.PostedAmount,&r.PostedReversals,&r.OldestPendingMinutes)
  return r,err
