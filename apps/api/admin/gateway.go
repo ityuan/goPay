@@ -86,6 +86,8 @@ var routes=map[string]Route{
  "ledger.adjustment.audit-export":{"ledger","ledger:adjustment:audit-export",false},
  "ledger.balance":{"ledger","ledger:account:read",false},
  "ledger.journal.list":{"ledger","ledger:journal:read",false},
+ "ledger.journal.detail":{"ledger","ledger:journal:read",false},
+ "ledger.account.activity":{"ledger","ledger:account:read",false},
  "ledger.settlement.import":{"ledger","ledger:settlement:write",false},
  "ledger.settlement.import-csv":{"ledger","ledger:settlement:write",false},
  "ledger.settlement.post":{"ledger","ledger:settlement:write",false},
