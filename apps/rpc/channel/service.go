@@ -30,6 +30,7 @@ func notFound(e error,what string)error{if errors.Is(e,sql.ErrNoRows){return sta
 func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
  case "route.select":return s.selectRoute(ctx,c.Body)
+ case "channel.stats":return s.stats(ctx,c.Body)
  case "plugin.list":return plugins,nil
  case "method.list":return s.methods(ctx)
  case "method.save":return s.methodSave(ctx,c.Body)
