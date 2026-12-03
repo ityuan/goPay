@@ -6,13 +6,13 @@
 - 独立 RPC：`127.0.0.1:9105`
 - 启动：`go run ./cmd/ledger-rpc`
 - 私有密钥：`secrets/ledger.key`，由 trade-rpc 使用
-- 运行 migration 004–007 后再启动。
+- 运行 migration 004–008 后再启动。
 
 所有金额均为 CNY 整数分。Ledger RPC 不接受浏览器或商户直接调用，只允许内网服务通过 RPC HMAC 密钥访问。
 
 ## 会计科目与分录
 
-账户按币种和业务主体自动建立，当前科目：
+账户按币种和业务主体自动建立；Journal 头直接保存 merchant_id，不能依赖可能不存在的商户应付款分录反查主体。当前科目：
 
 - `channel:receivable:{channel_id}:CNY`：通道应收款，资产
 - `merchant:payable:{merchant_id}:CNY`：商户应付款，负债
@@ -66,3 +66,8 @@
 - 银行出款 API、双人复核、商户结算周期和提现风控尚未接入。
 - 补齐账务更正/冲正、日终试算平衡、余额快照、审计导出、数据归档和灾备演练。
 - 当前支付开关及插件生产启用标志继续关闭；本模块不能作为已验收的生产总账使用。
+
+
+## Migration 版本管理
+
+开发环境使用 `deploy/dev/migrate.sh`。脚本会创建 `mpay_system.schema_migrations`，按文件名顺序执行 migration，并记录 SHA-256 校验值。已应用 migration 若内容发生变化会拒绝继续执行，应新增 migration 而不是修改历史文件。旧版一次性脚本创建的完整数据库会在检查关键表和字段后自动登记 002–007；检测到部分迁移的旧库会停止执行，要求先备份并人工修复。`migrations/init.sql` 仅负责可重复执行的基础结构。
