@@ -12,6 +12,7 @@ import(
  "net/http"
  "net/url"
  "strings"
+ "strconv"
  "time"
 
  "github.com/ityuan/goPay/pkg/auth"
@@ -19,18 +20,27 @@ import(
  "github.com/ityuan/goPay/pkg/payment/provider"
 )
 const gateway="https://api.mch.weixin.qq.com"
+type TrustedKey struct{PublicKey *rsa.PublicKey;ValidFrom time.Time;ValidUntil *time.Time}
 type Native struct{
  AppID,MchID,MerchantSerial,PlatformKeyID,NotifyURL string
  PrivateKey *rsa.PrivateKey
  PlatformKey *rsa.PublicKey
+ PlatformKeys map[string]TrustedKey
  APIv3Key []byte
  Transport http.RoundTripper // test seam; never user-supplied network destination
 }
 var _ contract.ScanAdapter=Native{}
 func header(h http.Header,k string)string{v:=h.Values(k);if len(v)!=1{return ""};return v[0]}
 func(n Native) verify(h http.Header,body []byte)error{
- if n.PlatformKeyID==""||header(h,"Wechatpay-Serial")!=n.PlatformKeyID{return errors.New("untrusted WeChat public key ID")}
- return VerifyMessage(n.PlatformKey,header(h,"Wechatpay-Timestamp"),header(h,"Wechatpay-Nonce"),header(h,"Wechatpay-Signature"),body,time.Now())
+ serial:=header(h,"Wechatpay-Serial");timestamp:=header(h,"Wechatpay-Timestamp")
+ if len(n.PlatformKeys)>0{
+  trusted,ok:=n.PlatformKeys[serial];if !ok||trusted.PublicKey==nil{return errors.New("untrusted WeChat public key ID")}
+  unix,e:=strconv.ParseInt(timestamp,10,64);if e!=nil{return errors.New("invalid WeChat signature timestamp")};signedAt:=time.Unix(unix,0)
+  if !trusted.ValidFrom.IsZero()&&signedAt.Before(trusted.ValidFrom)||trusted.ValidUntil!=nil&&!signedAt.Before(*trusted.ValidUntil){return errors.New("WeChat key outside validity window")}
+  return VerifyMessage(trusted.PublicKey,timestamp,header(h,"Wechatpay-Nonce"),header(h,"Wechatpay-Signature"),body,time.Now())
+ }
+ if n.PlatformKeyID==""||serial!=n.PlatformKeyID{return errors.New("untrusted WeChat public key ID")}
+ return VerifyMessage(n.PlatformKey,timestamp,header(h,"Wechatpay-Nonce"),header(h,"Wechatpay-Signature"),body,time.Now())
 }
 func(n Native) request(ctx context.Context,method,path string,input any)(int,[]byte,error){
  var body []byte;var e error

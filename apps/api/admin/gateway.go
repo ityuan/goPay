@@ -40,6 +40,8 @@ var routes=map[string]Route{
  "paymentconfig.list":{"channel","channel:read",false},
  "paymentconfig.save":{"channel","channel:write",false},
  "quota.get":{"channel","channel:read",false},
+ "providerkey.list":{"channel","channel:read",false},
+ "providerkey.save":{"channel","channel:write",false},
  "bizorder.list":{"trade","trade:read",false},
  "payorder.list":{"trade","trade:read",false},
 }

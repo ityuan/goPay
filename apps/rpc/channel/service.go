@@ -13,6 +13,7 @@ import(
  "github.com/ityuan/goPay/apps/rpc/channel/internal/repository"
  "github.com/ityuan/goPay/pkg/rpcwire"
  "github.com/ityuan/goPay/pkg/secret"
+ "github.com/ityuan/goPay/pkg/payment/provider"
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
@@ -41,6 +42,8 @@ func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "paymentconfig.list":return s.paymentConfigs(ctx,c.Body)
  case "paymentconfig.save":return s.paymentConfigSave(ctx,c.Body)
  case "quota.get":return s.quota(ctx,c.Body)
+ case "providerkey.list":return s.providerKeys(ctx,c.Body)
+ case "providerkey.save":return s.providerKeySave(ctx,c.Body)
  // Internal trade integration remains gated; never registered in admin-api.
  case "quota.reserve","quota.confirm","quota.release":return nil,status.Error(codes.FailedPrecondition,"payment execution not enabled")
  default:return nil,status.Error(codes.Unimplemented,"unknown channel action")
@@ -110,4 +113,35 @@ func(s Service) quota(ctx context.Context,raw []byte)(any,error){
  if r.ChannelID==0{return nil,rpcwire.Bad("channel required")}
  zone,e:=s.businessZone(ctx);if e!=nil{return nil,e}
  return (repository.QuotaStore{DB:s.DB,Zone:zone}).Snapshot(ctx,r.ChannelID,r.MerchantID)
+}
+
+type ProviderKey struct{
+ ChannelID uint64 `json:"channel_id"`
+ ProviderCode string `json:"provider_code"`
+ KeyID string `json:"key_id"`
+ PublicKeyPEM string `json:"public_key_pem"`
+ ValidFrom time.Time `json:"valid_from"`
+ ValidUntil *time.Time `json:"valid_until,omitempty"`
+ Status int `json:"status"`
+}
+func(s Service) providerKeySave(ctx context.Context,raw []byte)(any,error){
+ var v ProviderKey;if e:=rpcwire.Decode(raw,&v);e!=nil{return nil,e}
+ if v.ChannelID==0||(v.ProviderCode!="wechat"&&v.ProviderCode!="alipay")||!regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`).MatchString(v.KeyID)||!validStatus(v.Status)||v.ValidFrom.IsZero()||v.ValidUntil!=nil&&!v.ValidUntil.After(v.ValidFrom){return nil,rpcwire.Bad("invalid provider trust key")}
+ if _,e:=provider.PublicPEM(v.PublicKeyPEM);e!=nil{return nil,rpcwire.Bad("invalid provider public key")}
+ expected:="";if v.ProviderCode=="wechat"{expected="wechat_api"}else{expected="alipay_api"}
+ var plugin string;if e:=s.DB.QueryRowContext(ctx,"SELECT plugin_code FROM payment_channel WHERE id=?",v.ChannelID).Scan(&plugin);e!=nil{return nil,notFound(e,"channel")}
+ if plugin!=expected{return nil,rpcwire.Bad("provider key does not match channel plugin")}
+ tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
+ var old string;e=tx.QueryRowContext(ctx,"SELECT public_key_pem FROM channel_provider_trust_key WHERE channel_id=? AND provider_code=? AND key_id=? FOR UPDATE",v.ChannelID,v.ProviderCode,v.KeyID).Scan(&old)
+ if e==nil&&old!=v.PublicKeyPEM{return nil,status.Error(codes.AlreadyExists,"provider key ID is immutable; use a new ID for rotation")}
+ if e!=nil&&e!=sql.ErrNoRows{return nil,e}
+ _,e=tx.ExecContext(ctx,`INSERT INTO channel_provider_trust_key(channel_id,provider_code,key_id,public_key_pem,valid_from,valid_until,status)
+ VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE valid_from=VALUES(valid_from),valid_until=VALUES(valid_until),status=VALUES(status)`,v.ChannelID,v.ProviderCode,v.KeyID,v.PublicKeyPEM,v.ValidFrom.UTC(),v.ValidUntil,v.Status)
+ if e!=nil{return nil,e};return map[string]string{"status":"SAVED"},tx.Commit()
+}
+func(s Service) providerKeys(ctx context.Context,raw []byte)(any,error){
+ var q struct{ChannelID uint64 `json:"channel_id"`}
+ if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};if q.ChannelID==0{return nil,rpcwire.Bad("channel required")}
+ rows,e:=s.DB.QueryContext(ctx,"SELECT channel_id,provider_code,key_id,public_key_pem,valid_from,valid_until,status FROM channel_provider_trust_key WHERE channel_id=? ORDER BY provider_code,key_id",q.ChannelID);if e!=nil{return nil,e};defer rows.Close()
+ out:=[]ProviderKey{};for rows.Next(){var v ProviderKey;var until sql.NullTime;if e=rows.Scan(&v.ChannelID,&v.ProviderCode,&v.KeyID,&v.PublicKeyPEM,&v.ValidFrom,&until,&v.Status);e!=nil{return nil,e};if until.Valid{t:=until.Time;v.ValidUntil=&t};out=append(out,v)};return out,rows.Err()
 }

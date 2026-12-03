@@ -6,6 +6,7 @@ import(
  "encoding/json"
  "errors"
  "net/http"
+ "crypto/rsa"
  "net/url"
  "regexp"
  "strings"
@@ -36,10 +37,13 @@ type ExecRequest struct{
  ExpiresAt time.Time `json:"expires_at"`
 }
 var execNo=regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+type trustKeySnapshot struct{PEM string;ValidFrom time.Time;ValidUntil sql.NullTime}
 type executionSnapshot struct{
  Order contract.ScanOrder
+ ChannelID uint64
  Code,Plugin,Cipher,Callback string
  Phase int
+ TrustKeys map[string]trustKeySnapshot
 }
 func(s Service) paymentSettings(ctx context.Context)(bool,string,error){
  var items []struct{Key string `json:"key"`;Value json.RawMessage `json:"value"`}
@@ -73,10 +77,16 @@ func(s Service) reserveExecution(ctx context.Context,r ExecRequest)(any,error){
   if errors.Is(e,sql.ErrNoRows){return status.Error(codes.Aborted,"reservation rejected before hold")};if e!=nil{return e}
   p,ok:=pluginByCode(plugin)
   if !ok||!p.Implemented||plugin!=r.PluginCode||version!=r.Version||method!=r.Method||fee!=r.FeeBP||strategy=="FIXED"&&(!fixed.Valid||uint64(fixed.Int64)!=r.ChannelID){return status.Error(codes.Aborted,"reservation rejected before hold")}
-  snap:=executionSnapshot{Order:o,Code:code,Plugin:plugin,Cipher:cipher,Callback:base+"/callback/v1/"+r.PayNo}
+  snap:=executionSnapshot{Order:o,ChannelID:r.ChannelID,Code:code,Plugin:plugin,Cipher:cipher,Callback:base+"/callback/v1/"+r.PayNo,TrustKeys:map[string]trustKeySnapshot{}}
   if _,e=s.adapter(snap);e!=nil{return status.Error(codes.Aborted,"reservation rejected before hold")}
   _,e=tx.ExecContext(ctx,"INSERT INTO channel_payment_execution(pay_no,channel_id,merchant_id,amount,currency,channel_code,plugin_code,config_version,config_cipher,subject,expires_at,callback_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",r.PayNo,r.ChannelID,r.MerchantID,r.Amount,r.Currency,code,plugin,version,cipher,r.Subject,r.ExpiresAt.UTC().Truncate(time.Microsecond),snap.Callback)
-  return e
+  if e!=nil{return e}
+  providerCode:="wechat";if plugin=="alipay_api"{providerCode="alipay"}
+  rows,e:=tx.QueryContext(ctx,`SELECT key_id,public_key_pem,valid_from,valid_until FROM channel_provider_trust_key WHERE channel_id=? AND provider_code=? AND status=1 AND (valid_until IS NULL OR valid_until>UTC_TIMESTAMP(6)) ORDER BY valid_from,key_id`,r.ChannelID,providerCode);if e!=nil{return e}
+  for rows.Next(){var id,pemValue string;var k trustKeySnapshot;if e=rows.Scan(&id,&pemValue,&k.ValidFrom,&k.ValidUntil);e!=nil{rows.Close();return e};if _,e=provider.PublicPEM(pemValue);e!=nil{rows.Close();return status.Error(codes.Aborted,"reservation rejected before hold")};k.PEM=pemValue;snap.TrustKeys[id]=k;if _,e=tx.ExecContext(ctx,"INSERT INTO channel_payment_trust_snapshot(pay_no,provider_code,key_id,public_key_pem,valid_from,valid_until) VALUES(?,?,?,?,?,?)",r.PayNo,providerCode,id,pemValue,k.ValidFrom,k.ValidUntil);e!=nil{rows.Close();return e}}
+  if e=rows.Err();e!=nil{rows.Close();return e};rows.Close()
+  if _,e=s.adapter(snap);e!=nil{return status.Error(codes.Aborted,"reservation rejected before hold")}
+  return nil
  })
  if e!=nil{
   if errors.Is(e,repository.ErrUnavailable)||errors.Is(e,tradelimit.ErrLimit){return nil,status.Error(codes.Aborted,"reservation rejected before hold")}
@@ -90,8 +100,11 @@ func(s Service) reserveExecution(ctx context.Context,r ExecRequest)(any,error){
 }
 func(s Service) loadExecution(ctx context.Context,no string)(executionSnapshot,error){
  var v executionSnapshot;v.Order.PayNo=no
- e:=s.DB.QueryRowContext(ctx,"SELECT amount,currency,subject,expires_at,channel_code,plugin_code,config_cipher,callback_url,pay_started FROM channel_payment_execution WHERE pay_no=?",no).Scan(&v.Order.Amount,&v.Order.Currency,&v.Order.Subject,&v.Order.ExpiresAt,&v.Code,&v.Plugin,&v.Cipher,&v.Callback,&v.Phase)
- return v,notFound(e,"execution")
+ e:=s.DB.QueryRowContext(ctx,"SELECT channel_id,amount,currency,subject,expires_at,channel_code,plugin_code,config_cipher,callback_url,pay_started FROM channel_payment_execution WHERE pay_no=?",no).Scan(&v.ChannelID,&v.Order.Amount,&v.Order.Currency,&v.Order.Subject,&v.Order.ExpiresAt,&v.Code,&v.Plugin,&v.Cipher,&v.Callback,&v.Phase)
+ if e!=nil{return v,notFound(e,"execution")}
+ v.TrustKeys=map[string]trustKeySnapshot{}
+ rows,e:=s.DB.QueryContext(ctx,"SELECT key_id,public_key_pem,valid_from,valid_until FROM channel_payment_trust_snapshot WHERE pay_no=?",no);if e!=nil{return v,e};defer rows.Close()
+ for rows.Next(){var id string;var k trustKeySnapshot;if e=rows.Scan(&id,&k.PEM,&k.ValidFrom,&k.ValidUntil);e!=nil{return v,e};v.TrustKeys[id]=k};return v,rows.Err()
 }
 func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
  plain,e:=secret.Open(s.Key,v.Cipher,[]byte(v.Code+":"+v.Plugin));if e!=nil{return nil,e};defer clear(plain)
@@ -99,13 +112,15 @@ func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
  key,e:=provider.PrivatePEM(c["private_key"]);if e!=nil{return nil,e}
  switch v.Plugin{
  case "alipay_api":
-  pub,e:=provider.PublicPEM(c["alipay_public_key"]);if e!=nil{return nil,e}
   if c["app_id"]==""||c["seller_id"]==""{return nil,errors.New("missing Alipay identity")}
-  return alipay.Scan{AppID:c["app_id"],SellerID:c["seller_id"],NotifyURL:v.Callback,PrivateKey:key,AlipayKey:pub,Transport:s.testTransport},nil
+  trusted:=map[string]alipay.TrustedKey{};for id,k:=range v.TrustKeys{pub,e:=provider.PublicPEM(k.PEM);if e!=nil{return nil,e};var until *time.Time;if k.ValidUntil.Valid{t:=k.ValidUntil.Time;until=&t};trusted[id]=alipay.TrustedKey{PublicKey:pub,ValidFrom:k.ValidFrom,ValidUntil:until}}
+  var pub *rsa.PublicKey;if len(trusted)==0{pub,e=provider.PublicPEM(c["alipay_public_key"]);if e!=nil{return nil,e};trusted["legacy"]=alipay.TrustedKey{PublicKey:pub}}
+  return alipay.Scan{AppID:c["app_id"],SellerID:c["seller_id"],NotifyURL:v.Callback,PrivateKey:key,AlipayKey:pub,AlipayKeys:trusted,Transport:s.testTransport},nil
  case "wechat_api":
-  pub,e:=provider.PublicPEM(c["platform_public_key"]);if e!=nil{return nil,e}
-  if len(c["api_v3_key"])!=32||c["app_id"]==""||c["mch_id"]==""||c["serial_no"]==""||c["platform_key_id"]==""{return nil,errors.New("missing WeChat identity or API v3 key")}
-  return wechat.Native{AppID:c["app_id"],MchID:c["mch_id"],MerchantSerial:c["serial_no"],PlatformKeyID:c["platform_key_id"],NotifyURL:v.Callback,PrivateKey:key,PlatformKey:pub,APIv3Key:[]byte(c["api_v3_key"]),Transport:s.testTransport},nil
+  if len(c["api_v3_key"])!=32||c["app_id"]==""||c["mch_id"]==""||c["serial_no"]==""{return nil,errors.New("missing WeChat identity or API v3 key")}
+  trusted:=map[string]wechat.TrustedKey{};for id,k:=range v.TrustKeys{pub,e:=provider.PublicPEM(k.PEM);if e!=nil{return nil,e};var until *time.Time;if k.ValidUntil.Valid{t:=k.ValidUntil.Time;until=&t};trusted[id]=wechat.TrustedKey{PublicKey:pub,ValidFrom:k.ValidFrom,ValidUntil:until}}
+  var pub *rsa.PublicKey;if len(trusted)==0{pub,e=provider.PublicPEM(c["platform_public_key"]);if e!=nil{return nil,e};trusted[c["platform_key_id"]]=wechat.TrustedKey{PublicKey:pub}}
+  return wechat.Native{AppID:c["app_id"],MchID:c["mch_id"],MerchantSerial:c["serial_no"],PlatformKeyID:c["platform_key_id"],NotifyURL:v.Callback,PrivateKey:key,PlatformKey:pub,PlatformKeys:trusted,APIv3Key:[]byte(c["api_v3_key"]),Transport:s.testTransport},nil
  }
  return nil,errors.New("unknown provider")
 }
