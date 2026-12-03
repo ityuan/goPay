@@ -37,11 +37,21 @@ func(s Service) CreateRefund(ctx context.Context,r CreateRefundRequest)(RefundVi
  if r.MerchantID==0||!idemCode.MatchString(r.IdempotencyKey)||!orderCode.MatchString(r.MerchantOrderNo)||!orderCode.MatchString(r.MerchantRefundNo)||r.Amount<=0||r.Amount>9007199254740991||len(r.Reason)==0||len(r.Reason)>256{return empty,rpcwire.Bad("invalid refund request")}
  raw,e:=json.Marshal(struct{MerchantOrderNo,MerchantRefundNo string;Amount int64;Reason string}{r.MerchantOrderNo,r.MerchantRefundNo,r.Amount,r.Reason});if e!=nil{return empty,e};hash:=sha256.Sum256(raw)
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return empty,e};defer tx.Rollback()
+ id,e:=auth.Random(18);if e!=nil{return empty,e};no:="R"+id
+ // Reserve both idempotency key and merchant refund number transactionally.
+ // INSERT .. ON DUPLICATE KEY serializes concurrent requests even when they
+ // target different original orders; a duplicate is resolved by reading the
+ // winning reservation rather than leaking a duplicate-key database error.
+ if _,e=tx.ExecContext(ctx,`INSERT INTO refund_idempotency(merchant_id,idempotency_key,merchant_refund_no,request_hash,refund_no)
+ VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE idempotency_key=idempotency_key`,r.MerchantID,r.IdempotencyKey,r.MerchantRefundNo,hash[:],no);e!=nil{return empty,e}
  var oldNo string;var oldHash []byte
- e=tx.QueryRowContext(ctx,"SELECT refund_no,request_hash FROM refund_order WHERE merchant_id=? AND idempotency_key=? FOR UPDATE",r.MerchantID,r.IdempotencyKey).Scan(&oldNo,&oldHash)
- if e==nil{if len(oldHash)!=32||string(oldHash)!=string(hash[:]){return empty,status.Error(codes.AlreadyExists,"refund idempotency conflict")};v,e:=refundView(ctx,tx,r.MerchantID,oldNo);if e!=nil{return empty,e};return v,tx.Commit()}
+ e=tx.QueryRowContext(ctx,"SELECT refund_no,request_hash FROM refund_idempotency WHERE merchant_id=? AND idempotency_key=? FOR UPDATE",r.MerchantID,r.IdempotencyKey).Scan(&oldNo,&oldHash)
+ if e==nil{
+  if len(oldHash)!=32||string(oldHash)!=string(hash[:]){return empty,status.Error(codes.AlreadyExists,"refund idempotency conflict")}
+  v,e:=refundView(ctx,tx,r.MerchantID,oldNo);if e!=nil{return empty,e};return v,tx.Commit()
+ }
  if e!=sql.ErrNoRows{return empty,e}
- e=tx.QueryRowContext(ctx,"SELECT refund_no,request_hash FROM refund_order WHERE merchant_id=? AND merchant_refund_no=? FOR UPDATE",r.MerchantID,r.MerchantRefundNo).Scan(&oldNo,&oldHash)
+ e=tx.QueryRowContext(ctx,"SELECT refund_no FROM refund_idempotency WHERE merchant_id=? AND merchant_refund_no=? FOR UPDATE",r.MerchantID,r.MerchantRefundNo).Scan(&oldNo)
  if e==nil{return empty,status.Error(codes.AlreadyExists,"merchant refund number already used")};if e!=sql.ErrNoRows{return empty,e}
  var biz,state,notify string
  if e=tx.QueryRowContext(ctx,`SELECT b.biz_no,b.status,req.notify_url FROM biz_order b JOIN biz_order_request req ON req.biz_no=b.biz_no WHERE b.merchant_id=? AND req.merchant_order_no=? FOR UPDATE`,r.MerchantID,r.MerchantOrderNo).Scan(&biz,&state,&notify);e!=nil{return empty,status.Error(codes.NotFound,"original payment not found")}
@@ -52,7 +62,6 @@ func(s Service) CreateRefund(ctx context.Context,r CreateRefundRequest)(RefundVi
  var reserved int64
  if e=tx.QueryRowContext(ctx,"SELECT COALESCE(SUM(amount),0) FROM refund_order WHERE pay_no=? AND status IN ('CREATED','PROCESSING','UNKNOWN','PROVIDER_SUCCESS','SUCCESS')",payNo).Scan(&reserved);e!=nil{return empty,e}
  if reserved>original-r.Amount{return empty,status.Error(codes.FailedPrecondition,"refund amount exceeds remaining payment")}
- id,e:=auth.Random(18);if e!=nil{return empty,e};no:="R"+id
  if _,e=tx.ExecContext(ctx,"INSERT INTO refund_order(refund_no,biz_no,pay_no,merchant_id,merchant_refund_no,idempotency_key,request_hash,channel_id,amount,currency,reason,status,next_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'CREATED',UTC_TIMESTAMP(6))",no,biz,payNo,r.MerchantID,r.MerchantRefundNo,r.IdempotencyKey,hash[:],channel,r.Amount,currency,r.Reason);e!=nil{return empty,e}
  v,e:=refundView(ctx,tx,r.MerchantID,no);if e!=nil{return empty,e};return v,tx.Commit()
 }
