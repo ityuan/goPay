@@ -80,6 +80,7 @@ func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "ledger.post-payment":var v PaymentPost;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.postPayment(ctx,v)
  case "ledger.post-refund":var v RefundPost;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.postRefund(ctx,v)
  case "ledger.balance":return s.balance(ctx,c.Body)
+ case "ledger.funds.overview":return s.fundsOverview(ctx,c.Body)
  case "ledger.journal.detail":return s.journalDetail(ctx,c.Body)
  case "ledger.account.activity":return s.accountActivity(ctx,c.Body)
  case "ledger.journal.list":return s.journals(ctx,c.Body)

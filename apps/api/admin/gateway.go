@@ -90,6 +90,7 @@ var routes=map[string]Route{
  "ledger.trial-balance.report":{"ledger","ledger:trial-balance:read",false},
  "ledger.adjustment.audit-export":{"ledger","ledger:adjustment:audit-export",false},
  "ledger.balance":{"ledger","ledger:account:read",false},
+ "ledger.funds.overview":{"ledger","ledger:account:read",false},
  "ledger.journal.list":{"ledger","ledger:journal:read",false},
  "ledger.journal.detail":{"ledger","ledger:journal:read",false},
  "ledger.account.activity":{"ledger","ledger:account:read",false},

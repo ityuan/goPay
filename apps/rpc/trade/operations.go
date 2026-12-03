@@ -198,14 +198,15 @@ type PayOrderDetail struct {
  Presentation string `json:"presentation"`
  CreatedAt time.Time `json:"created_at"`
  UpdatedAt time.Time `json:"updated_at"`
+ PaidAt *time.Time `json:"paid_at,omitempty"`
 }
 func (s Service) paymentOrderDetail(ctx context.Context,raw []byte)(any,error){
  var q struct{PayNo string `json:"pay_no"`;MerchantID uint64 `json:"merchant_id"`}
  if err:=rpcwire.Decode(raw,&q);err!=nil{return nil,err}
  if !orderCode.MatchString(q.PayNo){return nil,rpcwire.Bad("invalid payment number")}
  var v PayOrderDetail
- err:=s.DB.QueryRowContext(ctx,`SELECT p.pay_no,p.biz_no,p.merchant_id,p.channel_id,p.attempt_no,p.amount,p.currency,p.fee_bp,p.config_version,t.plugin_code,p.status,COALESCE(p.channel_trade_no,''),COALESCE(t.presentation_type,''),COALESCE(t.presentation,''),p.created_at,t.updated_at
- FROM pay_order p JOIN pay_attempt_runtime t ON t.pay_no=p.pay_no WHERE p.pay_no=? AND (?=0 OR p.merchant_id=?)`,q.PayNo,q.MerchantID,q.MerchantID).Scan(&v.PayNo,&v.BizNo,&v.MerchantID,&v.ChannelID,&v.AttemptNo,&v.Amount,&v.Currency,&v.FeeBP,&v.ConfigVersion,&v.PluginCode,&v.Status,&v.ChannelTradeNo,&v.PresentationType,&v.Presentation,&v.CreatedAt,&v.UpdatedAt)
+ err:=s.DB.QueryRowContext(ctx,`SELECT p.pay_no,p.biz_no,p.merchant_id,p.channel_id,p.attempt_no,p.amount,p.currency,p.fee_bp,p.config_version,t.plugin_code,p.status,COALESCE(p.channel_trade_no,''),COALESCE(t.presentation_type,''),COALESCE(t.presentation,''),p.created_at,t.updated_at,t.paid_at
+ FROM pay_order p JOIN pay_attempt_runtime t ON t.pay_no=p.pay_no WHERE p.pay_no=? AND (?=0 OR p.merchant_id=?)`,q.PayNo,q.MerchantID,q.MerchantID).Scan(&v.PayNo,&v.BizNo,&v.MerchantID,&v.ChannelID,&v.AttemptNo,&v.Amount,&v.Currency,&v.FeeBP,&v.ConfigVersion,&v.PluginCode,&v.Status,&v.ChannelTradeNo,&v.PresentationType,&v.Presentation,&v.CreatedAt,&v.UpdatedAt,&v.PaidAt)
  if errors.Is(err,sql.ErrNoRows){return nil,status.Error(codes.NotFound,"payment order not found")}
  return v,err
 }

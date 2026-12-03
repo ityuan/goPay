@@ -28,9 +28,9 @@ func readSettlement(row interface{Scan(...any)error})(settlementSummary,error){
 func(s Service) settlementList(ctx context.Context,raw []byte)(any,error){
  var q struct{ChannelID uint64 `json:"channel_id"`;State string `json:"state"`;StatementDate string `json:"statement_date"`}
  if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e}
- if q.State!=""&&q.State!="MATCHED"&&q.State!="MISMATCH"&&q.State!="SETTLED"{return nil,rpcwire.Bad("invalid settlement state")}
+ if q.State!=""&&q.State!="IMPORTED"&&q.State!="MATCHED"&&q.State!="MISMATCH"&&q.State!="SETTLED"{return nil,rpcwire.Bad("invalid settlement state")}
  if q.StatementDate!=""{if _,e:=time.Parse("2006-01-02",q.StatementDate);e!=nil{return nil,rpcwire.Bad("invalid statement date")}}
- rows,e:=s.DB.QueryContext(ctx,"SELECT "+settlementColumns+" FROM ledger_settlement_batch WHERE (?=0 OR channel_id=?) AND (?='' OR state=?) AND (?='' OR statement_date=?) ORDER BY statement_date DESC,batch_no DESC LIMIT 200",q.ChannelID,q.ChannelID,q.State,q.State,q.StatementDate,q.StatementDate);if e!=nil{return nil,e};defer rows.Close()
+ query:="SELECT "+settlementColumns+" FROM ledger_settlement_batch WHERE (?=0 OR channel_id=?) AND (?='' OR state=?)";args:=[]any{q.ChannelID,q.ChannelID,q.State,q.State};if q.StatementDate!=""{query+=" AND statement_date=?";args=append(args,q.StatementDate)};query+=" ORDER BY statement_date DESC,batch_no DESC LIMIT 200";rows,e:=s.DB.QueryContext(ctx,query,args...);if e!=nil{return nil,e};defer rows.Close()
  out:=[]settlementSummary{};for rows.Next(){v,e:=readSettlement(rows);if e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
 }
 func(s Service) settlementDetail(ctx context.Context,raw []byte)(any,error){
