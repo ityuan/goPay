@@ -12,7 +12,7 @@
     bash deploy/dev/create-keys.sh
     go mod tidy
 
-Migration 016 为当前最新迁移。MinIO 和 ClamAV 端口仅绑定到 127.0.0.1；ClamAV 首次启动需要完成病毒库更新后才能接受凭证上传。
+Migration 017 为当前最新迁移。MinIO 和 ClamAV 端口仅绑定到 127.0.0.1；ClamAV 首次启动需要完成病毒库更新后才能接受凭证上传。
 
 ## 服务启动
 
@@ -25,6 +25,8 @@ Migration 016 为当前最新迁移。MinIO 和 ClamAV 端口仅绑定到 127.0.
     bash deploy/dev/run-rpc.sh ledger
     bash deploy/dev/run-admin-api.sh
     bash deploy/dev/run-ledger-sla-worker.sh
+    bash deploy/dev/run-evidence-storage-monitor.sh
+    bash deploy/dev/run-ledger-eod.sh
     go run ./cmd/payment-api
     go run ./cmd/worker
 
@@ -64,3 +66,14 @@ RPC 通过 Admin Gateway 的 System authorize 和 ledger:adjustment:* RBAC，Gat
 CI 通过 GOPAY_TEST_ADMIN_DSN 对 MySQL 8 执行 Ledger 集成测试，包括双人审批、并发重复过账、唯一 Journal、账户累计额与 Journal 平衡、全额冲正镜像和重复冲正拒绝。对象存储单元测试覆盖 SigV4 请求、主备同步写、备份读取回退和 ClamAV INSTREAM 协议。
 
 正式启用前还需完成生产 S3/KMS 配置、备份恢复演练、ClamAV 病毒库更新监控、Webhook 告警接收端部署、会计期间/关账规则评审及真实并发压测。所有金额调整仍必须保留审批与审计轨迹。
+
+
+## 生产化财务控制（Migration 017）
+
+- S3 上传支持 SSE-S3（AES256）或 SSE-KMS（aws:kms）；生产主备建议使用不同 Region/账号和独立 KMS CMK。配置 GOPAY_S3_ENCRYPTION/GOPAY_S3_KMS_KEY_ID 与 GOPAY_S3_BACKUP_ENCRYPTION/GOPAY_S3_BACKUP_KMS_KEY_ID，密钥通过 Secret Manager 注入。
+- evidence-storage-monitor 每五分钟验证主备对象写入、主对象读取、备份独立读取、SHA-256、ClamAV VERSION 数据库年龄（72 小时阈值）和 INSTREAM 扫描；Prometheus 默认 127.0.0.1:9092。
+- Ledger 调账金额达到 ledger_adjustment_control_policy.high_value_threshold 时需要额外 ledger:adjustment:approve:high-value 权限。科目权限由 ledger_adjustment_account_policy 控制；默认权益、收入、费用科目需要各自权限。
+- ledger_accounting_period 支持按月创建、关账和受控重开；每次调账过账都在事务内锁定当前 OPEN 期间，关账期间禁止过账。
+- ledger-eod 每日 23:55 UTC 按币种生成日终试算平衡快照；必须将 GOPAY_EOD_TIMEZONE 与 MySQL 会计时区保持一致。报表接口读取快照，借贷不平衡时快照为 FAILED。
+- ledger.adjustment.audit-export 导出最多 90 天、5000 条审计事件 CSV，并防止电子表格公式注入。
+- 详细配置、权限矩阵、恢复演练和生产门槛见 docs/production-controls.md。
