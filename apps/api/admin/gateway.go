@@ -19,12 +19,14 @@ type Route struct{Service,Permission string;Root bool}
 var routes=map[string]Route{
  "config.list":{"system","system:config:read",false},
  "config.update":{"system","system:config:write",false},
+ "config.update-batch":{"system","system:config:write",false},
  "role.list":{"system","system:role:read",false},
  // Root only: delegated administrators cannot grant themselves permissions.
  "role.save":{"system","system:role:write",true},
  "admin.list":{"system","system:admin:read",false},
  "admin.save":{"system","system:admin:write",true},
  "merchant.list":{"merchant","merchant:read",false},
+ "merchant.get":{"merchant","merchant:read",false},
  "merchant.save":{"merchant","merchant:write",false},
  "credential.list":{"merchant","merchant:credential:write",false},
  "credential.create":{"merchant","merchant:credential:write",false},
@@ -36,6 +38,7 @@ var routes=map[string]Route{
  "channel.stats":{"channel","channel:read",false},
  "channel.save":{"channel","channel:write",false},
  "group.list":{"channel","channel:read",false},
+ "route.preview":{"channel","channel:read",false},
  "group.save":{"channel","channel:write",false},
  "authorization.list":{"channel","channel:read",false},
  "authorization.save":{"channel","channel:write",false},
@@ -50,6 +53,7 @@ var routes=map[string]Route{
  "bizorder.get":{"trade","trade:read",false},
  "payorder.get":{"trade","trade:read",false},
  "refund.list":{"trade","trade:read",false},
+ "refund.get":{"trade","trade:read",false},
  "notify.list":{"trade","trade:read",false},
  "notify.retry.history":{"trade","trade:read",false},
  "notify.retry":{"trade","trade:notify:retry",false},
@@ -87,12 +91,16 @@ var routes=map[string]Route{
  "ledger.trial-balance.report":{"ledger","ledger:trial-balance:read",false},
  "ledger.adjustment.audit-export":{"ledger","ledger:adjustment:audit-export",false},
  "ledger.balance":{"ledger","ledger:account:read",false},
+ "ledger.funds.overview":{"ledger","ledger:account:read",false},
  "ledger.journal.list":{"ledger","ledger:journal:read",false},
  "ledger.journal.detail":{"ledger","ledger:journal:read",false},
  "ledger.account.activity":{"ledger","ledger:account:read",false},
  "ledger.settlement.import":{"ledger","ledger:settlement:write",false},
  "ledger.settlement.import-csv":{"ledger","ledger:settlement:write",false},
  "ledger.settlement.post":{"ledger","ledger:settlement:write",false},
+ "ledger.settlement.list":{"ledger","ledger:settlement:read",false},
+ "ledger.settlement.get":{"ledger","ledger:settlement:read",false},
+ "ledger.settlement.lines":{"ledger","ledger:settlement:read",false},
  "ledger.reconcile.run":{"ledger","ledger:reconcile:run",false},
  "ledger.reconcile.list":{"ledger","ledger:settlement:read",false},
  "ledger.reconcile.items":{"ledger","ledger:settlement:read",false},
@@ -101,6 +109,14 @@ var routes=map[string]Route{
  "ledger.merchant-payout.confirm":{"ledger","ledger:payout:confirm",false},
  "ledger.merchant-payout.fail":{"ledger","ledger:payout:fail",false},
  
+}
+// Only workflow commands accept the trusted operator envelope. Ordinary
+// ledger queries and statement commands have strict, separate request types.
+func ledgerOperatorAction(action string)bool{
+ return strings.HasPrefix(action,"ledger.reconcile.case.")||
+ strings.HasPrefix(action,"ledger.adjustment.")||
+ strings.HasPrefix(action,"ledger.accounting-period.")||
+ strings.HasPrefix(action,"ledger.trial-balance.")
 }
 type Gateway struct{
  Clients map[string]rpcwire.Client
@@ -176,7 +192,7 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   payload["actor_id"]=actor
   body,e=json.Marshal(payload);if e!=nil{respond(w,400,nil,"invalid request");return}
  }
- if route.Service=="ledger" {
+ if route.Service=="ledger" && ledgerOperatorAction(action) {
   var payload map[string]json.RawMessage
   if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
   // Never trust operator identity or permission claims supplied by the browser.

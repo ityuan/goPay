@@ -86,6 +86,7 @@ func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
   return i,nil
  case "config.list":return s.configList(ctx)
  case "config.update":return s.configUpdate(ctx,c.Body)
+ case "config.update-batch":return s.configUpdateBatch(ctx,c.Body)
  case "role.list":return s.roleList(ctx)
  case "role.save":return s.roleSave(ctx,c.Body)
  case "admin.list":return s.adminList(ctx)

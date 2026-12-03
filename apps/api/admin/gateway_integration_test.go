@@ -15,6 +15,7 @@ import(
 
  "github.com/go-sql-driver/mysql"
  "github.com/ityuan/goPay/apps/rpc/channel"
+ "github.com/ityuan/goPay/apps/rpc/ledger"
  "github.com/ityuan/goPay/apps/rpc/merchant"
  "github.com/ityuan/goPay/apps/rpc/system"
  "github.com/ityuan/goPay/apps/rpc/trade"
@@ -33,7 +34,7 @@ func TestAdminRPCMySQL(t *testing.T){
   if e=db.Ping();e!=nil{t.Fatal(e)}
   return db
  }
- sysDB,merDB,chDB,trDB:=open("mpay_system"),open("mpay_merchant"),open("mpay_channel"),open("mpay_trade")
+ sysDB,merDB,chDB,trDB,ledgerDB:=open("mpay_system"),open("mpay_merchant"),open("mpay_channel"),open("mpay_trade"),open("mpay_ledger")
  key:=[]byte("0123456789abcdef0123456789abcdef")
  sys:=system.Service{DB:sysDB,JWTKey:key}
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel()
@@ -51,8 +52,8 @@ func TestAdminRPCMySQL(t *testing.T){
  sc:=start(sys.Handle);mc:=start((merchant.Service{DB:merDB,Key:key}).Handle)
  ch:=channel.Service{DB:chDB,Key:key,Merchant:mc,System:sc}
  if e=ch.SyncPlugins();e!=nil{t.Fatal(e)}
- cc:=start(ch.Handle);tc:=start((trade.Service{DB:trDB}).Handle)
- srv:=httptest.NewServer(&Gateway{Clients:map[string]rpcwire.Client{"system":sc,"merchant":mc,"channel":cc,"trade":tc}})
+ cc:=start(ch.Handle);tc:=start((trade.Service{DB:trDB}).Handle);lc:=start((ledger.Service{DB:ledgerDB}).Handle)
+ srv:=httptest.NewServer(&Gateway{Clients:map[string]rpcwire.Client{"system":sc,"merchant":mc,"channel":cc,"trade":tc,"ledger":lc}})
  defer srv.Close()
  hc:=srv.Client();hc.Timeout=15*time.Second
  call:=func(token,action string,body any,want int)json.RawMessage{
@@ -101,6 +102,23 @@ func TestAdminRPCMySQL(t *testing.T){
  var quota struct{Platform struct{Remaining *int64 `json:"remaining"`} `json:"platform"`;Merchant struct{Remaining *int64 `json:"remaining"`} `json:"merchant"`}
  raw=call(token,"quota.get",map[string]any{"channel_id":chID,"merchant_id":mid},200)
  if e=json.Unmarshal(raw,&quota);e!=nil||quota.Platform.Remaining==nil||*quota.Platform.Remaining!=10000||quota.Merchant.Remaining==nil||*quota.Merchant.Remaining!=3000{t.Fatal("quota snapshot mismatch",e)}
+ call(reader,"route.preview",map[string]any{},403)
+ raw=call(token,"route.preview",map[string]any{"merchant_id":mid,"group_id":groupID,"payment_method":"alipay","amount":100},200)
+ var preview struct{Eligible []json.RawMessage `json:"eligible"`}
+ if e=json.Unmarshal(raw,&preview);e!=nil||preview.Eligible==nil||len(preview.Eligible)!=0{t.Fatal("disabled channel eligible",string(raw),e)}
+ var cursorCount int
+ if e=chDB.QueryRow("SELECT COUNT(*) FROM channel_route_cursor WHERE group_id=?",groupID).Scan(&cursorCount);e!=nil||cursorCount!=0{t.Fatal("preview mutated route cursor",cursorCount,e)}
+ call(reader,"ledger.settlement.list",struct{}{},403)
+ call(token,"ledger.balance",map[string]any{"merchant_id":mid},200)
+ call(reader,"ledger.funds.overview",map[string]any{"currency":"CNY"},403)
+ call(token,"ledger.funds.overview",map[string]any{"merchant_id":mid,"currency":"CNY"},200)
+ call(token,"channel.stats",map[string]any{"channel_id":chID,"platform_only":true},200)
+ call(token,"channel.stats",map[string]any{"channel_id":chID,"platform_only":true,"merchant_id":mid},400)
+ call(reader,"config.update-batch",map[string]any{},403)
+ call(reader,"merchant.get",map[string]any{"id":mid},200)
+ call(token,"ledger.settlement.list",map[string]any{"channel_id":chID},200)
+ call(token,"ledger.settlement.get",map[string]any{"batch_no":"NOT_FOUND_CI"},404)
+ call(token,"refund.get",map[string]any{"refund_no":"NOT_FOUND_CI"},404)
  call(token,"quota.reserve",map[string]any{},404)
  call(token,"bizorder.list",struct{}{},200)
  call(token,"payorder.list",struct{}{},200)
