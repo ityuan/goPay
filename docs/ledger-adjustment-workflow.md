@@ -1,50 +1,83 @@
-# Ledger 调账与冲正工作流（阶段一：模型与控制面）
+# Ledger 调账与冲正工作流（已实现第一版）
 
-## 目标与禁止事项
+## 目标与安全边界
 
-本模块用于在原始账务事实保持不可变的前提下，受控处理经对账、人工调查确认的账务差异。Migration 015 仅创建申请、借贷行、审批和审计表；**本阶段不提供过账 RPC，不更新 ledger_account 累计额，也不写 ledger_journal / ledger_entry**。
+Ledger 调账用于在原始账务事实保持不可变的前提下，处理经对账和人工调查确认的账务差异。案件处理不能直接修改原始 Journal、Entry 或账户累计额；只有经 Maker-Checker 审批的调账申请可以进入 Ledger 内部事务过账。
 
-任何后续执行必须通过 Ledger 自己的数据库事务完成，并在一个事务内写入 Journal、Entry、账户累计额、请求状态及审计事件。禁止通过案件状态变更或后台 SQL 直接调整余额。
+当前实现包括 Migration 015/016、内部 RPC、可信管理员权限注入、管理后台、余额/Journal 原子过账及 MySQL 集成测试。仍需会计规则评审和生产压测，不能视为已完成生产验收。
 
 ## 类型
 
-- MANUAL_ADJUSTMENT：无源 Journal 的受控调整，必须填写案件号或独立业务依据。
-- JOURNAL_REVERSAL：对一笔既有 Journal 做完整镜像冲正；必须引用 source_journal_no。数据库生成列唯一约束保证同一源 Journal 只能产生一笔冲正申请。
-- 更正原分录时应采用“冲正原 Journal + 新建正确 Journal”，不允许编辑或删除原 Journal。
+- MANUAL_ADJUSTMENT：受控人工调整，需填写案件号或业务依据，并提供借贷分录。
+- JOURNAL_REVERSAL：引用一笔状态为 POSTED 的源 Journal，由 Ledger 自动生成逐行反向分录。不得修改冲正行；同一源 Journal 同时最多只能有一笔未取消的冲正申请。
+- 更正原分录采用“全额冲正原 Journal + 新建正确的 MANUAL_ADJUSTMENT”，不编辑或删除原 Journal。
 
-## 表模型（Migration 015）
+## RPC 与状态机
 
-- ledger_adjustment_request：申请头、幂等 request_key、类型、来源 Journal、案件、币种、总额、状态、maker/checker、版本及最终 Journal。
-- ledger_adjustment_line：借贷方向、账户、金额、币种及行备注。
-- ledger_adjustment_approval：按申请版本唯一的 maker-checker 决策。
-- ledger_adjustment_event：追加式状态和操作历史，request_key 唯一。
+- ledger.adjustment.create/list/get/update
+- ledger.adjustment.submit/approve/reject/cancel
+- ledger.adjustment.post
+- ledger.adjustment.report
 
-金额单位为最小货币单位整数（CNY 分）。所有行必须为正数、币种一致、账户有效，借方总额必须严格等于贷方总额，且与申请头 total_amount 相符。
-
-## 目标状态机
+状态流转：
 
 DRAFT → PENDING_APPROVAL → APPROVED → POSTED
 
-PENDING_APPROVAL → REJECTED → DRAFT
+PENDING_APPROVAL → REJECTED → DRAFT（仅人工调账修改后重新提交）
 
-DRAFT → CANCELLED
+DRAFT / REJECTED → CANCELLED
 
-- maker 不得审批自己的申请；提交后申请版本锁定。
-- 修改申请内容只能在 DRAFT 状态，并必须递增 version。
-- 审批必须引用待审批版本，审批成功只允许一次。
-- POSTED 只能由 Ledger 内部过账服务执行；客户端不能指定 journal_no 或目标账户余额。
-- 任何超时未知结果使用稳定幂等键查询/重试，不创建第二笔 Journal。
-- 冲正 Journal 的借贷方向必须与原 Journal 完全相反，逐行金额、币种及账户一一对应；不得部分冲正。部分更正必须使用 MANUAL_ADJUSTMENT 并关联原始业务/案件。
+写操作使用 request_key 和 expected_version。Maker 不能审批自己的申请；申请提交后版本锁定。拒绝后只有人工调账可以编辑，冲正分录不可编辑。取消冲正申请会释放源 Journal 的未完成冲正唯一占位。
 
-## 下一阶段实施
+## 分录校验
 
-1. 通过管理员认证网关注入操作者身份和 ledger:adjustment:* 权限。
-2. 实现草稿 CRUD、行项目平衡校验、提交审批、独立审批/驳回、撤销。
-3. 实现原 Journal 只读查询和全额冲正行自动生成。
-4. 实现过账事务：锁申请、锁相关账户（按 account_id 升序）、复查状态/版本/币种/总额、写入平衡 Journal/Entry、更新账户累计额、标记 POSTED、追加审计事件；全部在单个 MySQL 事务中。
-5. MySQL 并发测试覆盖双人审批、重复请求、版本冲突、重复冲正、余额溢出、事务中断与响应丢失。
-6. 财务规则验收后才开放后台执行按钮；生产启用前完成会计审核和账期关账策略。
+- 2–100 行；金额必须为正整数，币种一致且为三位大写 ISO 货币码。
+- 借方总额必须等于贷方总额，且严格等于申请 total_amount。
+- 所有账户必须存在、启用且币种匹配；提交审批时校验，过账前在事务内再次锁定和复核。
+- 金额单位为最小货币单位整数（CNY 分）；拒绝浮点数和负数。
+- 人工调整只能在 DRAFT/REJECTED 状态修改，版本递增；审批引用对应版本。
 
-## 生产控制
+## 全额冲正
 
-Migration 015 不代表调账功能已可用。未完成上述过账事务及财务验收前，不得将这些表作为可执行调账能力，也不得直接更新账户累计额。
+创建冲正时，Ledger 锁定源 Journal，检查其仍为 POSTED，并读取全部原始 Entry，逐行反转 DEBIT/CREDIT，保留 account_id、amount 和 currency。借贷平衡必须与原 Journal 完全一致。
+
+过账事务再次锁定源 Journal 并检查 POSTED；成功后在同一事务将源 Journal 标记 REVERSED。Migration 016 对 reversal source 设置唯一约束，取消的冲正申请释放该约束。Journal 不可编辑或删除。
+
+## 原子过账与幂等
+
+Ledger 过账在单个 MySQL 事务中执行：
+1. SELECT adjustment_request FOR UPDATE，校验 APPROVED 状态、version、maker/checker 和幂等键。
+2. 对冲正申请锁定源 Journal，确认源仍为 POSTED。
+3. 按 account_id 升序锁定所有账户，复核启用状态、币种、分录平衡和累计额溢出边界。
+4. 写入唯一 Journal（idempotency_key 为 adjustment:{adjustment_no}）和全部 Entry。
+5. 更新账户 debit_total / credit_total。
+6. 冲正时把源 Journal 状态改为 REVERSED。
+7. 更新申请为 POSTED、写入 journal_no 和 posted_at，追加不可变事件。
+8. 提交事务。
+
+任何一步失败均回滚全部 Journal、Entry、账户累计额和申请状态。重复或并发过账最多生成一笔 Journal；超时后按 adjustment_no 查询原结果。唯一 posted_journal_no 防止同一调账申请关联多笔 Journal。
+
+## 权限职责分离
+
+System RPC 对 JWT、会话、管理员状态和 token_version 重新校验；Admin Gateway 覆盖客户端 actor_id/permissions 并注入可信管理员身份。权限分为 ledger:adjustment:read/create/approve/post。Maker 不得批准自己的申请；过账权限独立于申请创建和审批。
+
+## 测试覆盖
+
+GOPAY_TEST_ADMIN_DSN 集成测试覆盖：
+- 借贷不平衡申请拒绝。
+- Maker 自审拒绝。
+- 独立 Checker 审批。
+- 两个并发过账请求仅产生一笔 Journal。
+- Journal 借贷合计与账户累计额一致。
+- 全额冲正分录逐行反向镜像，源 Journal 变为 REVERSED。
+- 同一源 Journal 重复创建冲正被唯一约束拒绝。
+
+CI 还运行 Go race detector、前端构建和 Migration 002–016 的干净安装、重复执行、旧库接管与部分 schema 拒绝测试。
+
+## 生产启用前
+
+- 财务团队确认科目映射、调整类型、关账期间、权限矩阵和审批金额阈值。
+- 补充审计导出、账期锁定、试算平衡报表和会计期间策略。
+- 进行 MySQL 故障注入、死锁/锁等待、响应丢失和高并发压力测试。
+- 完成生产 S3 备份恢复演练、病毒扫描监控、告警接收端和密钥轮换。
+- 生产启用前须有独立会计验收；不得通过后台 SQL 手工修改余额。
