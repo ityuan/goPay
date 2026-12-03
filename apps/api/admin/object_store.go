@@ -26,6 +26,7 @@ type EvidenceObjectStore interface {
 type s3EvidenceStore struct {
  endpoint *url.URL
  region,bucket,access,secret string
+ encryption,kmsKeyID string
  backupStore *s3EvidenceStore
  client *http.Client
 }
@@ -50,8 +51,16 @@ func NewS3EvidenceStore(ctx context.Context)(*s3EvidenceStore,error){
  backupAccess:=os.Getenv("GOPAY_S3_BACKUP_ACCESS_KEY");if backupAccess==""{backupAccess=access}
  backupSecret:=os.Getenv("GOPAY_S3_BACKUP_SECRET_KEY");if backupSecret==""{backupSecret=secret}
  client:=&http.Client{Timeout:90*time.Second}
- s:=&s3EvidenceStore{endpoint:endpoint,region:region,bucket:bucket,access:access,secret:secret,client:client}
- s.backupStore=&s3EvidenceStore{endpoint:backupEndpoint,region:backupRegion,bucket:backupBucket,access:backupAccess,secret:backupSecret,client:client}
+ encryption:=strings.TrimSpace(os.Getenv("GOPAY_S3_ENCRYPTION"));if encryption==""{encryption="AES256"}
+ kmsKey:=strings.TrimSpace(os.Getenv("GOPAY_S3_KMS_KEY_ID"))
+ if encryption!="AES256"&&encryption!="aws:kms"{return nil,errors.New("GOPAY_S3_ENCRYPTION must be AES256 or aws:kms")}
+ if encryption=="aws:kms"&&kmsKey==""{return nil,errors.New("GOPAY_S3_KMS_KEY_ID is required for aws:kms")}
+ backupEncryption:=strings.TrimSpace(os.Getenv("GOPAY_S3_BACKUP_ENCRYPTION"));if backupEncryption==""{backupEncryption=encryption}
+ backupKMS:=strings.TrimSpace(os.Getenv("GOPAY_S3_BACKUP_KMS_KEY_ID"));if backupKMS==""&&backupEncryption=="aws:kms"{backupKMS=kmsKey}
+ if backupEncryption!="AES256"&&backupEncryption!="aws:kms"{return nil,errors.New("GOPAY_S3_BACKUP_ENCRYPTION must be AES256 or aws:kms")}
+ if backupEncryption=="aws:kms"&&backupKMS==""{return nil,errors.New("GOPAY_S3_BACKUP_KMS_KEY_ID is required for aws:kms")}
+ s:=&s3EvidenceStore{endpoint:endpoint,region:region,bucket:bucket,access:access,secret:secret,encryption:encryption,kmsKeyID:kmsKey,client:client}
+ s.backupStore=&s3EvidenceStore{endpoint:backupEndpoint,region:backupRegion,bucket:backupBucket,access:backupAccess,secret:backupSecret,encryption:backupEncryption,kmsKeyID:backupKMS,client:client}
  retention:=2555
  if v:=os.Getenv("GOPAY_EVIDENCE_RETENTION_DAYS");v!=""{n,e:=strconv.Atoi(v);if e!=nil||n<365||n>36500{return nil,errors.New("evidence retention must be 365..36500 days")};retention=n}
  if err=s.ensureBucket(ctx,bucket,retention);err!=nil{return nil,fmt.Errorf("configure primary S3 bucket: %w",err)}
@@ -78,6 +87,16 @@ func (s *s3EvidenceStore) signed(ctx context.Context,method,bucket,key,query,con
  canonicalHeaders:="host:"+host+"\n"+"x-amz-content-sha256:"+payloadHash+"\n"+"x-amz-date:"+amzDate+"\n"
  if contentType!=""{signedHeaders="content-type;"+signedHeaders;canonicalHeaders="content-type:"+contentType+"\n"+canonicalHeaders}
  if metaHash!=""{signedHeaders+=";x-amz-meta-sha256";canonicalHeaders+="x-amz-meta-sha256:"+metaHash+"\n"}
+ if method==http.MethodPut&&key!=""&&s.encryption!=""{
+  req.Header.Set("X-Amz-Server-Side-Encryption",s.encryption)
+  signedHeaders+=";x-amz-server-side-encryption"
+  canonicalHeaders+="x-amz-server-side-encryption:"+s.encryption+"\n"
+  if s.encryption=="aws:kms"{
+   req.Header.Set("X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id",s.kmsKeyID)
+   signedHeaders+=";x-amz-server-side-encryption-aws-kms-key-id"
+   canonicalHeaders+="x-amz-server-side-encryption-aws-kms-key-id:"+s.kmsKeyID+"\n"
+  }
+ }
  canonicalQuery:=req.URL.Query().Encode()
  canonical:=method+"\n"+req.URL.EscapedPath()+"\n"+canonicalQuery+"\n"+canonicalHeaders+"\n"+signedHeaders+"\n"+payloadHash
  scope:=date+"/"+s.region+"/s3/aws4_request"
