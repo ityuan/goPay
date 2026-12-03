@@ -21,5 +21,11 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  out,e:=s.importSettlement(ctx,imp);if e!=nil{t.Fatal(e)};if out.(map[string]any)["status"]!="MATCHED"{t.Fatal(out)}
  if _,e=s.postSettlement(ctx,[]byte(`{"batch_no":"S`+suffix+`"}`));e!=nil{t.Fatal(e)}
  rec:=ReconciliationRun{RunNo:"C"+suffix,Source:"provider",StatementDate:now,Lines:[]ReconciliationLine{{ExternalRef:p2.ProviderTradeNo,PayNo:p2.PayNo,Amount:p2.Amount,Currency:p2.Currency},{ExternalRef:"missing"+suffix,PayNo:"missing"+suffix,Amount:100,Currency:"CNY"}}}
- rv,e:=s.reconcile(ctx,rec);if e!=nil{t.Fatal(e)};if rv.(map[string]any)["status"]!="MISMATCH"{t.Fatal(rv)}
+ payout:=PayoutPrepare{BatchNo:"MP"+suffix,IdempotencyKey:"payout-idem-"+suffix,MerchantID:mid,Amount:500,Currency:"CNY"}
+ if _,e=s.preparePayout(ctx,payoutJSON(payout));e!=nil{t.Fatal("prepare payout",e)}
+ if _,e=s.preparePayout(ctx,payoutJSON(payout));e!=nil{t.Fatal("payout idempotency",e)}
+ conf:=PayoutConfirm{BatchNo:payout.BatchNo,BankReference:"BANK"+suffix,PaidAt:now.Add(3*time.Minute)}
+ if _,e=s.confirmPayout(ctx,payoutConfirmJSON(conf));e!=nil{t.Fatal("confirm payout",e)}
+ rec.Lines=append(rec.Lines,ReconciliationLine{ExternalRef:conf.BankReference,Amount:500,Currency:"CNY"})
+ rv,e:=s.reconcile(ctx,rec);if e!=nil{t.Fatal(e)};if rv.(map[string]any)["status"]!="MISMATCH"||rv.(map[string]any)["matched_lines"]!=2{t.Fatal(rv)}
 }

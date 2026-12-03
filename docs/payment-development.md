@@ -22,3 +22,5 @@ undefined
 - `GET /open/v1/refunds/{merchant_refund_no}`：查询退款状态。
 - 退款创建只允许原支付已可信成功的订单，累计 CREATED/PROCESSING/UNKNOWN/PROVIDER_SUCCESS/SUCCESS 金额不得超过原支付金额。
 - Worker 使用同一个 provider refund number 重试；网络结果未知时先查询，不创建新退款号。只有可信上游 SUCCESS 后才向 ledger 过账，随后投递 payment.refunded 商户通知。
+
+- 退款：`POST /open/v1/refunds` 与 `GET /open/v1/refunds/{merchant_refund_no}`，使用商户 HMAC 和幂等键；Worker 先创建、未知结果查原退款号，可信成功后才入账。
