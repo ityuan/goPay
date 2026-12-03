@@ -47,3 +47,19 @@ CREATE TABLE IF NOT EXISTS trade_exception (
  reason VARCHAR(64) NOT NULL,
  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 );
+
+USE mpay_system;
+INSERT IGNORE INTO sys_config(config_key,group_code,config_value) VALUES
+ ('payment.callback_base','payment',JSON_QUOTE(''));
+USE mpay_channel;
+CREATE TABLE IF NOT EXISTS channel_payment_execution (
+ pay_no VARCHAR(64) PRIMARY KEY,
+ channel_id BIGINT UNSIGNED NOT NULL, merchant_id BIGINT UNSIGNED NOT NULL,
+ amount BIGINT NOT NULL, currency CHAR(3) NOT NULL,
+ channel_code VARCHAR(64) NOT NULL, plugin_code VARCHAR(64) NOT NULL,
+ config_version BIGINT UNSIGNED NOT NULL, config_cipher TEXT NOT NULL,
+ subject VARCHAR(128) NOT NULL, expires_at DATETIME(6) NOT NULL,
+ callback_url VARCHAR(2048) NOT NULL,
+ pay_started TINYINT NOT NULL DEFAULT 0,
+ FOREIGN KEY(pay_no) REFERENCES channel_quota_reservation(pay_no)
+);

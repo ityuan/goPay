@@ -23,6 +23,8 @@ type Attempt struct{
  Currency string
  Version uint64
  PluginCode string
+ Method string
+ FeeBP int
  State domain.State
  Subject string
  ExpiresAt time.Time
@@ -37,9 +39,9 @@ type Executor struct{
 }
 func attempt(ctx context.Context,q queryer,biz string)(Attempt,error){
  var a Attempt
- e:=q.QueryRowContext(ctx,`SELECT p.pay_no,p.biz_no,p.merchant_id,p.channel_id,p.amount,p.currency,p.config_version,t.plugin_code,p.status,r.subject,r.expires_at
+ e:=q.QueryRowContext(ctx,`SELECT p.pay_no,p.biz_no,p.merchant_id,p.channel_id,p.amount,p.currency,p.config_version,t.plugin_code,p.status,r.subject,r.expires_at,r.payment_method,p.fee_bp
  FROM pay_order p JOIN pay_attempt_runtime t ON t.pay_no=p.pay_no JOIN biz_order_request r ON r.biz_no=p.biz_no
- WHERE p.biz_no=? ORDER BY p.attempt_no DESC LIMIT 1`,biz).Scan(&a.PayNo,&a.BizNo,&a.MerchantID,&a.ChannelID,&a.Amount,&a.Currency,&a.Version,&a.PluginCode,&a.State,&a.Subject,&a.ExpiresAt)
+ WHERE p.biz_no=? ORDER BY p.attempt_no DESC LIMIT 1`,biz).Scan(&a.PayNo,&a.BizNo,&a.MerchantID,&a.ChannelID,&a.Amount,&a.Currency,&a.Version,&a.PluginCode,&a.State,&a.Subject,&a.ExpiresAt,&a.Method,&a.FeeBP)
  return a,e
 }
 // Prepare serializes the first payment attempt per business order. No
@@ -60,7 +62,7 @@ func(x Executor) Prepare(ctx context.Context,merchant uint64,biz string)(Attempt
  c,e:=x.Select(ctx,merchant,method,amount);if e!=nil{return a,e}
  if c.ChannelID==0||c.ConfigVersion==0||c.PluginCode==""||c.FeeBP<0||c.FeeBP>10000{return a,errors.New("invalid route result")}
  id,e:=auth.Random(18);if e!=nil{return a,e}
- a=Attempt{PayNo:"P"+id,BizNo:biz,MerchantID:merchant,ChannelID:c.ChannelID,Amount:amount,Currency:currency,Version:c.ConfigVersion,PluginCode:c.PluginCode,State:domain.Created,Subject:subject,ExpiresAt:expires}
+ a=Attempt{PayNo:"P"+id,BizNo:biz,MerchantID:merchant,ChannelID:c.ChannelID,Amount:amount,Currency:currency,Version:c.ConfigVersion,PluginCode:c.PluginCode,Method:method,FeeBP:c.FeeBP,State:domain.Created,Subject:subject,ExpiresAt:expires}
  if _,e=tx.ExecContext(ctx,"INSERT INTO pay_order(pay_no,biz_no,attempt_no,merchant_id,channel_id,amount,currency,fee_bp,config_version,status) VALUES(?,?,1,?,?,?,?,?,?,'CREATED')",a.PayNo,biz,merchant,c.ChannelID,amount,currency,c.FeeBP,c.ConfigVersion);e!=nil{return a,e}
  if _,e=tx.ExecContext(ctx,"INSERT INTO pay_attempt_runtime(pay_no,plugin_code) VALUES(?,?)",a.PayNo,c.PluginCode);e!=nil{return a,e}
  return a,tx.Commit()

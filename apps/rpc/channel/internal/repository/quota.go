@@ -102,6 +102,11 @@ func validateRequest(r Request)error{
 // retry returns existing state, not a new admission. A commit/network error
 // is ambiguous: caller must recover by original pay_no, never change channel.
 func (s QuotaStore) Reserve(ctx context.Context,r Request)(Result,error){
+ return s.ReserveWith(ctx,r,nil)
+}
+// ReserveWith writes an immutable execution snapshot in the same transaction.
+// The hook runs only for a new reservation, after both quotas are checked.
+func(s QuotaStore) ReserveWith(ctx context.Context,r Request,hook func(*sql.Tx)error)(Result,error){
  if err:=validateRequest(r);err!=nil{return Result{},err}
  return s.transaction(ctx,func(tx *sql.Tx)(Result,error){
   pRaw,pEnabled,err:=lockChannel(ctx,tx,r.ChannelID)
@@ -131,6 +136,7 @@ func (s QuotaStore) Reserve(ctx context.Context,r Request)(Result,error){
   }
   _,err=tx.ExecContext(ctx,"INSERT INTO channel_quota_reservation(pay_no,merchant_id,channel_id,amount,stat_date,status,reserved_at) VALUES(?,?,?,?,?,'RESERVED',?)",r.PayNo,r.MerchantID,r.ChannelID,r.Amount,day,utc)
   if err!=nil{return Result{},err}
+  if hook!=nil{if err=hook(tx);err!=nil{return Result{},err}}
   return Result{Status:Reserved},nil
  })
 }
