@@ -85,6 +85,13 @@ func TestAdminRPCMySQL(t *testing.T){
  call(reader,"role.save",map[string]any{},403)
  mid:=getID(call(token,"merchant.save",map[string]any{"id":0,"code":"CI_MERCHANT","name":"CI merchant","status":1},200))
  call(token,"merchant.save",map[string]any{"id":mid,"code":"CI_MERCHANT","name":"CI updated","status":1},200)
+ call(reader,"merchant.profile.get",map[string]any{"merchant_id":mid},200)
+ call(reader,"merchant.profile.save",map[string]any{"merchant_id":mid,"legal_name":"CI"},403)
+ call(token,"merchant.profile.save",map[string]any{"merchant_id":mid,"legal_name":"CI","contact_email":"contact@example.com","version":0},200)
+ call(token,"merchant.profile.save",map[string]any{"merchant_id":mid,"legal_name":"stale","version":0},409)
+ call(token,"merchant.settlement-policy.save",map[string]any{"merchant_id":mid,"settlement_cycle_days":7,"minimum_payout_minor":100,"version":0},200)
+ call(token,"merchant.settlement-policy.save",map[string]any{"merchant_id":mid,"settlement_cycle_days":7,"minimum_payout_minor":100,"version":0},409)
+ call(reader,"merchant.settlement-policy.get",map[string]any{"merchant_id":mid},403)
  raw:=call(token,"credential.create",map[string]any{"merchant_id":mid},200)
  var credential struct{ID uint64 `json:"id"`;APIKey string `json:"api_key"`;Secret string `json:"api_secret"`}
  if e=json.Unmarshal(raw,&credential);e!=nil||credential.Secret==""{t.Fatal("credential creation failed",e)}

@@ -1,0 +1,22 @@
+USE mpay_merchant;
+CREATE TABLE IF NOT EXISTS merchant_profile (
+ merchant_id BIGINT UNSIGNED PRIMARY KEY,
+ legal_name VARCHAR(128) NOT NULL DEFAULT '',
+ contact_name VARCHAR(64) NOT NULL DEFAULT '',
+ contact_email VARCHAR(254) NOT NULL DEFAULT '',
+ contact_phone VARCHAR(32) NOT NULL DEFAULT '',
+ remark VARCHAR(512) NOT NULL DEFAULT '',
+ version BIGINT UNSIGNED NOT NULL DEFAULT 1,
+ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ FOREIGN KEY(merchant_id) REFERENCES merchant(id)
+);
+CREATE TABLE IF NOT EXISTS merchant_settlement_policy (
+ merchant_id BIGINT UNSIGNED PRIMARY KEY,
+ settlement_cycle_days INT UNSIGNED NOT NULL,
+ minimum_payout_minor BIGINT NOT NULL,
+ version BIGINT UNSIGNED NOT NULL DEFAULT 1,
+ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ FOREIGN KEY(merchant_id) REFERENCES merchant(id),
+ CHECK(settlement_cycle_days BETWEEN 1 AND 90),
+ CHECK(minimum_payout_minor>=0)
+);

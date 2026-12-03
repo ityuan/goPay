@@ -23,6 +23,8 @@ func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "merchant.list":
   rows,e:=s.DB.QueryContext(ctx,"SELECT id,merchant_code,name,status FROM merchant ORDER BY id DESC LIMIT 500");if e!=nil{return nil,e};defer rows.Close()
   out:=[]Merchant{};for rows.Next(){var m Merchant;if e=rows.Scan(&m.ID,&m.Code,&m.Name,&m.Status);e!=nil{return nil,e};out=append(out,m)};return out,rows.Err()
+ case "merchant.profile.get","merchant.profile.save":return s.merchantProfile(ctx,c.Body,c.Action=="merchant.profile.save")
+ case "merchant.settlement-policy.get","merchant.settlement-policy.save":return s.settlementPolicy(ctx,c.Body,c.Action=="merchant.settlement-policy.save")
  case "merchant.get":
   var q struct{ID uint64 `json:"id"`};if e:=rpcwire.Decode(c.Body,&q);e!=nil{return nil,e};if q.ID==0{return nil,rpcwire.Bad("merchant required")}
   var m Merchant;e:=s.DB.QueryRowContext(ctx,"SELECT id,merchant_code,name,status FROM merchant WHERE id=?",q.ID).Scan(&m.ID,&m.Code,&m.Name,&m.Status)
