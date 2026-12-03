@@ -39,6 +39,8 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  payout2:=PayoutPrepare{BatchNo:"MP2"+suffix,IdempotencyKey:"payout-idem-2-"+suffix,MerchantID:mid,Amount:100,Currency:"CNY"}
  payout2Raw,e:=json.Marshal(payout2);if e!=nil{t.Fatal(e)}
  if _,e=s.preparePayout(ctx,payout2Raw);e!=nil{t.Fatal("prepare concurrent payout",e)}
+ payoutListRaw,e:=json.Marshal(map[string]uint64{"merchant_id":mid});if e!=nil{t.Fatal(e)}
+ if _,e=s.listPayouts(ctx,payoutListRaw);e!=nil{t.Fatal("list pending payouts with null bank reference",e)}
  conf:=PayoutConfirm{BatchNo:payout.BatchNo,BankReference:"BANK"+suffix,PaidAt:now.Add(3*time.Minute)}
  confRaw,e:=json.Marshal(conf);if e!=nil{t.Fatal(e)}
  if _,e=s.confirmPayout(ctx,confRaw);e!=nil{t.Fatal("confirm payout",e)}
