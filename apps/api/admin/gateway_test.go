@@ -45,3 +45,8 @@ func TestTradeOperationalRoutesAreReadProtected(t *testing.T) {
  }
  if permitted(system.Identity{Permissions:[]string{"merchant:read"}},routes["trade.stats.overview"]){t.Fatal("merchant reader may read trade operations")}
 }
+
+func TestChannelStatsRouteUsesChannelReadPermission(t *testing.T) {
+ if !permitted(system.Identity{Permissions:[]string{"channel:read"}},routes["channel.stats"]) { t.Fatal("channel reader denied stats") }
+ if permitted(system.Identity{Permissions:[]string{"trade:read"}},routes["channel.stats"]) { t.Fatal("trade reader granted channel stats") }
+}
