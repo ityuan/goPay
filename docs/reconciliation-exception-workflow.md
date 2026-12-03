@@ -111,3 +111,16 @@
 已实现的 Ledger RPC 包括案件创建、列表/详情、认领、调查备注、提交审批、审批/驳回、解决、重开、凭证元数据登记及审计/凭证查询。写操作使用 `request_key` 和 `expected_version`；审批记录以案件版本唯一，且 maker 不得审批自己的提交。
 
 调用方必须在已验证后台管理员会话及权限后，才可向内部 Ledger RPC 注入 `actor_id` 和 `permissions`。这些字段不能直接透传浏览器/商户请求。现有 HMAC 仍然只证明服务间调用身份，并不替代后台用户认证。对象存储上传和签名下载仍由可信网关负责；Ledger 只登记受控 object key、SHA-256 与文件元数据。
+
+
+## 管理后台与对象存储接入（当前开发阶段）
+
+- 管理员登录仍由 System RPC 校验 JWT、数据库会话、管理员状态和 token_version；Admin Gateway 对每个案件 RPC 再执行 authorize。
+- Gateway 按案件动作执行 ledger:reconcile:read/create/manage/approve/evidence RBAC。浏览器提交的 actor_id / permissions 会被覆盖；Ledger 操作人标识由已验证管理员 ID 生成，权限集合由 System 身份映射。
+- Admin Gateway 通过独立 ledger.key 访问 Ledger RPC；Ledger 不暴露公网 HTTP。
+- 案件管理界面已提供列表、详情、认领、调查备注、提交审批、批准/驳回、解决/重开、审计历史及积压指标。
+- 凭证上传使用受限 multipart endpoint，单文件最大 50 MiB，仅接受 PDF、PNG、JPEG、纯文本/CSV；服务端生成不可预测 object key，私有目录权限 0700，文件权限 0600，数据库只存元数据和 SHA-256。
+- 授权下载必须通过管理员会话和 read 权限，服务端按证据 ID 从 Ledger 元数据取 object key，检查路径边界、文件大小并重新计算 SHA-256 后才发送文件。
+- 当前开发默认对象存储适配器是私有本地文件系统目录（--evidence-dir，默认 ./var/evidence），不是生产级 S3/MinIO。多实例部署前必须替换为共享 S3 兼容存储并配置服务端加密、生命周期、备份和病毒扫描；不能把该目录暴露为静态 Web 路径。
+- 积压指标包括案件总数、待审批、超过 1 小时/24 小时及最老未解决案件时长。指标当前通过 Ledger 查询实时聚合，后续应接入 Prometheus/告警规则并按状态进入时间定义 SLA。
+
