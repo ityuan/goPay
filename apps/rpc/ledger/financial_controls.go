@@ -31,6 +31,8 @@ func (s Service) handleFinancialControl(ctx context.Context, action string, raw 
  var q financialControlCommand
  if err:=rpcwire.Decode(raw,&q);err!=nil{return nil,err}
  switch action {
+ case "ledger.accounting-period.create":
+  if err:=q.require("ledger.accounting.period.create");err!=nil{return nil,err};return s.createAccountingPeriod(ctx,q)
  case "ledger.accounting-period.close":
   if err:=q.require("ledger.accounting.period.close");err!=nil{return nil,err};return s.changeAccountingPeriod(ctx,q,false)
  case "ledger.accounting-period.reopen":
@@ -45,6 +47,17 @@ func (s Service) handleFinancialControl(ctx context.Context, action string, raw 
  }
 }
 
+func (s Service) createAccountingPeriod(ctx context.Context,q financialControlCommand)(any,error){
+ if !validRequestKey(q.RequestKey)||!regexpPeriod.MatchString(q.PeriodKey){return nil,rpcwire.Bad("valid period key and request key are required")}
+ tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelSerializable});if err!=nil{return nil,err};defer tx.Rollback()
+ _,err=tx.ExecContext(ctx,`INSERT IGNORE INTO ledger_accounting_period(period_key,start_date,end_date,status) VALUES(?,STR_TO_DATE(CONCAT(?,'-01'),'%Y-%m-%d'),LAST_DAY(STR_TO_DATE(CONCAT(?,'-01'),'%Y-%m-%d')),'OPEN')`,q.PeriodKey,q.PeriodKey,q.PeriodKey)
+ if err!=nil{return nil,err}
+ var start,end time.Time;var state string
+ if err=tx.QueryRowContext(ctx,"SELECT start_date,end_date,status FROM ledger_accounting_period WHERE period_key=? FOR UPDATE",q.PeriodKey).Scan(&start,&end,&state);err!=nil{return nil,err}
+ if _,err=tx.ExecContext(ctx,"INSERT INTO ledger_financial_control_event(event_type,actor_id,request_key,details) VALUES('ACCOUNTING_PERIOD_CREATED',?,?,JSON_OBJECT('period_key',?,'status',?))",q.ActorID,q.RequestKey,q.PeriodKey,state);err!=nil{return nil,err}
+ if err=tx.Commit();err!=nil{return nil,err}
+ return map[string]any{"period_key":q.PeriodKey,"start_date":start.Format("2006-01-02"),"end_date":end.Format("2006-01-02"),"status":state},nil
+}
 func (s Service) changeAccountingPeriod(ctx context.Context,q financialControlCommand,reopen bool)(any,error){
  if !validRequestKey(q.RequestKey)||!regexpPeriod.MatchString(q.PeriodKey)||strings.TrimSpace(q.Reason)==""||len(q.Reason)>1024{return nil,rpcwire.Bad("period key, request key and reason are required")}
  action:="CLOSED";if reopen{action="REOPENED"}
