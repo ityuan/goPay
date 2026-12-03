@@ -6,7 +6,7 @@
 - 独立 RPC：`127.0.0.1:9105`
 - 启动：`go run ./cmd/ledger-rpc`
 - 私有密钥：`secrets/ledger.key`，由 trade-rpc 使用
-- 运行 migration 004–015 后再启动。
+- 运行 migration 004–016 后再启动。
 
 所有金额均为 CNY 整数分。Ledger RPC 不接受浏览器或商户直接调用，只允许内网服务通过 RPC HMAC 密钥访问。
 
@@ -82,7 +82,7 @@
 - 批次分别累计支付额、退款额和净额。只有每一行都匹配时才允许结算过账；重复外部引用会标记为 DUPLICATE，不会被当成有效匹配。
 - 负净额表示退款导致通道应收出现贷方余额，结算分录借记通道应收、贷记银行；正净额则借记银行、贷记通道应收；零净额无需生成现金分录。
 - 日对账按渠道、账单日期、支付/退款外部引用、金额和币种匹配。除检查账单中的多余/错误行外，还会枚举内部 Ledger 当日支付和退款分录，自动生成账单遗漏项。重用 run_no 时校验内容哈希；`ledger.reconcile.items` 返回差异明细。
-- 差异只记录，不自动冲正。差异处理、人工审批、凭证附件、批次锁定、账期结转和会计期间关账尚待开发。商户出款目前支持准备和银行确认入账，但不直接调用银行转账 API。
+- 差异案件通过独立案件工作流处理；账务更正必须经过独立调账/冲正申请，不允许直接改写原始 Journal。商户出款目前支持准备和银行确认入账，但不直接调用银行转账 API。
 
 ## 生产前置条件
 
@@ -115,3 +115,20 @@
 - 凭证表仅保存对象存储引用和 SHA-256 等元数据，文件内容不直接存入 Ledger 数据库。
 - 已实现案件创建/查询/认领/备注/审批/驳回/解决/重开、凭证元数据登记及审计查询 RPC，并通过 MySQL 集成测试覆盖并发审批、版本冲突、maker-checker、重复请求和来源快照不变性。\n- `actor_id` 与 `permissions` 仅允许由已完成后台用户认证的可信网关注入；不得透传浏览器或商户请求体。HMAC 仅验证服务间调用身份。
 \n\nCI #55（workflow_dispatch）已通过：Go build、Go race tests、Migration Runner、Vue build。\n\n## 对账差异运营与调账设计\n\n案件 RPC 由 Admin Gateway 经 System authorize 后按 ledger:reconcile:* 权限调用；Gateway 覆盖请求中的 actor_id/permissions，来源为已验证管理员身份。案件列表/详情/调查/审批/事件/凭证及实时积压指标已接入后台页面。凭证文件当前使用 admin-api 私有文件系统适配器（开发模式），上传受 50 MiB 限制，下载重新校验 SHA-256；生产需迁移到共享 S3/MinIO。\n\nMigration 015 建立独立调账/冲正申请、借贷行、审批和审计模型。它只是数据模型阶段，不存在可执行过账 RPC；禁止直接修改原 Journal/Entry 或账户累计额。完整规则见 docs/ledger-adjustment-workflow.md。\n
+## 差异案件、SLA 与凭证
+
+- 管理后台经 System authorize 后按 ledger:reconcile:* 权限调用案件 RPC，actor_id/permissions 由可信网关注入。
+- 凭证通过 Admin API 上传，必须先经 ClamAV INSTREAM 扫描为 CLEAN，再同步写入主/备 S3；Ledger 记录 SHA-256、大小、对象 key 和扫描状态。
+- S3 bucket 开启版本控制及当前/非当前版本生命周期；下载按元数据校验 SHA-256，主存储异常或内容不符时回退备份对象。
+- ledger-sla-worker 按最近一次案件活动时间执行 60 分钟预警和 24 小时升级，使用持久化 outbox、租约、幂等键、HMAC Webhook 和指数退避。
+- 案件运营报表提供日新增、解决、待审批、超时及平均解决时长。
+
+## Ledger 调账与全额冲正
+
+- 人工调账支持 DRAFT 创建/修改、借贷平衡校验、提交审批、独立 Checker 批准/驳回、取消和过账。
+- 全额冲正自动复制源 Journal 的 Entry 并反转每行借贷方向；源 Journal 必须仍为 POSTED。
+- Ledger 在单个 MySQL 事务内锁申请、源 Journal、按 account_id 升序锁账户，写入 Journal/Entry、更新累计额、标记源 Journal REVERSED、写入申请状态及审计事件。
+- 幂等键和唯一约束保证同一申请最多产生一笔 Journal，同一源 Journal 最多一笔未取消的冲正申请。
+- 并发测试覆盖双请求重复过账、Journal 平衡、账户累计额、全额冲正镜像和重复冲正拒绝。
+
+当前仍需会计科目与关账规则评审、真实生产 S3/KMS、备份恢复演练、病毒库监控和高并发故障注入后，才能考虑生产启用。
