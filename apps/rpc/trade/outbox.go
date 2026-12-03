@@ -62,8 +62,9 @@ func outboxErrorMessage(err error) string {
 		return ""
 	}
 	message := strings.TrimSpace(err.Error())
-	if len(message) > 512 {
-		message = message[:512]
+	runes := []rune(message)
+	if len(runes) > 512 {
+		message = string(runes[:512])
 	}
 	return message
 }
