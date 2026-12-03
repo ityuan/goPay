@@ -52,7 +52,7 @@ func(s Service) CreateRefund(ctx context.Context,r CreateRefundRequest)(RefundVi
   // duplicate inserts first acquire shared duplicate-check locks and then
   // attempt to upgrade them to exclusive locks.
   if _,e=tx.ExecContext(ctx,`INSERT INTO refund_idempotency_lock(merchant_id,lock_key) VALUES(?,?)
-   ON DUPLICATE KEY UPDATE lock_key=VALUES(lock_key)`,r.MerchantID,lockKey);e!=nil{return empty,e}
+   ON DUPLICATE KEY UPDATE lock_key=lock_key`,r.MerchantID,lockKey);e!=nil{return empty,e}
  }
 
  var oldNo string;var oldHash []byte
