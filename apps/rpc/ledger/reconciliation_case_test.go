@@ -96,7 +96,10 @@ func TestReconciliationCaseWorkflowMySQL(t *testing.T) {
 	errs:=make(chan error,2)
 	for i:=0;i<2;i++{
 		wg.Add(1)
-		go func(){defer wg.Done();_,e:=call("ledger.reconcile.case.approve",approve);if e==nil{success.Add(1)};errs<-e}()
+		request := map[string]any{}
+		for key,value := range approve { request[key] = value }
+		request["request_key"] = fmt.Sprintf("approve_%s_%d",suffix,i)
+		go func(body map[string]any){defer wg.Done();_,e:=call("ledger.reconcile.case.approve",body);if e==nil{success.Add(1)};errs<-e}(request)
 	}
 	wg.Wait();close(errs)
 	if success.Load()!=1 { t.Fatalf("exactly one concurrent approval must win, winners=%d",success.Load()) }
