@@ -67,6 +67,14 @@ func TestFinancialControlsAndPostingFaultInjectionMySQL(t *testing.T){
  if retry.(map[string]any)["journal_no"]!=journal{t.Fatal("lost-response retry returned a different journal")}
  snapshot,err:=call("ledger.trial-balance.snapshot","eod_"+suffix,[]string{"ledger.trial_balance.snapshot"},map[string]any{"request_key":"snapshot_"+suffix,"currency":"USD"});if err!=nil{t.Fatal("trial balance snapshot",err)}
  if snapshot.(map[string]any)["status"]!="COMPLETED"{t.Fatalf("trial balance failed: %#v",snapshot)}
+ report,err:=call("ledger.trial-balance.report","auditor_"+suffix,[]string{"ledger.trial_balance.read"},map[string]any{"snapshot_date":todayFromDB(t,db,ctx),"currency":"USD"});if err!=nil{t.Fatal("trial balance report",err)}
+ if report.(map[string]any)["status"]!="COMPLETED"{t.Fatalf("trial balance report state: %#v",report)}
+ var nextMonth string
+ if err=db.QueryRowContext(ctx,"SELECT DATE_FORMAT(DATE_ADD(CURDATE(),INTERVAL 1 MONTH),'%Y-%m')").Scan(&nextMonth);err!=nil{t.Fatal(err)}
+ periodBody:=map[string]any{"request_key":"period_create_"+suffix,"period_key":nextMonth}
+ if _,err=call("ledger.accounting-period.create","finance_"+suffix,[]string{"ledger.accounting.period.create"},cloneMap(periodBody));err!=nil{t.Fatal("create future accounting period",err)}
+ replay,err:=call("ledger.accounting-period.create","finance_"+suffix,[]string{"ledger.accounting.period.create"},cloneMap(periodBody));if err!=nil{t.Fatal("idempotent period create",err)}
+ if replay.(map[string]any)["idempotent"]!=true{t.Fatal("period create retry was not idempotent")}
  var period string
  if err=db.QueryRowContext(ctx,"SELECT DATE_FORMAT(CURDATE(),'%Y-%m')").Scan(&period);err!=nil{t.Fatal(err)}
  closeBody:=map[string]any{"request_key":"close_"+suffix,"period_key":period,"reason":"close/reopen integration test"}
@@ -86,4 +94,8 @@ func TestAdjustmentArithmeticOverflowRejected(t *testing.T){
   {AccountID:3,Direction:"CREDIT",Amount:math.MaxInt64,Currency:"CNY"},
  },"CNY",math.MaxInt64)
  if status.Code(err)!=codes.InvalidArgument{t.Fatalf("expected overflow rejection, got %v",err)}
+}
+
+func todayFromDB(t *testing.T,db *sql.DB,ctx context.Context)string{
+ t.Helper();var day string;if err:=db.QueryRowContext(ctx,"SELECT CAST(CURDATE() AS CHAR)").Scan(&day);err!=nil{t.Fatal(err)};return day
 }
