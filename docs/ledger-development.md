@@ -6,7 +6,7 @@
 - 独立 RPC：`127.0.0.1:9105`
 - 启动：`go run ./cmd/ledger-rpc`
 - 私有密钥：`secrets/ledger.key`，由 trade-rpc 使用
-- 运行 migration 004–010 后再启动。
+- 运行 migration 004–011 后再启动。
 
 所有金额均为 CNY 整数分。Ledger RPC 不接受浏览器或商户直接调用，只允许内网服务通过 RPC HMAC 密钥访问。
 
