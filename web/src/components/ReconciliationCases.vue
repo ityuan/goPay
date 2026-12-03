@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref } from 'vue'
 import { NAlert,NButton,NCard,NDataTable,NDescriptions,NDescriptionsItem,NInput,NInputNumber,NModal,NSelect,NStatistic,NGrid,NGridItem,NSpace,NTag,NForm,NFormItem,type DataTableColumns } from 'naive-ui'
 import { api,has,type Identity } from '../api'
 
@@ -48,16 +48,17 @@ async function mutate(action:string,extra:Record<string,unknown>={}){
   if(latest){selected.value=latest;events.value=await api<EventRow[]>('ledger.reconcile.case.events',{case_no:latest.case_no})}
  }catch(e){error.value=(e as Error).message}finally{busy.value=false}
 }
+const eventColumns:DataTableColumns<EventRow>=[{title:'动作',key:'action'},{title:'操作者',key:'actor_id'},{title:'状态变化',key:'state',render:r=>r.from_status+' → '+r.to_status},{title:'原因',key:'reason'},{title:'时间',key:'created_at'}]
 const columns:DataTableColumns<CaseRow>=[
  {title:'案件号',key:'case_no',width:210,ellipsis:{tooltip:true}},
  {title:'来源对账',key:'run_no',width:150,ellipsis:{tooltip:true}},
  {title:'支付单号',key:'pay_no',width:170,ellipsis:{tooltip:true}},
  {title:'差异金额（分）',key:'delta',render:r=>String(r.expected_amount-r.actual_amount)},
  {title:'币种',key:'currency',width:70},
- {title:'状态',key:'status',render:r=><NTag type={tagType(r.status)}>{r.status}</NTag>},
+ {title:'状态',key:'status',render:r=>h(NTag,{type:tagType(r.status)},()=>r.status)},
  {title:'经办人',key:'assignee_id',render:r=>r.assignee_id||'未认领'},
  {title:'更新时间',key:'updated_at',width:180},
- {title:'操作',key:'action',render:r=><NButton text type="primary" onClick={()=>openDetail(r)}>调查 / 审批</NButton>}
+ {title:'操作',key:'action',render:r=>h(NButton,{text:true,type:'primary',onClick:()=>openDetail(r)},()=> '调查 / 审批')}
 ]
 onMounted(refresh)
 </script>
@@ -119,7 +120,7 @@ onMounted(refresh)
     <n-button type="warning" :disabled="!note.trim()" :loading="busy" @click="mutate('ledger.reconcile.case.reopen',{reason:note})">重新打开</n-button>
    </n-space>
    <h3>审计事件</h3>
-   <n-data-table :columns="[{title:'动作',key:'action'},{title:'操作者',key:'actor_id'},{title:'状态变化',key:'state',render:(r:EventRow)=>r.from_status+' → '+r.to_status},{title:'原因',key:'reason'},{title:'时间',key:'created_at'}]" :data="events" :pagination="{pageSize:6}"/>
+   <n-data-table :columns="eventColumns" :data="events" :pagination="{pageSize:6}"/>
    <n-alert v-if="canEvidence" type="info" style="margin-top:12px">凭证上传和授权下载入口正在接入对象存储，当前仅展示已登记元数据。</n-alert>
   </template>
   <template #footer><n-button @click="detailOpen=false">关闭</n-button></template>
