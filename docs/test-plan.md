@@ -28,3 +28,5 @@
 - 订单列表筛选/游标分页：校验状态白名单、商户/通道过滤、日期范围、limit 上限和游标字段成对要求。
 
 - CI #76 / Run 47106905176：Go build、go test -race、Migration Runner、Vue build 全部成功，覆盖最新订单列表筛选/游标分页实现。
+
+- 商户工作台 HMAC 只读 API：覆盖路由存在性、服务边界、拒绝 merchant_id 伪造、重复参数、未知参数、无效 limit/channel_id。
