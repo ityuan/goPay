@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import {computed,h,onMounted,ref} from 'vue'
-import {NAlert,NButton,NCard,NDataTable,NInput,NInputNumber,NSelect,NSpace,NTag,type DataTableColumns} from 'naive-ui'
+import {NAlert,NButton,NCard,NDataTable,NInput,NInputNumber,NSelect,NSpace,NTag,NGrid,NGridItem,NStatistic,type DataTableColumns} from 'naive-ui'
 import {api,has,type Identity} from '../api'
 
 type Line={account_id:number;direction:'DEBIT'|'CREDIT';amount:number;currency:string;memo:string}
 type Adjustment={adjustment_no:string;adjustment_type:string;source_journal_no:string;case_no:string;currency:string;total_amount:number;reason:string;status:string;maker_id:string;checker_id:string;journal_no:string;version:number;created_at:string;lines:Line[]}
 const props=defineProps<{identity:Identity}>()
-const rows=ref<Adjustment[]>([]),selected=ref<Adjustment|null>(null),loading=ref(false),busy=ref(false),error=ref('')
+type Report={total:number;draft:number;pending_approval:number;approved:number;rejected:number;posted:number;cancelled:number;posted_amount:number;posted_reversals:number;oldest_pending_minutes:number}\nconst rows=ref<Adjustment[]>([]),report=ref<Report|null>(null),selected=ref<Adjustment|null>(null),loading=ref(false),busy=ref(false),error=ref('')
 const type=ref('MANUAL_ADJUSTMENT'),source=ref(''),caseNo=ref(''),reason=ref(''),currency=ref('CNY'),amount=ref<number|null>(null)
 const debitAccount=ref<number|null>(null),creditAccount=ref<number|null>(null),decisionNote=ref('')
 const canCreate=computed(()=>has(props.identity,'ledger:adjustment:create'))
@@ -14,7 +14,7 @@ const canApprove=computed(()=>has(props.identity,'ledger:adjustment:approve'))
 const canPost=computed(()=>has(props.identity,'ledger:adjustment:post'))
 const isReversal=computed(()=>type.value==='JOURNAL_REVERSAL')
 const key=()=>crypto.randomUUID().replaceAll('-','')
-async function refresh(){loading.value=true;error.value='';try{rows.value=await api<Adjustment[]>('ledger.adjustment.list',{status:'',adjustment_type:''})}catch(e){error.value=(e as Error).message}finally{loading.value=false}}
+async function refresh(){loading.value=true;error.value='';try{const [list,summary]=await Promise.all([api<Adjustment[]>('ledger.adjustment.list',{status:'',adjustment_type:''}),api<Report>('ledger.adjustment.report')]);rows.value=list;report.value=summary}catch(e){error.value=(e as Error).message}finally{loading.value=false}}
 async function create(){
  if(busy.value||!reason.value.trim())return
  if(isReversal.value&&!source.value.trim())return
@@ -74,7 +74,7 @@ onMounted(refresh)
   <n-button style="margin-left:8px" @click="refresh" :loading="loading">刷新</n-button>
   <p style="color:#71817a;font-size:12px">金额单位为分。冲正分录由 Ledger 根据原 Journal 自动生成；人工调账必须借贷平衡。创建不会改变账户余额。</p>
  </n-card>
- <n-card title="调账申请队列"><n-data-table :columns="columns" :data="rows" :loading="loading" :pagination="{pageSize:10}" :scroll-x="1100"/></n-card>
+ <n-grid v-if="report" :cols="4" :x-gap="12" :y-gap="12" responsive="screen"><n-grid-item><n-card><n-statistic label="待审批" :value="report.pending_approval"/></n-card></n-grid-item><n-grid-item><n-card><n-statistic label="已过账" :value="report.posted"/></n-card></n-grid-item><n-grid-item><n-card><n-statistic label="过账总额（分）" :value="report.posted_amount"/></n-card></n-grid-item><n-grid-item><n-card><n-statistic label="最老待处理（分钟）" :value="report.oldest_pending_minutes"/></n-card></n-grid-item></n-grid>\n <n-card title="调账申请队列"><n-data-table :columns="columns" :data="rows" :loading="loading" :pagination="{pageSize:10}" :scroll-x="1100"/></n-card>
  <n-card v-if="selected" :title="'申请详情 · '+selected.adjustment_no">
   <p>状态：{{selected.status}}　版本：{{selected.version}}　Maker：{{selected.maker_id}}　Checker：{{selected.checker_id}}</p>
   <p>类型：{{selected.adjustment_type}}　来源 Journal：{{selected.source_journal_no||'—'}}　案件：{{selected.case_no||'—'}}</p>
