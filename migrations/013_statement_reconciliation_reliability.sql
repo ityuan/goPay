@@ -73,21 +73,23 @@ SET @ddl := IF(@has_line_no=0,
  'SELECT 1');
 PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
 
-SET @has_old_statement_trade_key := (
- SELECT COUNT(*) FROM information_schema.statistics
- WHERE table_schema='mpay_ledger' AND table_name='ledger_settlement_line' AND index_name='uk_statement_trade'
-);
-SET @ddl := IF(@has_old_statement_trade_key>0,
- 'ALTER TABLE ledger_settlement_line DROP INDEX uk_statement_trade',
- 'SELECT 1');
-PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
-
+-- Add the replacement batch_no-leading index before dropping the old
+-- unique key: MySQL may be using the old key to support the batch foreign key.
 SET @has_statement_external_idx := (
  SELECT COUNT(*) FROM information_schema.statistics
  WHERE table_schema='mpay_ledger' AND table_name='ledger_settlement_line' AND index_name='idx_settlement_external_ref'
 );
 SET @ddl := IF(@has_statement_external_idx=0,
  'ALTER TABLE ledger_settlement_line ADD KEY idx_settlement_external_ref(batch_no,transaction_type,provider_trade_no,provider_refund_no)',
+ 'SELECT 1');
+PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
+
+SET @has_old_statement_trade_key := (
+ SELECT COUNT(*) FROM information_schema.statistics
+ WHERE table_schema='mpay_ledger' AND table_name='ledger_settlement_line' AND index_name='uk_statement_trade'
+);
+SET @ddl := IF(@has_old_statement_trade_key>0,
+ 'ALTER TABLE ledger_settlement_line DROP INDEX uk_statement_trade',
  'SELECT 1');
 PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
 
