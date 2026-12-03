@@ -9,9 +9,9 @@ const props=defineProps<{identity:Identity}>()
 const rows=ref<Config[]>([]),draft=ref<Record<string,string>>({}),loading=ref(false),busy=ref(false),error=ref(''),notice=ref(''),preview=ref<Change[]|null>(null)
 const writable=computed(()=>has(props.identity,'system:config:write'))
 const isEditable=(key:string)=>mutableConfigs.includes(key)
-const changed=computed(()=>rows.value.filter(r=>isEditable(r.key)&&draft.value[r.key]!==JSON.stringify(r.value,null,2)))
+const changed=computed(()=>rows.value.filter(r=>isEditable(r.key)&&draft.value[r.key]!==(JSON.stringify(r.value,null,2)??'null')))
 let generation=0
-async function load(){if(loading.value||busy.value)return;const id=++generation;loading.value=true;error.value='';notice.value='';try{const data=await api<Config[]>('config.list');if(id===generation){rows.value=data;draft.value=Object.fromEntries(data.map(r=>[r.key,JSON.stringify(r.value,null,2)]));preview.value=null}}catch(e){if(id===generation)error.value=(e as Error).message}finally{if(id===generation)loading.value=false}}
+async function load(){if(loading.value||busy.value)return;const id=++generation;loading.value=true;error.value='';notice.value='';try{const data=await api<Config[]>('config.list');if(id===generation){rows.value=data;draft.value=Object.fromEntries(data.map(r=>[r.key,JSON.stringify(r.value,null,2)??'null']));preview.value=null}}catch(e){if(id===generation)error.value=(e as Error).message}finally{if(id===generation)loading.value=false}}
 function review(){error.value='';if(!writable.value||busy.value||!changed.value.length)return;try{preview.value=changed.value.map(r=>({key:r.key,version:r.version,old:r.value,value:JSON.parse(draft.value[r.key])}))}catch{error.value='存在无效 JSON，请修正后再确认'}}
 async function save(){if(!preview.value||busy.value||!writable.value)return;const id=++generation;const changes=preview.value.map(({key,value,version})=>({key,value,version}));busy.value=true;error.value='';notice.value='';try{const result=await api<{updated:number}>('config.update-batch',{changes});if(id!==generation)return;preview.value=null;busy.value=false;await load();notice.value='服务端已保存 '+result.updated+' 项配置'}catch(e){if(id===generation){error.value=(e as Error).message;preview.value=null}}finally{busy.value=false}}
 onMounted(load);onUnmounted(()=>{generation++})
