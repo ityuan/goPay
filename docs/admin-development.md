@@ -12,7 +12,7 @@
     bash deploy/dev/create-keys.sh
     go mod tidy
 
-Migration 017 为当前最新迁移。MinIO 和 ClamAV 端口仅绑定到 127.0.0.1；ClamAV 首次启动需要完成病毒库更新后才能接受凭证上传。
+Migration 018 为当前最新迁移。MinIO 和 ClamAV 端口仅绑定到 127.0.0.1；ClamAV 首次启动需要完成病毒库更新后才能接受凭证上传。
 
 ## 服务启动
 
