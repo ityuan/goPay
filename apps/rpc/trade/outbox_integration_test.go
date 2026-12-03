@@ -158,8 +158,14 @@ func TestOutboxDeliveryRetryAndDeadLetterRecovery(t *testing.T) {
 	confirmEvent := seedOutboxEvent(t, db, "quota.confirm", QuotaEvent{
 		FeeBP: 100, TradeNo: "TRADE_OUTBOX_CONFIRM", State: "SUCCESS",
 	}, true)
-	if err := rt.workOutboxEvent(ctx, confirmEvent); err == nil {
+	workerErr := rt.workOutboxEvent(ctx, confirmEvent)
+	if workerErr == nil {
 		t.Fatal("expected transient execution failure")
+	}
+	if !strings.Contains(workerErr.Error(), "temporary channel outage") {
+		var deadCode, deadMessage string
+		deadErr := db.QueryRowContext(ctx, "SELECT error_code,error_message FROM outbox_dead_letter WHERE event_id=?", confirmEvent).Scan(&deadCode, &deadMessage)
+		t.Fatalf("expected transient channel outage, got worker error %q; dead letter code=%q message=%q lookup=%v", workerErr, deadCode, deadMessage, deadErr)
 	}
 	var attempts int
 	var nextAt time.Time
