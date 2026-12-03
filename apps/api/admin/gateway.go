@@ -107,6 +107,14 @@ var routes=map[string]Route{
  "ledger.merchant-payout.fail":{"ledger","ledger:payout:fail",false},
  
 }
+// Only workflow commands accept the trusted operator envelope. Ordinary
+// ledger queries and statement commands have strict, separate request types.
+func ledgerOperatorAction(action string)bool{
+ return strings.HasPrefix(action,"ledger.reconcile.case.")||
+ strings.HasPrefix(action,"ledger.adjustment.")||
+ strings.HasPrefix(action,"ledger.accounting-period.")||
+ strings.HasPrefix(action,"ledger.trial-balance.")
+}
 type Gateway struct{
  Clients map[string]rpcwire.Client
  EvidenceStore EvidenceObjectStore
@@ -181,7 +189,7 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   payload["actor_id"]=actor
   body,e=json.Marshal(payload);if e!=nil{respond(w,400,nil,"invalid request");return}
  }
- if route.Service=="ledger" {
+ if route.Service=="ledger" && ledgerOperatorAction(action) {
   var payload map[string]json.RawMessage
   if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
   // Never trust operator identity or permission claims supplied by the browser.

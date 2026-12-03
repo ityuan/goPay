@@ -68,3 +68,11 @@ func TestNotificationRetryRequiresDedicatedPermission(t *testing.T) {
  operator:=system.Identity{Permissions:[]string{"trade:notify:retry"}}
  if !permitted(operator,routes["notify.retry"]) {t.Fatal("dedicated notification operator denied retry")}
 }
+
+func TestPrototypeReadRoutesAndLedgerEnvelope(t *testing.T){
+ for action,permission:=range map[string]string{"route.preview":"channel:read","refund.get":"trade:read","ledger.settlement.list":"ledger:settlement:read","ledger.settlement.get":"ledger:settlement:read","ledger.settlement.lines":"ledger:settlement:read"}{
+  r,ok:=routes[action];if !ok||!permitted(system.Identity{Permissions:[]string{permission}},r)||permitted(system.Identity{Permissions:[]string{"merchant:read"}},r){t.Fatalf("invalid route permission: %s",action)}
+ }
+ for _,a:=range []string{"ledger.balance","ledger.journal.detail","ledger.settlement.import-csv","ledger.settlement.list","ledger.settlement.get","ledger.settlement.lines","ledger.merchant-payout.list","ledger.reconcile.run"}{if ledgerOperatorAction(a){t.Fatal("unexpected envelope",a)}}
+ for _,a:=range []string{"ledger.reconcile.case.assign","ledger.adjustment.get","ledger.accounting-period.create","ledger.trial-balance.report"}{if !ledgerOperatorAction(a){t.Fatal("missing trusted envelope",a)}}
+}

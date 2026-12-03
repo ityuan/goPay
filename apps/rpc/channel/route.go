@@ -21,14 +21,16 @@ func(s Service) evaluateRoute(ctx context.Context,raw []byte,preview bool)(any,e
  if e:=s.Merchant.Call(ctx,"merchant.exists",map[string]uint64{"id":r.MerchantID},&merchant);e!=nil{return nil,e}
  if merchant["status"]!=1{return nil,status.Error(codes.FailedPrecondition,"merchant disabled")}
  zone,e:=s.businessZone(ctx);if e!=nil{return nil,e}
- tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
+ opts:=&sql.TxOptions{Isolation:sql.LevelReadCommitted};if preview{opts=&sql.TxOptions{Isolation:sql.LevelRepeatableRead,ReadOnly:true}}
+ tx,e:=s.DB.BeginTx(ctx,opts);if e!=nil{return nil,e};defer tx.Rollback()
  var gid,methodID uint64;var fee int
  no:=status.Error(codes.FailedPrecondition,"no eligible channel")
  e=tx.QueryRowContext(ctx,"SELECT mc.channel_group_id,mc.payment_method_id,mc.fee_bp FROM merchant_payment_config mc JOIN payment_method pm ON pm.id=mc.payment_method_id WHERE mc.merchant_id=? AND pm.code=? AND pm.status=1 AND mc.status=1",r.MerchantID,r.Method).Scan(&gid,&methodID,&fee)
  if e==sql.ErrNoRows{return nil,no};if e!=nil{return nil,e}
  if preview&&gid!=r.GroupID{return nil,status.Error(codes.FailedPrecondition,"merchant is not configured for this group")}
  var strategy string;var fixed sql.NullInt64
- e=tx.QueryRowContext(ctx,"SELECT strategy,fixed_channel_id FROM channel_group WHERE id=? AND payment_method_id=? AND status=1 FOR UPDATE",gid,methodID).Scan(&strategy,&fixed)
+ groupSQL:="SELECT strategy,fixed_channel_id FROM channel_group WHERE id=? AND payment_method_id=? AND status=1";if !preview{groupSQL+=" FOR UPDATE"}
+ e=tx.QueryRowContext(ctx,groupSQL,gid,methodID).Scan(&strategy,&fixed)
  if e==sql.ErrNoRows{return nil,no};if e!=nil{return nil,e}
  var nowTime sql.NullTime
  if e=tx.QueryRowContext(ctx,"SELECT UTC_TIMESTAMP(6)").Scan(&nowTime);e!=nil{return nil,e}
