@@ -55,8 +55,9 @@ CREATE TABLE IF NOT EXISTS ledger_accounting_period_event (
 
 CREATE TABLE IF NOT EXISTS ledger_trial_balance_snapshot (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
- snapshot_date DATE NOT NULL UNIQUE,
- currency CHAR(3) NOT NULL DEFAULT '',
+ snapshot_date DATE NOT NULL,
+ currency CHAR(3) NOT NULL,
+
  status ENUM('RUNNING','COMPLETED','FAILED') NOT NULL DEFAULT 'RUNNING',
  account_count INT UNSIGNED NOT NULL DEFAULT 0,
  debit_total DECIMAL(30,0) NOT NULL DEFAULT 0,
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS ledger_trial_balance_snapshot (
  created_by VARCHAR(128) NOT NULL,
  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
  completed_at DATETIME(6) NULL,
+ UNIQUE KEY uk_trial_balance_day_currency(snapshot_date,currency),
  KEY idx_trial_balance_date(snapshot_date,status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
