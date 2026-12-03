@@ -117,6 +117,11 @@ func scanAdjustment(ctx context.Context,tx adjustmentQueryer,no string,withLines
  }
  return v,nil
 }
+func sameAdjustmentLines(saved []adjustmentLine,requested []adjustmentLineInput)bool{
+ if len(saved)!=len(requested){return false}
+ for i,l:=range saved{r:=requested[i];if l.AccountID!=r.AccountID||l.Direction!=r.Direction||l.Amount!=r.Amount||l.Currency!=r.Currency||l.Memo!=r.Memo{return false}}
+ return true
+}
 func (s Service) createAdjustment(ctx context.Context,q adjustmentCommand)(any,error){
  if !validRequestKey(q.RequestKey)||strings.TrimSpace(q.Reason)==""||len(q.Reason)>1024{return nil,rpcwire.Bad("request key and reason are required")}
  if q.AdjustmentType!="MANUAL_ADJUSTMENT"&&q.AdjustmentType!="JOURNAL_REVERSAL"{return nil,rpcwire.Bad("invalid adjustment type")}
@@ -127,7 +132,7 @@ func (s Service) createAdjustment(ctx context.Context,q adjustmentCommand)(any,e
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return nil,err};defer tx.Rollback()
  var old string
  err=tx.QueryRowContext(ctx,"SELECT adjustment_no FROM ledger_adjustment_request WHERE request_key=? FOR UPDATE",q.RequestKey).Scan(&old)
- if err==nil { v,e:=scanAdjustment(ctx,tx,old,true);if e!=nil{return nil,e};if v.MakerID!=q.ActorID||v.AdjustmentType!=q.AdjustmentType||v.SourceJournalNo!=q.SourceJournalNo||v.CaseNo!=q.CaseNo||v.Reason!=q.Reason||(q.AdjustmentType=="MANUAL_ADJUSTMENT"&&(v.Currency!=q.Currency||v.TotalAmount!=q.TotalAmount)){return nil,status.Error(codes.AlreadyExists,"request key already used for different adjustment")};if e=tx.Commit();e!=nil{return nil,e};return v,nil }
+ if err==nil { v,e:=scanAdjustment(ctx,tx,old,true);if e!=nil{return nil,e};if v.MakerID!=q.ActorID||v.AdjustmentType!=q.AdjustmentType||v.SourceJournalNo!=q.SourceJournalNo||v.CaseNo!=q.CaseNo||v.Reason!=q.Reason||(q.AdjustmentType=="MANUAL_ADJUSTMENT"&&(v.Currency!=q.Currency||v.TotalAmount!=q.TotalAmount||!sameAdjustmentLines(v.Lines,q.Lines))){return nil,status.Error(codes.AlreadyExists,"request key already used for different adjustment")};if e=tx.Commit();e!=nil{return nil,e};return v,nil }
  if err!=sql.ErrNoRows{return nil,err}
  lines:=q.Lines
  if q.AdjustmentType=="JOURNAL_REVERSAL"{
