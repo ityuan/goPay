@@ -166,10 +166,16 @@ func (s *s3EvidenceStore) HealthCheck(ctx context.Context)error{
  digest:=hexSHA(payload)
  if err:=s.Put(ctx,key,"text/plain",digest,int64(len(payload)),strings.NewReader(string(payload)));err!=nil{return fmt.Errorf("S3 primary/backup write check: %w",err)}
  got,err:=s.Get(ctx,key,digest,int64(len(payload)))
- deleteErr:=s.Delete(context.Background(),key)
- if err!=nil{return fmt.Errorf("S3 read check: %w",err)}
- if !strings.EqualFold(hexSHA(got),digest){return errors.New("S3 healthcheck digest mismatch")}
- if deleteErr!=nil{return fmt.Errorf("S3 healthcheck cleanup: %w",deleteErr)}
+ if err!=nil{_ = s.Delete(context.Background(),key);return fmt.Errorf("S3 primary read check: %w",err)}
+ if !strings.EqualFold(hexSHA(got),digest){_ = s.Delete(context.Background(),key);return errors.New("S3 primary healthcheck digest mismatch")}
+ const emptyHash="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ response,err:=s.backupStore.signed(ctx,http.MethodGet,s.backupStore.bucket,key,"","",emptyHash,"",nil,0)
+ if err!=nil{_ = s.Delete(context.Background(),key);return fmt.Errorf("S3 backup restore request: %w",err)}
+ if response.StatusCode!=http.StatusOK{response.Body.Close();_ = s.Delete(context.Background(),key);return fmt.Errorf("S3 backup restore returned %s",response.Status)}
+ restored,err:=io.ReadAll(io.LimitReader(response.Body,int64(len(payload))+1));response.Body.Close()
+ if err!=nil{_ = s.Delete(context.Background(),key);return err}
+ if int64(len(restored))!=int64(len(payload))||!strings.EqualFold(hexSHA(restored),digest){_ = s.Delete(context.Background(),key);return errors.New("S3 backup restore integrity mismatch")}
+ if err=s.Delete(context.Background(),key);err!=nil{return fmt.Errorf("S3 healthcheck cleanup: %w",err)}
  return nil
 }
 func ClamAVVersion(ctx context.Context,address string)(string,time.Time,error){
