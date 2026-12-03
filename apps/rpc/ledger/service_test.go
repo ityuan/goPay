@@ -52,13 +52,17 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  conflictingRaw,e:=json.Marshal(conflicting);if e!=nil{t.Fatal(e)}
  if _,e=s.confirmPayout(ctx,conflictingRaw);status.Code(e)!=codes.AlreadyExists{t.Fatal("conflicting bank reference accepted",e)}
  rec.Lines=append(rec.Lines,ReconciliationLine{EventType:"PAYOUT",ExternalRef:conf.BankReference,Amount:500,Currency:"CNY"})
+ rec.Lines=append(rec.Lines,ReconciliationLine{EventType:"PAYMENT",ExternalRef:p2.ProviderTradeNo,PayNo:p2.PayNo,Amount:p2.Amount,Currency:p2.Currency})
  rv,e:=s.reconcile(ctx,rec);if e!=nil{t.Fatal(e)};if rv.(map[string]any)["status"]!="MISMATCH"||rv.(map[string]any)["matched_lines"]!=uint32(2){t.Fatal(rv)}
  replayRun,e:=s.reconcile(ctx,rec);if e!=nil||replayRun.(map[string]any)["idempotent"]!=true{t.Fatal("same reconciliation run must be idempotent",replayRun,e)}
  conflictingRun:=rec;conflictingRun.Lines=append([]ReconciliationLine(nil),rec.Lines...);conflictingRun.Lines[0].Amount++
  if _,e=s.reconcile(ctx,conflictingRun);status.Code(e)!=codes.AlreadyExists{t.Fatal("reconciliation content conflict accepted",e)}
  itemRaw,_:=json.Marshal(map[string]string{"run_no":rec.RunNo})
  detail,detailErr:=s.reconciliationItems(ctx,itemRaw);if detailErr!=nil{t.Fatal("list reconciliation items",detailErr)}
- items:=detail.([]ReconciliationItem);if len(items)<8{t.Fatalf("expected statement rows and omitted internal ledger rows, got %d",len(items))}
+ items:=detail.([]ReconciliationItem);if len(items)<9{t.Fatalf("expected statement rows, duplicate and omitted internal ledger rows, got %d",len(items))}
+ hasDuplicate:=false
+ for _,item:=range items{if item.State=="DUPLICATE"{hasDuplicate=true}}
+ if !hasDuplicate{t.Fatal("duplicate provider transaction was not marked DUPLICATE")}
 
  // A fully refunded statement nets to zero and can be closed without a cash journal.
  zeroBatch:=SettlementImport{BatchNo:"SZ"+suffix,ChannelID:cid,Currency:"CNY",StatementDate:now.AddDate(0,0,1),Lines:[]SettlementLine{
@@ -67,6 +71,8 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
   {TransactionType:"REFUND",ProviderRefundNo:r2.ProviderRefundNo,PayNo:p.PayNo,Amount:r2.Amount,Currency:"CNY"},
  }}
  zeroResult,err:=s.importSettlement(ctx,zeroBatch);if err!=nil||zeroResult.(map[string]any)["total_amount"]!=int64(0){t.Fatal("zero-net settlement import",zeroResult,err)}
+ reorderedZero:=zeroBatch;reorderedZero.Lines=append([]SettlementLine(nil),zeroBatch.Lines...);reorderedZero.Lines[0],reorderedZero.Lines[2]=reorderedZero.Lines[2],reorderedZero.Lines[0]
+ zeroReplay,err:=s.importSettlement(ctx,reorderedZero);if err!=nil||zeroReplay.(map[string]any)["idempotent"]!=true{t.Fatal("reordered identical statement must be idempotent",zeroReplay,err)}
  if _,err=s.postSettlement(ctx,[]byte(`{"batch_no":"SZ`+suffix+`"}`));err!=nil{t.Fatal("post zero-net settlement",err)}
 
  // Canonical CSV import accepts payment rows; provider-specific source files
@@ -77,6 +83,12 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  csvRaw,err:=json.Marshal(csvBody);if err!=nil{t.Fatal(err)}
  csvResult,err:=s.Handle(ctx,rpcwire.Command{Action:"ledger.settlement.import-csv",Body:csvRaw});if err!=nil||csvResult.(map[string]any)["status"]!="MATCHED"{t.Fatal("CSV settlement import",csvResult,err)}
  if _,err=s.postSettlement(ctx,[]byte(`{"batch_no":"SC`+suffix+`"}`));err!=nil{t.Fatal("post CSV payment settlement",err)}
+ duplicateBatch:=SettlementImport{BatchNo:"SD"+suffix,ChannelID:cid,Currency:"CNY",StatementDate:now.AddDate(0,0,4),Lines:[]SettlementLine{
+  {TransactionType:"PAYMENT",ProviderTradeNo:p3.ProviderTradeNo,PayNo:p3.PayNo,Amount:p3.Amount,Currency:"CNY"},
+  {TransactionType:"PAYMENT",ProviderTradeNo:p3.ProviderTradeNo,PayNo:p3.PayNo,Amount:p3.Amount,Currency:"CNY"},
+ }}
+ duplicateResult,err:=s.importSettlement(ctx,duplicateBatch);if err!=nil||duplicateResult.(map[string]any)["status"]!="MISMATCH"{t.Fatal("duplicate statement row must remain unmatched",duplicateResult,err)}
+ if _,err=s.postSettlement(ctx,[]byte(`{"batch_no":"SD"+suffix`));status.Code(err)!=codes.FailedPrecondition{t.Fatal("duplicate statement batch was allowed to settle",err)}
  r3:=RefundPost{RefundNo:"R3"+suffix,IdempotencyKey:"refund-idem-3"+suffix,PayNo:p3.PayNo,BizNo:p3.BizNo,MerchantID:mid,ChannelID:cid,Amount:400,Currency:"CNY",ProviderRefundNo:"PR3"+suffix,OccurredAt:now.Add(25*time.Hour)}
  if _,err=s.postRefund(ctx,r3);err!=nil{t.Fatal("post partial refund",err)}
  refundBatch:=SettlementImport{BatchNo:"SR"+suffix,ChannelID:cid,Currency:"CNY",StatementDate:now.AddDate(0,0,3),Lines:[]SettlementLine{{TransactionType:"REFUND",ProviderRefundNo:r3.ProviderRefundNo,PayNo:p3.PayNo,Amount:r3.Amount,Currency:"CNY"}}}
