@@ -25,6 +25,7 @@ var routes=map[string]Route{
  "admin.list":{"system","system:admin:read",false},
  "admin.save":{"system","system:admin:write",true},
  "merchant.list":{"merchant","merchant:read",false},
+ "merchant.get":{"merchant","merchant:read",false},
  "merchant.save":{"merchant","merchant:write",false},
  "credential.list":{"merchant","merchant:credential:write",false},
  "credential.create":{"merchant","merchant:credential:write",false},

@@ -4,12 +4,13 @@ import { NAlert,NButton,NCard,NDataTable,NDrawer,NDrawerContent,NEmpty,NForm,NFo
 import {api,has,type Identity} from '../api'
 import {pages,permissions,mutableConfigs,type Row,type Field} from '../pages'
 import TradeLimitForm from './TradeLimitForm.vue'
-const props=defineProps<{pageKey:string;identity:Identity}>()
+const props=defineProps<{pageKey:string;identity:Identity;initialMerchantId?:number}>()
+const emit=defineEmits<{navigate:[page:string]}>()
 const page=computed(()=>pages[props.pageKey])
 const viewportWidth=()=>window.innerWidth
 const groupPreview=computed<Row[]>(()=>{const members=Array.isArray(detailRow.value.members)?detailRow.value.members as Row[]:[];const sorted=[...members].sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)||Number(a.channel_id)-Number(b.channel_id));const total=sorted.reduce((sum,m)=>sum+Number(m.weight),0);return sorted.map(m=>({...m,channelName:options.value.channels?.find(x=>x.id===m.channel_id)?.name??'通道 '+m.channel_id,share:total>0?(100*Number(m.weight)/total).toFixed(2)+'%':'—'}))})
 const rows=ref<Row[]>([]), options=ref<Record<string,Row[]>>({})
-const merchantId=ref<number|null>(null),search=ref(''),loading=ref(false),busy=ref(false),error=ref(''),formError=ref('')
+const merchantId=ref<number|null>(props.initialMerchantId??null),search=ref(''),loading=ref(false),busy=ref(false),error=ref(''),formError=ref('')
 const editing=ref(false),drawer=ref(false),detail=ref(false),detailRow=ref<Row>({}),confirmation=ref(false),confirmText=ref(''),secretModal=ref(false),issued=ref<Row>({}),quotaModal=ref(false),quota=ref<Row>({})
 const form=ref<Row>({}),original=ref<Row>({}),formKey=ref(0),limitValue=ref<Row|null>(null),replaceConfig=ref(false),pluginConfig=ref<Record<string,string>>({}),configText=ref('')
 const canWrite=computed(()=>!!page.value.write&&has(props.identity,page.value.write,page.value.root))
@@ -19,10 +20,12 @@ const plugin=computed(()=>options.value.plugins?.find(x=>x.code===form.value.plu
 const scopedBody=()=>page.value.scoped?{merchant_id:merchantId.value}:{}
 const filtered=computed(()=>rows.value.filter(r=>JSON.stringify(r).toLowerCase().includes(search.value.toLowerCase())))
 const allowed=(key:string)=>has(props.identity,pages[key].permission)
+let loadGeneration=0
 async function load(){
- if(page.value.scoped&&!merchantId.value){rows.value=[];return}
- loading.value=true;error.value=''
- try{rows.value=await api<Row[]>(page.value.list,scopedBody())}catch(e){error.value=String((e as Error).message);rows.value=[]}finally{loading.value=false}
+ const generation=++loadGeneration
+ if(page.value.scoped&&!merchantId.value){rows.value=[];loading.value=false;return}
+ loading.value=true;error.value='';rows.value=[]
+ try{const result=await api<Row[]>(page.value.list,scopedBody());if(generation===loadGeneration)rows.value=result}catch(e){if(generation===loadGeneration){error.value=String((e as Error).message);rows.value=[]}}finally{if(generation===loadGeneration)loading.value=false}
 }
 async function loadOptions(){
  const needed=new Set<string>(page.value.fields.map(f=>f.source??'').filter(Boolean))
@@ -47,6 +50,9 @@ const clone=(r:Row):Row=>JSON.parse(JSON.stringify(r))
 function maskKey(value:unknown){const s=String(value??'');return s.length>12?s.slice(0,7)+'••••'+s.slice(-4):'••••'}
 function showDetail(row:Row){detailRow.value=clone(row);if(props.pageKey==='credentials'){detailRow.value.api_key=maskKey(row.api_key);delete detailRow.value.secret;delete detailRow.value.api_secret}detail.value=true}
 function edit(row?:Row){
+ if(busy.value)return
+ if(props.pageKey==='merchants'&&row?.id){emit('navigate','merchant-edit-'+row.id);return}
+ if(props.pageKey==='channels'&&!row){emit('navigate','channel-new');return}
  original.value=clone(row??{})
  form.value=clone(row??page.value.defaults)
  if(page.value.scoped)form.value.merchant_id=merchantId.value
@@ -76,7 +82,7 @@ let pendingConfirm:(()=>Promise<void>)|null=null
 function confirm(msg:string,fn:()=>Promise<void>){confirmText.value=msg;pendingConfirm=fn;confirmation.value=true}
 function requestSave(){
  if(isEdit.value&&original.value.status===1&&form.value.status===0){confirm('确认停用？现有记录将保留。',save);return}
- if(props.pageKey==='configs'){confirm('确认保存系统配置？',save);return}
+ if(props.pageKey==='configs'){try{JSON.parse(configText.value);confirm('确认保存系统配置？后端将校验版本与配置内容。',save)}catch{formError.value='配置值必须是合法 JSON'}return}
  void save()
 }
 async function credentialCreate(){
@@ -97,7 +103,7 @@ function cell(r:Row,k:string){
  const v=r[k];return v==null?'—':typeof v==='object'?JSON.stringify(v):String(v)
 }
 const columns=computed<DataTableColumns<Row>>(()=>[...page.value.columns.map(c=>({title:c.label,key:c.key,ellipsis:{tooltip:true},render:(r:Row)=>cell(r,c.key)})),{title:'操作',key:'actions',width:220,render:(r:Row)=>h(NSpace,{size:6},()=>[
- h(NButton,{text:true,type:'primary',size:'small',onClick:()=>showDetail(r)},()=> '详情'),
+ h(NButton,{text:true,type:'primary',size:'small',onClick:()=>props.pageKey==='merchants'?emit('navigate','merchant-edit-'+r.id):showDetail(r)},()=> '详情'),
  ...(canEditRow(r)?[h(NButton,{text:true,type:'primary',size:'small',onClick:()=>edit(r)},()=> '编辑')]:[]),
  ...(isLimit.value?[h(NButton,{text:true,size:'small',onClick:()=>showQuota(r)},()=> '额度')]:[]),
  ...(props.pageKey==='credentials'&&r.status===1&&canWrite.value?[h(NButton,{text:true,type:'error',size:'small',onClick:()=>confirm('确认停用 API Key？此操作会阻止该凭证后续使用。',()=>revoke(r))},()=> '停用')]:[])
@@ -111,7 +117,7 @@ function clearSecret(){secretModal.value=false;issued.value={}}
   <p class="muted">{{page.desc}}</p>
   <n-alert v-if="error" type="error" closable @close="error=''">{{error}}</n-alert>
   <n-space align="center" style="margin:16px 0">
-    <template v-if="page.scoped">
+    <template v-if="page.scoped&&!initialMerchantId">
       <n-select v-if="options.merchants?.length" :value="merchantId" :options="options.merchants.map(m=>({label:m.code+' · '+m.name,value:m.id}))" placeholder="选择商户" filterable style="width:240px" @update:value="changeMerchant"/>
       <n-input-number v-else :value="merchantId" :min="1" :precision="0" placeholder="商户 ID" @update:value="changeMerchant"/>
     </template>
@@ -172,9 +178,9 @@ function clearSecret(){secretModal.value=false;issued.value={}}
   <template #footer><n-space justify="end"><n-button :disabled="busy" @click="closeEdit">取消</n-button><n-button type="primary" :disabled="isLimit&&!limitValue" :loading="busy" @click="requestSave">保存配置</n-button></n-space></template>
  </n-drawer-content>
 </n-drawer>
-<n-drawer v-model:show="detail" :width="Math.min(600,viewportWidth())"><n-drawer-content  :title="pageKey==='groups'?'通道组配置预览':page.title+' · 详情'" closable><section class="detail-summary"><h3>基本信息</h3><dl class="detail-grid"><template v-for="col in page.columns" :key="col.key"><dt>{{col.label}}</dt><dd>{{col.key==='status'?(detailRow[col.key]===1?'启用':'停用'):col.key==='api_key'?detailRow.api_key:typeof detailRow[col.key]==='object'?JSON.stringify(detailRow[col.key]):detailRow[col.key]??'—'}}</dd></template></dl></section><template v-if="pageKey==='groups'"><n-alert type="info" class="page-notice">仅预览已保存配置，未评估商户授权、额度、时间窗或频率，不调用路由选择、不推进轮询游标、不预占额度。权重比例仅为静态配置比例。</n-alert><section class="detail-summary"><h3>成员排序与权重</h3><div class="preview-table-wrap"><table class="preview-table"><thead><tr><th>排序</th><th>通道</th><th>权重</th><th>配置占比</th><th>固定</th></tr></thead><tbody><tr v-for="m in groupPreview" :key="m.channel_id"><td>{{m.sort_order}}</td><td>{{m.channelName}}</td><td>{{m.weight}}</td><td>{{detailRow.strategy==='WEIGHTED_RANDOM'?m.share:'—'}}</td><td>{{detailRow.fixed_channel_id===m.channel_id?'是':'—'}}</td></tr></tbody></table></div><n-empty v-if="!groupPreview.length" description="无成员"/></section></template><template v-else><h3>服务端返回字段</h3><pre class="detail">{{JSON.stringify(detailRow,null,2)}}</pre></template></n-drawer-content></n-drawer>
+<n-drawer v-model:show="detail" :width="Math.min(600,viewportWidth())"><n-drawer-content  :title="pageKey==='groups'?'通道组配置预览':page.title+' · 详情'" closable><section class="detail-summary"><h3>基本信息</h3><dl class="detail-grid"><template v-for="col in page.columns" :key="col.key"><dt>{{col.label}}</dt><dd>{{col.key==='status'?(detailRow[col.key]===1?'启用':'停用'):col.key==='api_key'?detailRow.api_key:typeof detailRow[col.key]==='object'?JSON.stringify(detailRow[col.key]):detailRow[col.key]??'—'}}</dd></template></dl></section><template v-if="pageKey==='groups'"><n-alert type="info" class="page-notice">仅预览已保存配置，未评估商户授权、额度、时间窗或频率，不调用路由选择、不推进轮询游标、不预占额度。权重比例仅为静态配置比例。</n-alert><section class="detail-summary"><h3>成员排序与权重</h3><div class="preview-table-wrap"><table class="preview-table"><thead><tr><th>排序</th><th>通道</th><th>权重</th><th>配置占比</th><th>固定</th></tr></thead><tbody><tr v-for="m in groupPreview" :key="m.channel_id"><td>{{m.sort_order}}</td><td>{{m.channelName}}</td><td>{{m.weight}}</td><td>{{detailRow.strategy==='WEIGHTED_RANDOM'?m.share:'—'}}</td><td>{{detailRow.fixed_channel_id===m.channel_id?'是':'—'}}</td></tr></tbody></table></div><n-empty v-if="!groupPreview.length" description="无成员"/></section></template><template v-else><template v-if="pageKey==='plugins'"><section class="detail-summary"><h3>编译内置 Schema</h3><div class="preview-table-wrap"><table class="preview-table"><thead><tr><th>字段标识</th><th>名称</th><th>敏感参数</th></tr></thead><tbody><tr v-for="f in detailRow.fields??[]" :key="f.key"><td>{{f.key}}</td><td>{{f.label}}</td><td>{{f.secret?'是':'否'}}</td></tr></tbody></table></div><n-empty v-if="!(detailRow.fields??[]).length" description="暂无字段"/></section><section class="detail-summary"><h3>动态表单预览</h3><n-alert type="info" class="page-notice">根据已编译字段生成，仅预览；不保存参数、不调用通道。</n-alert><n-form label-placement="top"><n-form-item v-for="f in detailRow.fields??[]" :key="f.key" :label="f.label" required><n-input :type="f.secret?'password':'text'" :placeholder="f.secret?'敏感参数（仅示意）':'请输入 '+f.label" disabled/></n-form-item></n-form></section></template><h3 v-else>服务端返回字段</h3><pre v-if="pageKey!=='plugins'" class="detail">{{JSON.stringify(detailRow,null,2)}}</pre></template></n-drawer-content></n-drawer>
 <n-modal v-model:show="confirmation" preset="card" title="操作确认" style="width:min(420px,94vw)" :mask-closable="false">
- {{confirmText}}
+ <n-alert type="warning" class="page-notice">{{confirmText}}</n-alert><template v-if="pageKey==='configs'"><dl class="detail-grid"><dt>配置键</dt><dd>{{form.key}}</dd><dt>当前版本</dt><dd>{{original.version}}</dd><dt>原值</dt><dd><pre class="detail">{{JSON.stringify(original.value,null,2)}}</pre></dd><dt>拟保存值</dt><dd><pre class="detail">{{configText}}</pre></dd></dl></template>
  <template #footer><n-space justify="end"><n-button :disabled="busy" @click="confirmation=false">取消</n-button><n-button type="primary" :loading="busy" @click="pendingConfirm?.()">确认</n-button></n-space></template>
 </n-modal>
 <n-modal :show="secretModal" preset="card" title="API 凭证已生成" style="width:min(620px,94vw)" :mask-closable="false" :closable="false">
