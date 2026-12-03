@@ -58,7 +58,7 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  if _,e=s.reconcile(ctx,conflictingRun);status.Code(e)!=codes.AlreadyExists{t.Fatal("reconciliation content conflict accepted",e)}
  itemRaw,_:=json.Marshal(map[string]string{"run_no":rec.RunNo})
  detail,detailErr:=s.reconciliationItems(ctx,itemRaw);if detailErr!=nil{t.Fatal("list reconciliation items",detailErr)}
- if len(detail.([]ReconciliationItem))}
+ items:=detail.([]ReconciliationItem);if len(items)<8{t.Fatalf("expected statement rows and omitted internal ledger rows, got %d",len(items))}
 
  // A fully refunded statement nets to zero and can be closed without a cash journal.
  zeroBatch:=SettlementImport{BatchNo:"SZ"+suffix,ChannelID:cid,Currency:"CNY",StatementDate:now.AddDate(0,0,1),Lines:[]SettlementLine{
