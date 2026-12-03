@@ -1,36 +1,66 @@
-# 管理后台开发阶段运行手册
+# GoPay 管理后台、Ledger 调账及 SLA 开发手册
 
-目标 Go 1.26.x / Node 24 / MySQL 8.0.46。尚未完成生产部署与真实支付。
-在仓库根目录执行：
-```bash
-cp .env.example .env
-# 修改开发数据库/Redis 密码。仅在本地开发电脑启动。
-docker compose -f compose.yaml -f compose.dev.yaml up -d mysql redis
-# 等待 mysql healthy 后执行（已初始化的开发库也需要执行新增 SQL）
-bash deploy/dev/migrate.sh（包括新增 migration 004、005、006、007）
-bash deploy/dev/provision-db.sh
-bash deploy/dev/create-keys.sh
-go mod tidy
-```
-首次安装（非公开 HTTP，输入密码不少于 12 字节）：
-```bash
-read -rs -p 'Initial admin password: ' password; echo
-printf '%s\n' "$password" | bash deploy/dev/run-rpc.sh system -install admin
-unset password
-```
-然后在八个终端分别执行：
-```bash
-bash deploy/dev/run-rpc.sh system
-bash deploy/dev/run-rpc.sh merchant
-bash deploy/dev/run-rpc.sh channel
-bash deploy/dev/run-rpc.sh trade
-go run ./cmd/admin-api
-go run ./cmd/payment-api
-go run ./cmd/ledger-rpc
-go run ./cmd/worker\ngo run ./cmd/ledger-rpc\ngo run ./cmd/admin-api -ledger 127.0.0.1:9105 -ledger-key ./secrets/ledger.key -evidence-dir ./var/evidence
-```
-前端：cd web && npm install && npm run dev，浏览器访问 Vite 本地地址。
-开发期 RPC 与 HTTP 均限制 loopback，使用私有挂载文件认证；跨主机部署必须升级 mTLS 与服务级 ACL。管理网关当前使用 Go 标准 HTTP 显式超时与限制，原 Go-Zero liveness 骨架保留；后续再统一 Go-Zero 生成式 API。RPC 为 gRPC + Protobuf BytesValue JSON envelope 过渡方案，未使用最终生成的强类型 protobuf。
-管理员 JWT 存内存，不落 localStorage；会话数据库可撤销，管理员停用/修改密码时旧 token 失效。根管理员 CLI 一次创建，不能通过普通编辑停用；角色和管理员写入仅 root。MFA、根账号安全恢复、跨实例登录限流、TLS、配置密钥轮换尚待实现。
-系统配置仅允许白名单写入；支付/转账开关及业务时区暂时锁定。商户 API Secret 只创建时返回一次，加密保存。轮换先创建新 Key，再停用旧 Key。通道配置只保存加密密文，修改时完整重录全部参数；官方扫码适配器代码已接入独立执行 RPC，但插件生产启用标志仍为 false；系统支付开关锁定。QuotaStore 支持执行快照与真实额度读写。当前只可在隔离测试中验证支付派发，不可生产收款。
-\n案件凭证上传/下载由 admin-api 提供受控端点。开发环境文件保存在 `./var/evidence`，不得提交到 Git；该文件系统后端仅用于单机开发和集成测试。生产部署必须换成共享 S3/MinIO 存储并启用服务端加密、备份及病毒扫描。\n
+目标 Go 1.26.x / Node 24 / MySQL 8.0.46。所有服务仍处于开发/集成验证阶段，禁止直接用于生产收款。
+
+## 本地依赖启动
+
+    cp .env.example .env
+    # 修改数据库、Redis、MinIO 凭据；开发凭据不得用于生产。
+    docker compose -f compose.yaml -f compose.dev.yaml up -d mysql redis minio clamav
+    bash deploy/dev/migrate.sh
+    bash deploy/dev/provision-db.sh
+    bash deploy/dev/create-keys.sh
+    go mod tidy
+
+Migration 016 为当前最新迁移。MinIO 和 ClamAV 端口仅绑定到 127.0.0.1；ClamAV 首次启动需要完成病毒库更新后才能接受凭证上传。
+
+## 服务启动
+
+每个服务单独启动：
+
+    bash deploy/dev/run-rpc.sh system
+    bash deploy/dev/run-rpc.sh merchant
+    bash deploy/dev/run-rpc.sh channel
+    bash deploy/dev/run-rpc.sh trade
+    bash deploy/dev/run-rpc.sh ledger
+    bash deploy/dev/run-admin-api.sh
+    bash deploy/dev/run-ledger-sla-worker.sh
+    go run ./cmd/payment-api
+    go run ./cmd/worker
+
+前端：进入 web 目录执行 npm install 和 npm run dev，浏览器访问 Vite 本地地址。
+
+Admin API 启动时会检查并初始化主/备 S3 bucket、版本控制和生命周期策略；没有 S3 主备桶或 GOPAY_CLAMAV_ADDR 时启动失败。凭证上传在病毒扫描不可用时 fail-closed。
+
+## 凭证对象存储
+
+- GOPAY_S3_ENDPOINT / GOPAY_S3_BUCKET 是主存储。
+- GOPAY_S3_BACKUP_ENDPOINT / GOPAY_S3_BACKUP_BUCKET 是备份存储；备份端点、区域和凭据可独立配置。未设置备份端点/凭据时开发环境回退到主端点/凭据，但使用不同 bucket。
+- 每次上传同步写入主、备对象，并通过 HEAD 校验长度及 SHA-256 元数据；任一副本失败会触发清理并拒绝登记。
+- Bucket 开启版本控制；生命周期对当前对象和非当前版本应用保留期限，默认 2555 天（约七年），可通过 GOPAY_EVIDENCE_RETENTION_DAYS 配置，范围 365–36500 天。
+- ClamAV 使用 INSTREAM 协议扫描文件；只有 CLEAN 才登记到 Ledger。下载先从主对象读取，若主对象不可用或完整性不符则尝试备份对象，并再次校验长度和 SHA-256。
+- MinIO 单节点开发环境的两个 bucket 不是物理隔离备份。生产必须配置独立账号/端点、独立故障域或异地 S3、服务端加密、访问审计、恢复演练和生命周期审批；不要仅依赖同一 MinIO 节点的双 bucket。
+
+## 案件 SLA 与运营报表
+
+Migration 016 创建 SLA policy 和 alert outbox，默认在案件最近一次活动后 60 分钟预警、24 小时升级。cmd/ledger-sla-worker 周期扫描未解决案件，按案件版本和级别生成唯一告警；Webhook 使用 Idempotency-Key 和可选 HMAC X-GoPay-Signature，失败指数退避，最多十次后进入 DEAD。未设置 GOPAY_ALERT_WEBHOOK_URL 时告警保留在 outbox，不会假报已送达。
+
+案件后台显示实时积压指标及最多 90 天日汇总：新增、已解决、待审批、超时数和平均解决时长。调账后台显示待审批、已过账数量、过账总额、冲正数和最老待处理时长。
+
+## Ledger 调账与冲正
+
+RPC 通过 Admin Gateway 的 System authorize 和 ledger:adjustment:* RBAC，Gateway 覆盖客户端 actor_id/permissions。接口包括：
+- ledger.adjustment.create/list/get/update
+- ledger.adjustment.submit/approve/reject/cancel
+- ledger.adjustment.post
+- ledger.adjustment.report
+
+人工调账必须至少两行、币种一致、借贷严格平衡，金额单位为最小货币单位整数。账户必须存在、启用且币种一致。Maker 不能批准自己的申请；提交后按版本锁定。拒绝后只有人工调账可修改并重新提交；冲正分录不可编辑。
+
+全额冲正从源 Journal 自动生成逐行反向分录，原 Journal 必须仍为 POSTED；同一源 Journal 只允许一个未取消的冲正申请。执行时在单个 MySQL 事务内锁申请、源 Journal 和按 account_id 升序排列的账户，复核状态/版本/币种/平衡、写入 Journal/Entry、更新账户累计额、将源 Journal 标记 REVERSED、更新申请和追加审计事件。Journal 幂等键为 adjustment_no 派生值，重复执行不会生成第二笔 Journal。
+
+## 并发与验收
+
+CI 通过 GOPAY_TEST_ADMIN_DSN 对 MySQL 8 执行 Ledger 集成测试，包括双人审批、并发重复过账、唯一 Journal、账户累计额与 Journal 平衡、全额冲正镜像和重复冲正拒绝。对象存储单元测试覆盖 SigV4 请求、主备同步写、备份读取回退和 ClamAV INSTREAM 协议。
+
+正式启用前还需完成生产 S3/KMS 配置、备份恢复演练、ClamAV 病毒库更新监控、Webhook 告警接收端部署、会计期间/关账规则评审及真实并发压测。所有金额调整仍必须保留审批与审计轨迹。
