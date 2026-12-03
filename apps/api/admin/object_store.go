@@ -5,7 +5,6 @@ import (
  "crypto/hmac"
  "crypto/sha256"
  "encoding/hex"
- "encoding/xml"
  "errors"
  "fmt"
  "io"
@@ -13,7 +12,6 @@ import (
  "net/http"
  "net/url"
  "os"
- "sort"
  "strconv"
  "strings"
  "time"
@@ -83,7 +81,7 @@ func (s *s3EvidenceStore) check(resp *http.Response,allowed ...int)error{
 func (s *s3EvidenceStore) ensureBucket(ctx context.Context,bucket string,retention int)error{
  empty:=sha256.Sum256(nil);hash:=hex.EncodeToString(empty[:])
  r,err:=s.signed(ctx,http.MethodPut,bucket,"","","",hash,"",strings.NewReader(""),0);if err!=nil{return err}
- if err=s.check(r,200,201,204,409,400);err!=nil{return err}
+ if err=s.check(r,200,201,204,409);err!=nil{return err}
  versionXML:=[]byte("<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>")
  vh:=hexSHA(versionXML);r,err=s.signed(ctx,http.MethodPut,bucket,"","versioning","application/xml",vh,"",strings.NewReader(string(versionXML)),int64(len(versionXML)));if err!=nil{return err};if err=s.check(r,200,204);err!=nil{return err}
  life:=fmt.Sprintf("<LifecycleConfiguration><Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration></Rule></LifecycleConfiguration>",retention)
@@ -123,5 +121,3 @@ func scanClamAV(ctx context.Context,address string,r io.Reader)error{
  return nil
 }
 
-var _ = sort.Strings
-var _ = xml.Header
