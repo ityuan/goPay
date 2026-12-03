@@ -78,7 +78,6 @@ func(s Service) reserveExecution(ctx context.Context,r ExecRequest)(any,error){
   p,ok:=pluginByCode(plugin)
   if !ok||!p.Implemented||plugin!=r.PluginCode||version!=r.Version||method!=r.Method||fee!=r.FeeBP||strategy=="FIXED"&&(!fixed.Valid||uint64(fixed.Int64)!=r.ChannelID){return status.Error(codes.Aborted,"reservation rejected before hold")}
   snap:=executionSnapshot{Order:o,ChannelID:r.ChannelID,Code:code,Plugin:plugin,Cipher:cipher,Callback:base+"/callback/v1/"+r.PayNo,TrustKeys:map[string]trustKeySnapshot{}}
-  if _,e=s.adapter(snap);e!=nil{return status.Error(codes.Aborted,"reservation rejected before hold")}
   _,e=tx.ExecContext(ctx,"INSERT INTO channel_payment_execution(pay_no,channel_id,merchant_id,amount,currency,channel_code,plugin_code,config_version,config_cipher,subject,expires_at,callback_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",r.PayNo,r.ChannelID,r.MerchantID,r.Amount,r.Currency,code,plugin,version,cipher,r.Subject,r.ExpiresAt.UTC().Truncate(time.Microsecond),snap.Callback)
   if e!=nil{return e}
   providerCode:="wechat";if plugin=="alipay_api"{providerCode="alipay"}
