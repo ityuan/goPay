@@ -83,6 +83,7 @@ func (s Service) handleAdjustment(ctx context.Context,action string,raw []byte)(
  switch action {
  case "ledger.adjustment.create": if err:=adjustmentPermission(q,"ledger.adjustment.create");err!=nil{return nil,err};return s.createAdjustment(ctx,q)
  case "ledger.adjustment.list": if err:=adjustmentPermission(q,"ledger.adjustment.read");err!=nil{return nil,err};return s.listAdjustments(ctx,q)
+ case "ledger.adjustment.report": if err:=adjustmentPermission(q,"ledger.adjustment.read");err!=nil{return nil,err};return s.adjustmentReport(ctx)
  case "ledger.adjustment.get": if err:=adjustmentPermission(q,"ledger.adjustment.read");err!=nil{return nil,err};return s.getAdjustment(ctx,q)
  case "ledger.adjustment.update": if err:=adjustmentPermission(q,"ledger.adjustment.create");err!=nil{return nil,err};return s.updateAdjustment(ctx,q)
  case "ledger.adjustment.submit": if err:=adjustmentPermission(q,"ledger.adjustment.create");err!=nil{return nil,err};return s.submitAdjustment(ctx,q)
@@ -256,4 +257,28 @@ func (s Service) postAdjustment(ctx context.Context,q adjustmentCommand)(any,err
  if err=adjustmentEvent(ctx,tx,v.AdjustmentNo,"POSTED","APPROVED","POSTED",q.ActorID,"Ledger journal posted: "+journalNo,q.RequestKey,v.Version+1);err!=nil{return nil,err}
  if err=tx.Commit();err!=nil{return nil,err}
  return map[string]any{"adjustment_no":v.AdjustmentNo,"status":"POSTED","journal_no":journalNo},nil
+}
+
+func (s Service) adjustmentReport(ctx context.Context)(any,error){
+ type report struct{
+  Total int64 `json:"total"`
+  Draft int64 `json:"draft"`
+  PendingApproval int64 `json:"pending_approval"`
+  Approved int64 `json:"approved"`
+  Rejected int64 `json:"rejected"`
+  Posted int64 `json:"posted"`
+  Cancelled int64 `json:"cancelled"`
+  PostedAmount int64 `json:"posted_amount"`
+  PostedReversals int64 `json:"posted_reversals"`
+  OldestPendingMinutes int64 `json:"oldest_pending_minutes"`
+ }
+ var r report
+ err:=s.DB.QueryRowContext(ctx,`SELECT COUNT(*),
+ SUM(status='DRAFT'),SUM(status='PENDING_APPROVAL'),SUM(status='APPROVED'),
+ SUM(status='REJECTED'),SUM(status='POSTED'),SUM(status='CANCELLED'),
+ COALESCE(SUM(IF(status='POSTED',total_amount,0)),0),
+ SUM(status='POSTED' AND adjustment_type='JOURNAL_REVERSAL'),
+ COALESCE(MAX(IF(status IN ('PENDING_APPROVAL','APPROVED'),TIMESTAMPDIFF(MINUTE,created_at,UTC_TIMESTAMP(6)),0)),0)
+ FROM ledger_adjustment_request`).Scan(&r.Total,&r.Draft,&r.PendingApproval,&r.Approved,&r.Rejected,&r.Posted,&r.Cancelled,&r.PostedAmount,&r.PostedReversals,&r.OldestPendingMinutes)
+ return r,err
 }
