@@ -32,6 +32,7 @@ func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "route.select":return s.selectRoute(ctx,c.Body)
  case "route.preview":return s.previewRoute(ctx,c.Body)
  case "channel.stats":return s.stats(ctx,c.Body)
+ case "collection.list":return s.collectionList(ctx,c.Body)
  case "plugin.list":return plugins,nil
  case "method.list":return s.methods(ctx)
  case "method.save":return s.methodSave(ctx,c.Body)

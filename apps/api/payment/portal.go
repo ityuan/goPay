@@ -29,6 +29,12 @@ func(g Gateway) portal(w http.ResponseWriter,r *http.Request){
  var who merchant.PortalIdentity
  if e=g.Merchant.Call(ctx,"portal.authorize",map[string]string{"token":token},&who);e!=nil{fail(w,e);return}
  if who.MerchantID==0{write(w,401,nil,"merchant session required");return}
+ if action=="payment-detail"||action=="refund-detail"{
+  var field,rpc string;if action=="payment-detail"{field="order_no";rpc="open.query"}else{field="merchant_refund_no";rpc="refund.query"}
+  if len(args)!=1||args[field]==nil{write(w,400,nil,"invalid query");return};mid,_:=json.Marshal(who.MerchantID);args["merchant_id"]=mid
+  if e=g.Trade.Call(ctx,rpc,args,&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return
+ }
+ if action=="collection-channels"{if len(args)!=0{write(w,400,nil,"invalid query");return};if g.Channel.Conn==nil{write(w,503,nil,"channel service unavailable");return};if e=g.Channel.Call(ctx,"collection.list",map[string]uint64{"merchant_id":who.MerchantID},&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return}
  // Only the fixed read-only allowlist can reach trade and ledger services.
  // No arbitrary RPC action, merchant_id, actor or permission is forwarded.
  route,ok:=merchantReadRoutes["/open/v1/"+action]

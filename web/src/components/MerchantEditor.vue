@@ -5,6 +5,7 @@ import {api,has,type Identity} from '../api'
 import AdminPage from './AdminPage.vue'
 import FundsOverview from './FundsOverview.vue'
 import MerchantProfile from './MerchantProfile.vue'
+import PortalOwner from './PortalOwner.vue'
 type Merchant={id:number;code:string;name:string;status:number}
 const props=defineProps<{merchantId:number;identity:Identity}>()
 const emit=defineEmits<{navigate:[page:string]}>()
@@ -24,7 +25,7 @@ onMounted(load);onUnmounted(()=>{disposed=true})
 <n-tab-pane name="funds" tab="资金资料"><FundsOverview v-if="has(identity,'ledger:account:read')" :merchant-id="merchantId"/><n-alert v-else type="warning">没有资金账户读取权限</n-alert><MerchantProfile v-if="has(identity,'ledger:account:read')" :merchant-id="merchantId" :identity="identity" kind="settlement"/></n-tab-pane>
 <n-tab-pane name="payment" tab="支付方式与费率"><AdminPage v-if="channelRead" page-key="paymentconfigs" :identity="identity" :initial-merchant-id="merchantId"/><n-alert v-else type="warning">没有通道读取权限</n-alert></n-tab-pane>
 <n-tab-pane name="authorization" tab="支付通道"><AdminPage v-if="channelRead" page-key="authorizations" :identity="identity" :initial-merchant-id="merchantId"/><n-alert v-else type="warning">没有通道读取权限</n-alert></n-tab-pane>
-<n-tab-pane name="credentials" tab="API 凭证"><AdminPage v-if="credentialRead" page-key="credentials" :identity="identity" :initial-merchant-id="merchantId"/><n-alert v-else type="warning">没有凭证管理权限</n-alert></n-tab-pane>
+<n-tab-pane v-if="identity.root" name="portal" tab="商户账号"><PortalOwner :merchant-id="merchantId"/></n-tab-pane><n-tab-pane name="credentials" tab="API 凭证"><AdminPage v-if="credentialRead" page-key="credentials" :identity="identity" :initial-merchant-id="merchantId"/><n-alert v-else type="warning">没有凭证管理权限</n-alert></n-tab-pane>
 </n-tabs></n-card><p v-else-if="loading" class="muted">正在加载商户资料…</p>
 <n-modal :show="confirm" preset="card" title="确认停用商户" style="width:min(460px,94vw)" :mask-closable="false" :closable="false"><n-alert type="warning">停用后不能新增收款，已有订单继续按服务端状态处理。</n-alert><p>{{original?.code}} · {{original?.name}}</p><template #footer><n-space justify="end"><n-button :disabled="busy" @click="confirm=false">取消</n-button><n-button type="error" :loading="busy" @click="save">确认停用</n-button></n-space></template></n-modal>
 </template>

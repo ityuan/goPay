@@ -41,7 +41,8 @@ func(s Service) portalLogin(ctx context.Context,raw []byte)(any,error){
  if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};if !codePattern.MatchString(q.MerchantCode)||!portalName.MatchString(q.Username)||len(q.Password)>256{return nil,portalDeny()}
  release,e:=portalHashGuard(ctx);if e!=nil{return nil,e};defer release()
  tx,e:=s.DB.BeginTx(ctx,nil);if e!=nil{return nil,e};defer tx.Rollback()
- a,e:=scanPortal(tx.QueryRowContext(ctx,"SELECT "+portalCols+" FROM merchant_portal_user u JOIN merchant m ON m.id=u.merchant_id WHERE m.merchant_code=? AND m.status=1 AND u.username=? FOR UPDATE",q.MerchantCode,q.Username))
+ var mid uint64;if e=tx.QueryRowContext(ctx,"SELECT id FROM merchant WHERE merchant_code=? AND status=1 FOR UPDATE",q.MerchantCode).Scan(&mid);e==sql.ErrNoRows{return nil,portalDeny()};if e!=nil{return nil,e}
+ a,e:=scanPortal(tx.QueryRowContext(ctx,"SELECT "+portalCols+" FROM merchant_portal_user u WHERE u.merchant_id=? AND u.username=? FOR UPDATE",mid,q.Username))
  if errors.Is(e,sql.ErrNoRows){return nil,portalDeny()};if e!=nil{return nil,e};now:=time.Now().UTC();if a.Status!=1||a.Locked.Valid&&a.Locked.Time.After(now){return nil,portalDeny()}
  if !auth.CheckPassword(q.Password,a.Hash){return portalFailure(ctx,tx,a,now)}
  tok,e:=auth.Random(32);if e!=nil{return nil,e}
@@ -64,6 +65,7 @@ type portalRequest struct{
 }
 func(s Service) portalCommand(ctx context.Context,action string,raw []byte)(any,error){
  var q portalRequest;if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};if !portalToken.MatchString(q.Token){return nil,portalDeny()}
+ if action=="portal.password"||action=="portal.user.save"||action=="portal.credential.create"||action=="portal.credential.revoke"{release,e:=portalHashGuard(ctx);if e!=nil{return nil,e};defer release()}
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
  // Discover merchant and user, then lock in a single order (merchant -> user).
  var mid,uid uint64
@@ -80,7 +82,6 @@ func(s Service) portalCommand(ctx context.Context,action string,raw []byte)(any,
  case "portal.credentials":v,e:=portalCredentials(ctx,tx,mid);if e!=nil{return nil,e};return v,tx.Commit()
  }
  now:=time.Now().UTC();if a.Locked.Valid&&a.Locked.Time.After(now){return nil,portalDeny()}
- release,e:=portalHashGuard(ctx);if e!=nil{return nil,e};defer release()
  if !auth.CheckPassword(q.Password,a.Hash){return portalFailure(ctx,tx,a,now)}
  switch action{
  case "portal.password":
@@ -119,11 +120,12 @@ func portalCredentials(ctx context.Context,tx *sql.Tx,mid uint64)(any,error){
 func(s Service) portalAdmin(ctx context.Context,action string,raw []byte)(any,error){
  var q struct{MerchantID uint64 `json:"merchant_id"`;Username string `json:"username"`;Password string `json:"password"`}
  if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};if q.MerchantID==0{return nil,rpcwire.Bad("merchant required")}
+ if action=="portal.admin.owner.save"{release,e:=portalHashGuard(ctx);if e!=nil{return nil,e};defer release()}
  tx,e:=s.DB.BeginTx(ctx,nil);if e!=nil{return nil,e};defer tx.Rollback()
  var mid uint64;if e=tx.QueryRowContext(ctx,"SELECT id FROM merchant WHERE id=? FOR UPDATE",q.MerchantID).Scan(&mid);e==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"merchant not found")};if e!=nil{return nil,e}
  if action=="portal.admin.users"{v,e:=portalUsers(ctx,tx,mid);if e!=nil{return nil,e};return v,tx.Commit()}
  if !portalName.MatchString(q.Username){return nil,rpcwire.Bad("invalid owner username")}
- release,e:=portalHashGuard(ctx);if e!=nil{return nil,e};defer release();h,e:=auth.PasswordHash(q.Password);if e!=nil{return nil,rpcwire.Bad(e.Error())}
+ h,e:=auth.PasswordHash(q.Password);if e!=nil{return nil,rpcwire.Bad(e.Error())}
  var uid uint64;var name string;e=tx.QueryRowContext(ctx,"SELECT id,username FROM merchant_portal_user WHERE merchant_id=? AND role='OWNER' FOR UPDATE",mid).Scan(&uid,&name)
  if e==sql.ErrNoRows{_,e=tx.ExecContext(ctx,"INSERT INTO merchant_portal_user(merchant_id,username,password_hash,role) VALUES(?,?,?,'OWNER')",mid,q.Username,h)}else if e==nil{if name!=q.Username{return nil,rpcwire.Bad("owner username is immutable")};if _,e=tx.ExecContext(ctx,"UPDATE merchant_portal_user SET password_hash=?,failed_count=0,locked_until=NULL WHERE id=?",h,uid);e!=nil{return nil,e};_,e=tx.ExecContext(ctx,"DELETE FROM merchant_portal_session WHERE user_id=?",uid)}
  if e!=nil{return nil,e};return map[string]bool{"ok":true},tx.Commit()

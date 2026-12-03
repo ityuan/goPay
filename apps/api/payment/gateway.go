@@ -16,7 +16,7 @@ import(
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
-type Gateway struct{Merchant,Trade,System,Ledger rpcwire.Client; CashierKey []byte}
+type Gateway struct{Merchant,Trade,System,Ledger,Channel rpcwire.Client; CashierKey []byte}
 func write(w http.ResponseWriter,httpCode int,data any,message string){
  w.Header().Set("Content-Type","application/json; charset=utf-8");w.Header().Set("Cache-Control","no-store")
  w.Header().Set("X-Content-Type-Options","nosniff");w.WriteHeader(httpCode)
