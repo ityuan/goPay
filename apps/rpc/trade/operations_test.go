@@ -14,3 +14,10 @@ func TestParseOperationsRange(t *testing.T){
  _,_,err=parseOperationsRange(OperationsRange{FromDate:"2025-01-01",ToDate:"2026-12-31"},now)
  if err==nil{t.Fatal("range over 366 days accepted")}
 }
+
+func TestNotificationRetryIdentifiers(t *testing.T) {
+ if !notifyEventIDPattern.MatchString("Pabc_123:SUCCESS") {t.Fatal("valid event ID rejected")}
+ if notifyEventIDPattern.MatchString("Pabc/123:SUCCESS") {t.Fatal("unsafe event ID accepted")}
+ if !notifyActorPattern.MatchString("admin_42") {t.Fatal("valid actor ID rejected")}
+ if notifyActorPattern.MatchString("browser_supplied") {t.Fatal("untrusted actor ID accepted")}
+}
