@@ -497,6 +497,17 @@ func(s Service) reconciliationRuns(ctx context.Context, raw []byte) (any, error)
 	return out, rows.Err()
 }
 
+type ReconciliationItem struct {
+	ExternalRef string `json:"external_ref"`
+	EventType string `json:"event_type"`
+	PayNo string `json:"pay_no"`
+	ExpectedAmount int64 `json:"expected_amount"`
+	ActualAmount int64 `json:"actual_amount"`
+	Currency string `json:"currency"`
+	State string `json:"state"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 func(s Service) reconciliationItems(ctx context.Context, raw []byte) (any, error) {
 	var q struct { RunNo string `json:"run_no"` }
 	if err := rpcwire.Decode(raw, &q); err != nil { return nil, err }
@@ -506,19 +517,9 @@ func(s Service) reconciliationItems(ctx context.Context, raw []byte) (any, error
 		WHERE run_no=? ORDER BY id LIMIT 10000`, q.RunNo)
 	if err != nil { return nil, err }
 	defer rows.Close()
-	type item struct {
-		ExternalRef string `json:"external_ref"`
-		EventType string `json:"event_type"`
-		PayNo string `json:"pay_no"`
-		ExpectedAmount int64 `json:"expected_amount"`
-		ActualAmount int64 `json:"actual_amount"`
-		Currency string `json:"currency"`
-		State string `json:"state"`
-		CreatedAt time.Time `json:"created_at"`
-	}
-	out := []item{}
+	out := []ReconciliationItem{}
 	for rows.Next() {
-		var v item
+		var v ReconciliationItem
 		if err = rows.Scan(&v.ExternalRef,&v.EventType,&v.PayNo,&v.ExpectedAmount,&v.ActualAmount,&v.Currency,&v.State,&v.CreatedAt); err != nil { return nil, err }
 		out = append(out, v)
 	}
