@@ -129,6 +129,8 @@ jobs:
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='mpay_ledger' AND table_name='ledger_reconciliation_case' AND index_name='uk_recon_case_source'")" = "2"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_adjustment_request','ledger_adjustment_line','ledger_adjustment_approval','ledger_adjustment_event')")" = "4"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_reconciliation_sla_policy','ledger_reconciliation_alert_outbox')")" = "2"
+          test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_reconciliation_case_evidence' AND column_name IN ('scan_status','scanned_at','retention_until')")" = "3"
+          test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='mpay_ledger' AND table_name='ledger_adjustment_request' AND index_name IN ('uk_adjustment_source_reversal','uk_adjustment_posted_journal')")" = "2"
 
           # A database created by the old one-shot migration flow must be
           # adopted, not migrated a second time.
