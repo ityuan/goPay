@@ -4,6 +4,7 @@ import (
  "context"
  "database/sql"
  "errors"
+ "math/big"
  "strings"
  "time"
 
@@ -48,10 +49,10 @@ func(s Service) journalDetail(ctx context.Context,raw []byte)(any,error){
  WHERE j.journal_no=? ORDER BY e.id`,q.JournalNo)
  if err!=nil{return nil,err};defer rows.Close()
  v.Entries=[]JournalEntry{}
- var debit,credit int64
- for rows.Next(){var e JournalEntry;if err=rows.Scan(&e.AccountKey,&e.AccountType,&e.Direction,&e.Amount,&e.Currency);err!=nil{return nil,err};if e.Direction=="DEBIT"{debit+=e.Amount}else if e.Direction=="CREDIT"{credit+=e.Amount};v.Entries=append(v.Entries,e)}
+ var debit,credit big.Int
+ for rows.Next(){var e JournalEntry;if err=rows.Scan(&e.AccountKey,&e.AccountType,&e.Direction,&e.Amount,&e.Currency);err!=nil{return nil,err};if e.Direction=="DEBIT"{debit.Add(&debit,big.NewInt(e.Amount))}else if e.Direction=="CREDIT"{credit.Add(&credit,big.NewInt(e.Amount))}else{return nil,status.Error(codes.DataLoss,"invalid journal entry direction")};v.Entries=append(v.Entries,e)}
  if err=rows.Err();err!=nil{return nil,err}
- if len(v.Entries)<2||debit!=credit{return nil,status.Error(codes.DataLoss,"journal entry integrity check failed")}
+ if len(v.Entries)<2||debit.Cmp(&credit)!=0{return nil,status.Error(codes.DataLoss,"journal entry integrity check failed")}
  return v,nil
 }
 
@@ -63,7 +64,7 @@ type AccountActivity struct {
  ChannelID uint64 `json:"channel_id"`
  DebitTotal int64 `json:"debit_total"`
  CreditTotal int64 `json:"credit_total"`
- BalanceMinor int64 `json:"balance_minor"`
+ BalanceMinor int64 `json:"current_balance_minor"`
  Entries []AccountActivityEntry `json:"entries"`
 }
 type AccountActivityEntry struct {
