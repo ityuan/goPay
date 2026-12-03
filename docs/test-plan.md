@@ -24,3 +24,5 @@
 - CI #75 / Run 47105739066：Go build、go test -race、Migration Runner、Vue build 全部成功。
 - Migration Runner 验证 002–018 共 17 个迁移，包含 Migration 018 重放和旧库接管。
 - CI #73 的迁移数量断言错误已在 workflow 修复；CI #75 为修复后的完整通过记录。
+
+- 订单列表筛选/游标分页：校验状态白名单、商户/通道过滤、日期范围、limit 上限和游标字段成对要求。
