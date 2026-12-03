@@ -49,6 +49,9 @@ func (s Service) handleFinancialControl(ctx context.Context, action string, raw 
 
 func (s Service) createAccountingPeriod(ctx context.Context,q financialControlCommand)(any,error){
  if !validRequestKey(q.RequestKey)||!regexpPeriod.MatchString(q.PeriodKey){return nil,rpcwire.Bad("valid period key and request key are required")}
+ var prior string
+ err:=s.DB.QueryRowContext(ctx,"SELECT JSON_UNQUOTE(JSON_EXTRACT(details,'$.period_key')) FROM ledger_financial_control_event WHERE event_type='ACCOUNTING_PERIOD_CREATED' AND request_key=?",q.RequestKey).Scan(&prior)
+ if err==nil{if prior!=q.PeriodKey{return nil,status.Error(codes.AlreadyExists,"period creation request key reused")};return map[string]any{"period_key":prior,"idempotent":true},nil};if err!=sql.ErrNoRows{return nil,err}
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelSerializable});if err!=nil{return nil,err};defer tx.Rollback()
  _,err=tx.ExecContext(ctx,`INSERT IGNORE INTO ledger_accounting_period(period_key,start_date,end_date,status) VALUES(?,STR_TO_DATE(CONCAT(?,'-01'),'%Y-%m-%d'),LAST_DAY(STR_TO_DATE(CONCAT(?,'-01'),'%Y-%m-%d')),'OPEN')`,q.PeriodKey,q.PeriodKey,q.PeriodKey)
  if err!=nil{return nil,err}
@@ -130,7 +133,7 @@ func (s Service) exportAdjustmentAudit(ctx context.Context,q financialControlCom
  if q.FromDate==""||q.ToDate==""{return nil,rpcwire.Bad("from_date and to_date are required")}
  from,err:=time.Parse("2006-01-02",q.FromDate);if err!=nil{return nil,rpcwire.Bad("invalid from_date")}
  to,err:=time.Parse("2006-01-02",q.ToDate);if err!=nil{return nil,rpcwire.Bad("invalid to_date")}
- if to.Before(from)||to.Sub(from)>90*24*time.Hour{return nil,rpcwire.Bad("audit export range must be 0..90 days")}
+ if to.Before(from)||to.Sub(from)>89*24*time.Hour{return nil,rpcwire.Bad("audit export range must be 0..90 days")}
  rows,err:=s.DB.QueryContext(ctx,`SELECT e.created_at,e.adjustment_no,e.action,e.from_status,e.to_status,e.actor_id,e.reason,e.request_key,e.request_version,r.adjustment_type,r.currency,r.total_amount,r.journal_no FROM ledger_adjustment_event e JOIN ledger_adjustment_request r ON r.adjustment_no=e.adjustment_no WHERE e.created_at>=? AND e.created_at<? ORDER BY e.id LIMIT 5001`,from.Format("2006-01-02"),to.AddDate(0,0,1).Format("2006-01-02"));if err!=nil{return nil,err};defer rows.Close()
  var b strings.Builder;w:=csv.NewWriter(&b)
  if err=w.Write([]string{"created_at","adjustment_no","action","from_status","to_status","actor_id","reason","request_key","request_version","adjustment_type","currency","total_amount_minor","journal_no"});err!=nil{return nil,err}
@@ -139,9 +142,14 @@ func (s Service) exportAdjustmentAudit(ctx context.Context,q financialControlCom
   var version uint64
   dest:=[]any{&ts,&fields[0],&fields[1],&fields[2],&fields[3],&fields[4],&fields[5],&fields[6],&version,&fields[7],&fields[8],&fields[9],&fields[10]}
   if err=rows.Scan(dest...);err!=nil{return nil,err}
-  record:=[]string{ts.UTC().Format(time.RFC3339Nano),fields[0],fields[1],fields[2],fields[3],fields[4],fields[5],fields[6],fmt.Sprint(version),fields[7],fields[8],fields[9],fields[10]}
+  record:=[]string{ts.UTC().Format(time.RFC3339Nano),safeCSV(fields[0]),safeCSV(fields[1]),safeCSV(fields[2]),safeCSV(fields[3]),safeCSV(fields[4]),safeCSV(fields[5]),safeCSV(fields[6]),fmt.Sprint(version),safeCSV(fields[7]),safeCSV(fields[8]),safeCSV(fields[9]),safeCSV(fields[10])}
   if err=w.Write(record);err!=nil{return nil,err};count++;if count>5000{return nil,status.Error(codes.ResourceExhausted,"audit export exceeds 5000 rows; narrow the date range")}
  }
  if err=rows.Err();err!=nil{return nil,err};w.Flush();if err=w.Error();err!=nil{return nil,err}
  return map[string]any{"filename":fmt.Sprintf("ledger-adjustment-audit-%s-%s.csv",q.FromDate,q.ToDate),"content_type":"text/csv; charset=utf-8","rows":count,"csv":b.String()},nil
+}
+
+func safeCSV(value string)string{
+ if value!=""&&(value[0]=='='||value[0]=='+'||value[0]=='-'||value[0]=='@'||value[0]=='\t'||value[0]=='\r'){return "'"+value}
+ return value
 }
