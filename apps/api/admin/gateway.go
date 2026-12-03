@@ -49,6 +49,7 @@ var routes=map[string]Route{
  "ledger.reconcile.case.get":{"ledger","ledger:reconcile:read",false},
  "ledger.reconcile.case.events":{"ledger","ledger:reconcile:read",false},
  "ledger.reconcile.case.evidence":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.download":{"ledger","ledger:reconcile:read",false},
  "ledger.reconcile.case.metrics":{"ledger","ledger:reconcile:read",false},
  "ledger.reconcile.case.create-from-item":{"ledger","ledger:reconcile:create",false},
  "ledger.reconcile.case.assign":{"ledger","ledger:reconcile:manage",false},
