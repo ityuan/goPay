@@ -8,6 +8,7 @@ import(
  "fmt"
  "net/http"
  "net/url"
+ "regexp"
  "strings"
  "time"
 
@@ -27,6 +28,7 @@ type Scan struct{
  Transport http.RoundTripper
 }
 var _ contract.ScanAdapter=Scan{}
+var _ contract.RefundAdapter=Scan{}
 func(a Scan) endpoint()string{if a.Endpoint==""{return gateway};if a.Endpoint==sandboxGateway{return sandboxGateway};return ""}
 func(a Scan) verify(message []byte,sig string,at time.Time)error{if len(a.AlipayKeys)>0{return VerifyRSA2Any(a.AlipayKeys,message,sig,at)};return provider.VerifyRSA2(a.AlipayKey,message,sig)}
 func(a Scan) request(ctx context.Context,method string,biz any,notify bool)(json.RawMessage,error){
@@ -96,3 +98,30 @@ func fact(o contract.ScanOrder,payNo,tradeNo,state,amount,paidAt string)(contrac
  }
  return r,nil
 }
+
+func(a Scan) CreateRefund(ctx context.Context,o contract.ScanOrder,r contract.RefundOrder)(contract.RefundResult,error){
+ if !provider.ValidOrder(o)||!orderRefundValid(o,r){return contract.RefundResult{},errors.New("invalid Alipay refund")}
+ raw,e:=a.request(ctx,"alipay.trade.refund",map[string]string{"out_trade_no":o.PayNo,"refund_amount":fmt.Sprintf("%d.%02d",r.Amount/100,r.Amount%100),"out_request_no":r.RefundNo,"refund_reason":r.Reason},false);if e!=nil{return contract.RefundResult{},e}
+ var v struct{PayNo string `json:"out_trade_no"`;TradeNo string `json:"trade_no"`;RefundFee string `json:"refund_fee"`;FundChange string `json:"fund_change"`;RefundAt string `json:"gmt_refund_pay"`}
+ if e=json.Unmarshal(raw,&v);e!=nil||v.PayNo!=o.PayNo{return contract.RefundResult{},errors.New("Alipay refund response mismatch")}
+ cents,e:=money.ParseYuan(v.RefundFee);if e!=nil||cents!=r.Amount{return contract.RefundResult{},errors.New("Alipay refund amount mismatch")}
+ result:=contract.RefundResult{Status:contract.RefundUnknown,RefundNo:r.RefundNo,ProviderRefundNo:r.RefundNo,Amount:r.Amount,Currency:r.Currency}
+ if v.FundChange=="Y"{at,x:=time.ParseInLocation("2006-01-02 15:04:05",v.RefundAt,china);if x!=nil{return contract.RefundResult{},errors.New("Alipay refund success time missing")};result.Status=contract.RefundSuccess;result.SuccessAt=at}
+ return result,nil
+}
+func(a Scan) QueryRefund(ctx context.Context,o contract.ScanOrder,r contract.RefundOrder)(contract.RefundResult,error){
+ if !provider.ValidOrder(o)||!orderRefundValid(o,r){return contract.RefundResult{},errors.New("invalid Alipay refund query")}
+ raw,e:=a.request(ctx,"alipay.trade.fastpay.refund.query",map[string]string{"out_trade_no":o.PayNo,"out_request_no":r.RefundNo},false);if e!=nil{return contract.RefundResult{},e}
+ var v struct{PayNo string `json:"out_trade_no"`;RequestNo string `json:"out_request_no"`;RefundFee string `json:"refund_amount"`;Status string `json:"refund_status"`;RefundAt string `json:"gmt_refund_pay"`}
+ if e=json.Unmarshal(raw,&v);e!=nil||v.PayNo!=o.PayNo||v.RequestNo!=""&&v.RequestNo!=r.RefundNo{return contract.RefundResult{},errors.New("Alipay refund query mismatch")}
+ cents,e:=money.ParseYuan(v.RefundFee);if e!=nil||cents!=r.Amount{return contract.RefundResult{},errors.New("Alipay refund query amount mismatch")}
+ result:=contract.RefundResult{Status:contract.RefundUnknown,RefundNo:r.RefundNo,ProviderRefundNo:r.RefundNo,Amount:r.Amount,Currency:r.Currency}
+ switch v.Status{case "REFUND_SUCCESS":at,x:=time.ParseInLocation("2006-01-02 15:04:05",v.RefundAt,china);if x!=nil{return contract.RefundResult{},errors.New("Alipay refund success time missing")};result.Status=contract.RefundSuccess;result.SuccessAt=at
+ case "REFUND_PROCESSING":result.Status=contract.RefundProcessing
+ case "REFUND_CLOSED":result.Status=contract.RefundFailed}
+ return result,nil
+}
+func orderRefundValid(o contract.ScanOrder,r contract.RefundOrder)bool{
+ return r.RefundNo!=""&&len(r.RefundNo)<=64&&orderRefundCode.MatchString(r.RefundNo)&&r.Amount>0&&r.Amount<=o.Amount&&r.Currency==o.Currency&&r.Reason!=""&&len(r.Reason)<=256&&strings.HasPrefix(r.NotifyURL,"https://")
+}
+var orderRefundCode=regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)

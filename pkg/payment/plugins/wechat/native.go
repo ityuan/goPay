@@ -13,6 +13,7 @@ import(
  "net/url"
  "strings"
  "strconv"
+ "regexp"
  "time"
 
  "github.com/ityuan/goPay/pkg/auth"
@@ -30,6 +31,7 @@ type Native struct{
  Transport http.RoundTripper // test seam; never user-supplied network destination
 }
 var _ contract.ScanAdapter=Native{}
+var _ contract.RefundAdapter=Native{}
 func header(h http.Header,k string)string{v:=h.Values(k);if len(v)!=1{return ""};return v[0]}
 func(n Native) verify(h http.Header,body []byte)error{
  serial:=header(h,"Wechatpay-Serial");timestamp:=header(h,"Wechatpay-Timestamp")
@@ -111,4 +113,39 @@ func(n Native) fact(o contract.ScanOrder,b []byte)(contract.Result,error){
  default:result.Status=contract.Unknown
  }
  return result,nil
+}
+
+func(n Native) CreateRefund(ctx context.Context,o contract.ScanOrder,r contract.RefundOrder)(contract.RefundResult,error){
+ if !provider.ValidOrder(o)||!wechatRefundValid(o,r){return contract.RefundResult{},errors.New("invalid WeChat refund")}
+ body:=map[string]any{"out_trade_no":o.PayNo,"out_refund_no":r.RefundNo,"reason":r.Reason,"notify_url":r.NotifyURL,"amount":map[string]any{"refund":r.Amount,"total":o.Amount,"currency":r.Currency}}
+ code,b,e:=n.request(ctx,"POST","/v3/refund/domestic/refunds",body);if e!=nil{return contract.RefundResult{},e};if code!=200&&code!=201{return contract.RefundResult{},errors.New("WeChat refund not accepted")}
+ return n.refundFact(r,b)
+}
+func(n Native) QueryRefund(ctx context.Context,o contract.ScanOrder,r contract.RefundOrder)(contract.RefundResult,error){
+ if !provider.ValidOrder(o)||!wechatRefundValid(o,r){return contract.RefundResult{},errors.New("invalid WeChat refund query")}
+ path:="/v3/refund/domestic/refunds/"+url.PathEscape(r.RefundNo)
+ code,b,e:=n.request(ctx,"GET",path,nil);if e!=nil{return contract.RefundResult{},e};if code!=200{return contract.RefundResult{},errors.New("WeChat refund query not confirmed")}
+ return n.refundFact(r,b)
+}
+func(n Native) refundFact(r contract.RefundOrder,b []byte)(contract.RefundResult,error){
+ var v struct{
+  RefundNo string `json:"out_refund_no"`
+  RefundID string `json:"refund_id"`
+  State string `json:"status"`
+  SuccessAt string `json:"success_time"`
+  Amount struct{Refund int64 `json:"refund"`;Currency string `json:"currency"`} `json:"amount"`
+ }
+ if e:=json.Unmarshal(b,&v);e!=nil{return contract.RefundResult{},e}
+ if v.RefundNo!=r.RefundNo||v.Amount.Refund!=r.Amount||v.Amount.Currency!=r.Currency{return contract.RefundResult{},errors.New("WeChat refund fact mismatch")}
+ out:=contract.RefundResult{Status:contract.RefundUnknown,RefundNo:r.RefundNo,ProviderRefundNo:v.RefundID,Amount:r.Amount,Currency:r.Currency}
+ switch v.State{
+ case "SUCCESS":at,e:=time.Parse(time.RFC3339,v.SuccessAt);if e!=nil||v.RefundID==""{return contract.RefundResult{},errors.New("WeChat refund success evidence missing")};out.Status=contract.RefundSuccess;out.SuccessAt=at
+ case "PROCESSING":out.Status=contract.RefundProcessing
+ case "CLOSED":out.Status=contract.RefundFailed
+ case "ABNORMAL":out.Status=contract.RefundUnknown
+ }
+ return out,nil
+}
+func wechatRefundValid(o contract.ScanOrder,r contract.RefundOrder)bool{
+ return r.RefundNo!=""&&len(r.RefundNo)<=64&&orderRefundCode.MatchString(r.RefundNo)&&r.Amount>0&&r.Amount<=o.Amount&&r.Currency==o.Currency&&r.Reason!=""&&len(r.Reason)<=256&&strings.HasPrefix(r.NotifyURL,"https://")
 }
