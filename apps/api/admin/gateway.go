@@ -62,6 +62,7 @@ var routes=map[string]Route{
 }
 type Gateway struct{
  Clients map[string]rpcwire.Client
+ EvidenceRoot string
  mu sync.Mutex
  loginWindow time.Time
  loginCount int
@@ -98,6 +99,8 @@ func fail(w http.ResponseWriter,e error){
  respond(w,n,nil,msg)
 }
 func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
+ if r.URL.Path=="/admin/v1/ledger.reconcile.case.upload" { g.uploadEvidence(w,r);return }
+ if r.URL.Path=="/admin/v1/ledger.reconcile.case.download" { g.downloadEvidence(w,r);return }
  if r.URL.Path=="/health/live"&&r.Method==http.MethodGet{respond(w,200,map[string]string{"service":"admin-api","status":"alive"},"ok");return}
  if r.Method!=http.MethodPost||!strings.HasPrefix(r.URL.Path,"/admin/v1/"){respond(w,404,nil,"not found");return}
  action:=strings.TrimPrefix(r.URL.Path,"/admin/v1/")
