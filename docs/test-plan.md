@@ -26,3 +26,5 @@
 - CI #73 的迁移数量断言错误已在 workflow 修复；CI #75 为修复后的完整通过记录。
 
 - 订单列表筛选/游标分页：校验状态白名单、商户/通道过滤、日期范围、limit 上限和游标字段成对要求。
+
+- CI #76 / Run 47106905176：Go build、go test -race、Migration Runner、Vue build 全部成功，覆盖最新订单列表筛选/游标分页实现。
