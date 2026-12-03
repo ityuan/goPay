@@ -43,7 +43,9 @@ type RefundPost struct {
  OccurredAt time.Time `json:"occurred_at"`
 }
 type SettlementLine struct {
+ TransactionType string `json:"transaction_type"`
  ProviderTradeNo string `json:"provider_trade_no"`
+ ProviderRefundNo string `json:"provider_refund_no"`
  PayNo string `json:"pay_no"`
  Amount int64 `json:"amount"`
  Currency string `json:"currency"`
@@ -56,6 +58,7 @@ type SettlementImport struct {
  Lines []SettlementLine `json:"lines"`
 }
 type ReconciliationLine struct {
+ EventType string `json:"event_type"`
  ExternalRef string `json:"external_ref"`
  PayNo string `json:"pay_no"`
  Amount int64 `json:"amount"`
@@ -64,6 +67,7 @@ type ReconciliationLine struct {
 type ReconciliationRun struct {
  RunNo string `json:"run_no"`
  Source string `json:"source"`
+ ChannelID uint64 `json:"channel_id"`
  StatementDate time.Time `json:"statement_date"`
  Lines []ReconciliationLine `json:"lines"`
 }
@@ -80,9 +84,15 @@ func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "ledger.balance":return s.balance(ctx,c.Body)
  case "ledger.journal.list":return s.journals(ctx,c.Body)
  case "ledger.settlement.import":var v SettlementImport;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.importSettlement(ctx,v)
+ case "ledger.settlement.import-csv":
+  var v SettlementCSVImport
+  if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e}
+  lines,e:=parseSettlementCSV(v.CSVContent);if e!=nil{return nil,e}
+  return s.importSettlement(ctx,SettlementImport{BatchNo:v.BatchNo,ChannelID:v.ChannelID,Currency:v.Currency,StatementDate:v.StatementDate,Lines:lines})
  case "ledger.settlement.post":return s.postSettlement(ctx,c.Body)
  case "ledger.reconcile.run":var v ReconciliationRun;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.reconcile(ctx,v)
  case "ledger.reconcile.list":return s.reconciliationRuns(ctx,c.Body)
+ case "ledger.reconcile.items":return s.reconciliationItems(ctx,c.Body)
  case "ledger.merchant-payout.prepare":return s.preparePayout(ctx,c.Body)
  case "ledger.merchant-payout.confirm":return s.confirmPayout(ctx,c.Body)
  case "ledger.merchant-payout.fail":return s.failPayout(ctx,c.Body)
