@@ -34,7 +34,7 @@ func metrics()http.Handler{
  return mux
 }
 func boolInt(v bool)int{if v{return 1};return 0}
-func check(ctx context.Context,store *admin.S3EvidenceStore,clamAddr string)error{
+func check(ctx context.Context,store interface{HealthCheck(context.Context)error},clamAddr string)error{
  if err:=store.HealthCheck(ctx);err!=nil{s3Healthy.Store(false);return fmt.Errorf("S3: %w",err)}
  s3Healthy.Store(true)
  version,updated,err:=admin.ClamAVVersion(ctx,clamAddr)
