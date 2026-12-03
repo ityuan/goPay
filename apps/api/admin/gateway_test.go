@@ -50,3 +50,12 @@ func TestChannelStatsRouteUsesChannelReadPermission(t *testing.T) {
  if !permitted(system.Identity{Permissions:[]string{"channel:read"}},routes["channel.stats"]) { t.Fatal("channel reader denied stats") }
  if permitted(system.Identity{Permissions:[]string{"trade:read"}},routes["channel.stats"]) { t.Fatal("trade reader granted channel stats") }
 }
+
+func TestLedgerAccountActivityRoutesAreReadProtected(t *testing.T) {
+ reader:=system.Identity{Permissions:[]string{"ledger:account:read","ledger:journal:read"}}
+ for _,action:=range []string{"ledger.account.activity","ledger.journal.detail"}{
+  route,ok:=routes[action];if !ok{t.Fatalf("missing route %s",action)}
+  if !permitted(reader,route){t.Fatalf("read permission denied %s",action)}
+ }
+ if permitted(system.Identity{Permissions:[]string{"ledger:reconcile:read"}},routes["ledger.account.activity"]){t.Fatal("reconciliation reader may read account activity without account permission")}
+}
