@@ -56,7 +56,7 @@ func TestPaymentChainMySQL(t *testing.T){
   db,e:=sql.Open("mysql",c.FormatDSN());if e!=nil{t.Fatal(e)}
   t.Cleanup(func(){db.Close()});return db
  }
- md:=clone("merchant",[]string{"merchant","merchant_api_credential","merchant_api_nonce"})
+ md:=clone("merchant",[]string{"merchant","merchant_api_credential","merchant_api_nonce","merchant_credential_policy"})
  cd:=clone("channel",[]string{"payment_method","payment_channel","channel_group","channel_group_item","merchant_payment_config","merchant_payment_channel","channel_daily_quota","channel_pending_quota","channel_quota_reservation","channel_payment_execution","channel_payment_trust_snapshot","channel_provider_trust_key","channel_route_cursor"})
  td:=clone("trade",[]string{"biz_order","biz_order_request","open_idempotency","pay_order","pay_attempt_runtime","outbox_event","outbox_retry","trade_exception","trade_work_schedule","merchant_notify_delivery","pay_state_event","provider_callback_audit","merchant_notify_attempt","refund_order","refund_idempotency","refund_idempotency_lock","outbox_retry_detail","outbox_dead_letter"})
  key:=[]byte("0123456789abcdef0123456789abcdef")

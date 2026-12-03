@@ -30,6 +30,8 @@ var routes=map[string]Route{
  "admin.save":{"system","system:admin:write",true},
  "merchant.list":{"merchant","merchant:read",false},
  "merchant.get":{"merchant","merchant:read",false},
+ "portal.admin.users":{"merchant","merchant:read",true},
+ "portal.admin.owner.save":{"merchant","merchant:write",true},
  "merchant.profile.get":{"merchant","merchant:read",false},
  "merchant.profile.save":{"merchant","merchant:write",false},
  "merchant.settlement-policy.get":{"merchant","ledger:account:read",false},
