@@ -32,18 +32,20 @@ type ChannelStatsResponse struct {
  Pending []ChannelPendingStats `json:"pending"`
 }
 func parseChannelStatsRange(q ChannelStatsQuery,now time.Time)(time.Time,time.Time,error){
- from:=now.UTC().Truncate(24*time.Hour).AddDate(0,0,-29)
- to:=now.UTC().Truncate(24*time.Hour).AddDate(0,0,1)
+ dayStart:=time.Date(now.Year(),now.Month(),now.Day(),0,0,0,0,now.Location())
+ from:=dayStart.AddDate(0,0,-29)
+ to:=dayStart.AddDate(0,0,1)
  var err error
- if q.FromDate!=""{from,err=time.ParseInLocation("2006-01-02",q.FromDate,time.UTC);if err!=nil{return time.Time{},time.Time{},rpcwire.Bad("invalid from_date")}}
- if q.ToDate!=""{d,e:=time.ParseInLocation("2006-01-02",q.ToDate,time.UTC);if e!=nil{return time.Time{},time.Time{},rpcwire.Bad("invalid to_date")};to=d.AddDate(0,0,1)}
+ if q.FromDate!=""{from,err=time.ParseInLocation("2006-01-02",q.FromDate,now.Location());if err!=nil{return time.Time{},time.Time{},rpcwire.Bad("invalid from_date")}}
+ if q.ToDate!=""{d,e:=time.ParseInLocation("2006-01-02",q.ToDate,now.Location());if e!=nil{return time.Time{},time.Time{},rpcwire.Bad("invalid to_date")};to=d.AddDate(0,0,1)}
  if !to.After(from)||to.Sub(from)>90*24*time.Hour{return time.Time{},time.Time{},rpcwire.Bad("channel statistics range must be 1 to 90 days")}
  return from,to,nil
 }
 func(s Service) stats(ctx context.Context,raw []byte)(any,error){
  var q ChannelStatsQuery
  if err:=rpcwire.Decode(raw,&q);err!=nil{return nil,err}
- from,to,err:=parseChannelStatsRange(q,time.Now());if err!=nil{return nil,err}
+ zone,err:=s.businessZone(ctx);if err!=nil{return nil,err}
+ from,to,err:=parseChannelStatsRange(q,time.Now().In(zone));if err!=nil{return nil,err}
  rows,err:=s.DB.QueryContext(ctx,`SELECT stat_date,channel_id,merchant_id,success_amount,success_count,order_count
  FROM channel_daily_quota
  WHERE stat_date>=? AND stat_date<? AND (?=0 OR channel_id=?) AND (?=0 OR merchant_id=?)
