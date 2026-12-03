@@ -88,7 +88,7 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
   {TransactionType:"PAYMENT",ProviderTradeNo:p3.ProviderTradeNo,PayNo:p3.PayNo,Amount:p3.Amount,Currency:"CNY"},
  }}
  duplicateResult,err:=s.importSettlement(ctx,duplicateBatch);if err!=nil||duplicateResult.(map[string]any)["status"]!="MISMATCH"{t.Fatal("duplicate statement row must remain unmatched",duplicateResult,err)}
- if _,err=s.postSettlement(ctx,[]byte(`{"batch_no":"SD"+suffix`));status.Code(err)!=codes.FailedPrecondition{t.Fatal("duplicate statement batch was allowed to settle",err)}
+ if _,err=s.postSettlement(ctx,[]byte(`{"batch_no":"SD`+suffix+`"}`));status.Code(err)!=codes.FailedPrecondition{t.Fatal("duplicate statement batch was allowed to settle",err)}
  r3:=RefundPost{RefundNo:"R3"+suffix,IdempotencyKey:"refund-idem-3"+suffix,PayNo:p3.PayNo,BizNo:p3.BizNo,MerchantID:mid,ChannelID:cid,Amount:400,Currency:"CNY",ProviderRefundNo:"PR3"+suffix,OccurredAt:now.Add(25*time.Hour)}
  if _,err=s.postRefund(ctx,r3);err!=nil{t.Fatal("post partial refund",err)}
  refundBatch:=SettlementImport{BatchNo:"SR"+suffix,ChannelID:cid,Currency:"CNY",StatementDate:now.AddDate(0,0,3),Lines:[]SettlementLine{{TransactionType:"REFUND",ProviderRefundNo:r3.ProviderRefundNo,PayNo:p3.PayNo,Amount:r3.Amount,Currency:"CNY"}}}
