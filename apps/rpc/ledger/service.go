@@ -137,12 +137,17 @@ func(s Service) postPayment(ctx context.Context,v PaymentPost)(any,error){
 func(s Service) postRefund(ctx context.Context,v RefundPost)(any,error){
  if !code.MatchString(v.RefundNo)||!code.MatchString(v.IdempotencyKey)||!code.MatchString(v.PayNo)||!code.MatchString(v.BizNo)||v.MerchantID==0||v.ChannelID==0||v.Amount<=0||v.Currency!="CNY"||v.ProviderRefundNo==""||v.OccurredAt.IsZero(){return nil,rpcwire.Bad("invalid refund posting")}
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
- var oldRefund,oldPay,oldBiz,oldCurrency,oldProvider string;var oldMerchant,oldChannel uint64;var oldAmount,oldFee int64
- e=tx.QueryRow("SELECT refund_no,pay_no,biz_no,merchant_id,channel_id,amount,fee_reversed,currency,provider_refund_no FROM ledger_refund WHERE refund_no=? OR idempotency_key=? FOR UPDATE",v.RefundNo,v.IdempotencyKey).Scan(&oldRefund,&oldPay,&oldBiz,&oldMerchant,&oldChannel,&oldAmount,&oldFee,&oldCurrency,&oldProvider)
+ var oldRefund,oldIdem,oldPay,oldBiz,oldCurrency,oldProvider string;var oldMerchant,oldChannel uint64;var oldAmount,oldFee int64
+ e=tx.QueryRow("SELECT refund_no,idempotency_key,pay_no,biz_no,merchant_id,channel_id,amount,fee_reversed,currency,provider_refund_no FROM ledger_refund WHERE refund_no=? FOR UPDATE",v.RefundNo).Scan(&oldRefund,&oldIdem,&oldPay,&oldBiz,&oldMerchant,&oldChannel,&oldAmount,&oldFee,&oldCurrency,&oldProvider)
+ if e==sql.ErrNoRows{
+  e=tx.QueryRow("SELECT refund_no,idempotency_key,pay_no,biz_no,merchant_id,channel_id,amount,fee_reversed,currency,provider_refund_no FROM ledger_refund WHERE idempotency_key=? FOR UPDATE",v.IdempotencyKey).Scan(&oldRefund,&oldIdem,&oldPay,&oldBiz,&oldMerchant,&oldChannel,&oldAmount,&oldFee,&oldCurrency,&oldProvider)
+  if e==nil{return nil,status.Error(codes.AlreadyExists,"refund idempotency key already used")}
+ }
  if e==nil{
-  if oldRefund!=v.RefundNo||oldPay!=v.PayNo||oldBiz!=v.BizNo||oldMerchant!=v.MerchantID||oldChannel!=v.ChannelID||oldAmount!=v.Amount||oldCurrency!=v.Currency||oldProvider!=v.ProviderRefundNo{return nil,status.Error(codes.AlreadyExists,"refund idempotency conflict")}
+  if oldRefund!=v.RefundNo||oldIdem!=v.IdempotencyKey||oldPay!=v.PayNo||oldBiz!=v.BizNo||oldMerchant!=v.MerchantID||oldChannel!=v.ChannelID||oldAmount!=v.Amount||oldCurrency!=v.Currency||oldProvider!=v.ProviderRefundNo{return nil,status.Error(codes.AlreadyExists,"refund idempotency conflict")}
   return map[string]string{"status":"POSTED","fee_reversed":fmt.Sprint(oldFee)},tx.Commit()
- };if e!=sql.ErrNoRows{return nil,e}
+ }
+ if e!=sql.ErrNoRows{return nil,e}
  idem:="refund:"+v.RefundNo
  var original,originalFee int64;var channelID,merchantID uint64;var currency string
  if e=tx.QueryRow("SELECT j.amount,j.fee_amount,j.channel_id,j.currency,a.merchant_id FROM ledger_journal j JOIN ledger_entry le ON le.journal_id=j.id JOIN ledger_account a ON a.id=le.account_id WHERE j.pay_no=? AND j.event_type='payment.success' AND a.account_type='LIABILITY' AND le.direction='CREDIT' FOR UPDATE",v.PayNo).Scan(&original,&originalFee,&channelID,&currency,&merchantID);e!=nil{return nil,e}
