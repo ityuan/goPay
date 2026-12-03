@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -199,7 +200,7 @@ func TestOutboxDeliveryRetryAndDeadLetterRecovery(t *testing.T) {
 		}
 	}
 	var notifications int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM merchant_notify_delivery WHERE event_id=?", strings.TrimSuffix(confirmEvent, ":SUCCESS")+":paid").Scan(&notifications); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM merchant_notify_delivery WHERE event_id=?", "B"+strings.TrimPrefix(strings.TrimSuffix(confirmEvent, ":SUCCESS"), "P")+":paid").Scan(&notifications); err != nil {
 		t.Fatal(err)
 	}
 	if notifications != 1 {
@@ -240,7 +241,7 @@ func TestOutboxDeliveryRetryAndDeadLetterRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	release = QuotaEvent{
-		PayNo: "P" + fmt.Sprintf("%d", time.Now().UnixNano()), ChannelID: 90001,
+		PayNo: strings.TrimSuffix(poisonEvent, ":FAILED"), ChannelID: 90001,
 		OrderNo: "B" + fmt.Sprintf("%d", time.Now().UnixNano()), MerchantID: 90000,
 		Amount: 100, Currency: "CNY", State: "FAILED",
 	}
