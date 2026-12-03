@@ -84,7 +84,7 @@ func (s *s3EvidenceStore) ensureBucket(ctx context.Context,bucket string,retenti
  if err=s.check(r,200,201,204,409);err!=nil{return err}
  versionXML:=[]byte("<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>")
  vh:=hexSHA(versionXML);r,err=s.signed(ctx,http.MethodPut,bucket,"","versioning=","application/xml",vh,"",strings.NewReader(string(versionXML)),int64(len(versionXML)));if err!=nil{return err};if err=s.check(r,200,204);err!=nil{return err}
- life:=fmt.Sprintf("<LifecycleConfiguration><Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration></Rule></LifecycleConfiguration>",retention)
+ life:=fmt.Sprintf("<LifecycleConfiguration><Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>%d</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>",retention,retention)
  lb:=[]byte(life);r,err=s.signed(ctx,http.MethodPut,bucket,"","lifecycle=","application/xml",hexSHA(lb),"",strings.NewReader(life),int64(len(lb)));if err!=nil{return err};return s.check(r,200,204)
 }
 func (s *s3EvidenceStore) verifyObject(ctx context.Context,bucket,key,digest string,size int64)error{
