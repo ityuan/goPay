@@ -1,0 +1,68 @@
+# Ledger RPC、退款、清算与对账
+
+## 边界与启动
+
+- 独立数据库：`mpay_ledger`
+- 独立 RPC：`127.0.0.1:9105`
+- 启动：`go run ./cmd/ledger-rpc`
+- 私有密钥：`secrets/ledger.key`，由 trade-rpc 使用
+- 运行 migration 004–007 后再启动。
+
+所有金额均为 CNY 整数分。Ledger RPC 不接受浏览器或商户直接调用，只允许内网服务通过 RPC HMAC 密钥访问。
+
+## 会计科目与分录
+
+账户按币种和业务主体自动建立，当前科目：
+
+- `channel:receivable:{channel_id}:CNY`：通道应收款，资产
+- `merchant:payable:{merchant_id}:CNY`：商户应付款，负债
+- `platform:fee-revenue:CNY`：平台手续费收入
+- `platform:bank-cash:CNY`：平台银行存款
+
+支付成功金额为 gross，手续费按 `floor(amount * fee_bp / 10000)` 计算：
+
+| 事件 | 借方 | 贷方 |
+|---|---|---|
+| 支付成功 | 通道应收 gross | 商户应付 net + 手续费收入 fee |
+| 退款成功 | 商户应付 netRefund + 手续费收入冲回 feeRefund | 通道应收 refund |
+| 通道结算 | 银行存款 | 通道应收款 |
+| 商户出款确认 | 商户应付款 | 银行存款 |
+
+每笔 Journal 必须满足借贷总额相等，账户累计借贷总额与 Journal/Entry 在同一 MySQL 事务中更新。支付、退款、结算和出款均有稳定幂等键。
+
+## 内部 RPC actions
+
+- `ledger.post-payment`：只由已验证的交易 Outbox 调用。
+- `ledger.post-refund`：只由退款 Worker 在上游退款成功后调用。
+- `ledger.balance`：查询科目借贷累计和借减贷余额。
+- `ledger.journal.list`：按业务单或支付单查询分录头。
+- `ledger.settlement.import`：导入结构化通道结算明细，按 provider_trade_no、pay_no、金额、币种和 channel 匹配。
+- `ledger.settlement.post`：仅允许全量匹配的批次借记银行存款、贷记通道应收款。
+- `ledger.reconcile.run/list`：保存外部支付/银行记录与内部账务的匹配、缺失、重复及金额差异。
+- `ledger.merchant-payout.prepare`：锁定商户可用应付款，避免重复准备超额出款。
+- `ledger.merchant-payout.confirm`：收到银行付款确认后，借记商户应付款、贷记银行存款。
+- `ledger.merchant-payout.fail`：取消未支付的出款准备，释放可用余额。
+- `ledger.merchant-payout.list`：查询出款批次。
+
+## 退款 API
+
+商户使用原生开放 API HMAC 鉴权：
+
+- `POST /open/v1/refunds`
+- `GET /open/v1/refunds/{merchant_refund_no}`
+
+退款只能针对可信支付成功的原订单；同一原支付的处理中、未知和成功退款金额合计不得超过已支付金额。Worker 对相同退款号重试，网络结果未知时查询原退款号，不生成新退款号。只有上游 SUCCESS 事实被确认后，才执行 Ledger 退款分录及商户通知。
+
+## 清算与对账约束
+
+当前结算导入接口接收结构化 JSON 明细，不包含支付宝/微信原始 CSV/压缩账单下载和解析。批次只有所有行均匹配且金额一致才允许过账。商户出款目前支持准备和银行确认入账，但不直接调用银行转账 API。
+
+对账目前按支付单/银行引用、金额和币种匹配；差异只记录，不自动冲正。差异处理、人工审批、凭证附件、批次锁定、账期结转和会计期间关账尚待开发。
+
+## 生产前置条件
+
+- 完成财务科目审核及手续费、部分退款、退款舍入规则确认。
+- 对接真实通道账单和银行账单下载，验证净额、手续费、分润及退款回退。
+- 银行出款 API、双人复核、商户结算周期和提现风控尚未接入。
+- 补齐账务更正/冲正、日终试算平衡、余额快照、审计导出、数据归档和灾备演练。
+- 当前支付开关及插件生产启用标志继续关闭；本模块不能作为已验收的生产总账使用。
