@@ -5,9 +5,10 @@ import {api,has,setToken,type Identity} from './api'
 import {pages} from './pages'
 import AdminPage from './components/AdminPage.vue'
 import Cashier from './components/Cashier.vue'
+import ReconciliationCases from './components/ReconciliationCases.vue'
 const cashierToken=window.location.hash.startsWith('#/cashier/')?window.location.hash.slice('#/cashier/'.length):''
 const identity=ref<Identity|null>(null),active=ref('dashboard'),username=ref(''),password=ref(''),error=ref(''),busy=ref(false)
-const groups=[{label:'商户管理',key:'merchant-menu',children:['merchants','paymentconfigs','authorizations','credentials']},{label:'支付中心',key:'payment-menu',children:['methods','plugins','channels','groups']},{label:'交易管理',key:'trade-menu',children:['bizorders','payorders']},{label:'系统管理',key:'system-menu',children:['configs','admins','roles']}]
+const groups=[{label:'商户管理',key:'merchant-menu',children:['merchants','paymentconfigs','authorizations','credentials']},{label:'支付中心',key:'payment-menu',children:['methods','plugins','channels','groups']},{label:'交易管理',key:'trade-menu',children:['bizorders','payorders']},{label:'系统管理',key:'system-menu',children:['configs','admins','roles']},{label:'财务管理',key:'finance-menu',children:[]}]
 const menus=computed<MenuOption[]>(()=>[{label:'运营概览',key:'dashboard'},...groups.map(g=>({label:g.label,key:g.key,children:g.children.filter(k=>identity.value&&has(identity.value,pages[k].permission)).map(k=>({label:pages[k].title,key:k}))})).filter(g=>g.children.length>0)])
 async function login(){if(busy.value)return;busy.value=true;error.value='';try{const r=await api<{token:string;identity:Identity}>('login',{username:username.value,password:password.value});setToken(r.token);identity.value=r.identity;password.value='';active.value='dashboard'}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
 function clear(){setToken('');identity.value=null;password.value='';active.value='dashboard'}
@@ -28,6 +29,7 @@ onMounted(()=>window.addEventListener('gopay-session-expired',expired));onUnmoun
 <n-layout-content class="content">
 <n-alert type="warning" title="开发环境">管理配置使用真实数据库；支付、退款、转账尚未开放。禁止生产使用。</n-alert>
 <n-card v-if="active==='dashboard'" title="运营概览" style="margin-top:16px"><n-grid :cols="4" :x-gap="16"><n-grid-item v-for="name in ['今日金额','支付订单','成功率','商户数量']" :key="name"><n-card><n-statistic :label="name" value="—"/></n-card></n-grid-item></n-grid><p class="muted">交易统计尚未接入，不展示模拟金额。</p></n-card>
+<ReconciliationCases v-else-if="active==='reconciliation-cases'&&has(identity,'ledger:reconcile:read')" :identity="identity"/>
 <AdminPage v-else-if="pages[active]&&has(identity,pages[active].permission)" :key="active" :page-key="active" :identity="identity"/>
 </n-layout-content></n-layout></n-layout>
 </n-config-provider>
