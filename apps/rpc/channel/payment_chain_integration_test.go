@@ -58,7 +58,7 @@ func TestPaymentChainMySQL(t *testing.T){
  }
  md:=clone("merchant",[]string{"merchant","merchant_api_credential","merchant_api_nonce"})
  cd:=clone("channel",[]string{"payment_method","payment_channel","channel_group","channel_group_item","merchant_payment_config","merchant_payment_channel","channel_daily_quota","channel_pending_quota","channel_quota_reservation","channel_payment_execution","channel_payment_trust_snapshot","channel_provider_trust_key","channel_route_cursor"})
- td:=clone("trade",[]string{"biz_order","biz_order_request","open_idempotency","pay_order","pay_attempt_runtime","outbox_event","outbox_retry","trade_exception","trade_work_schedule","merchant_notify_delivery"})
+ td:=clone("trade",[]string{"biz_order","biz_order_request","open_idempotency","pay_order","pay_attempt_runtime","outbox_event","outbox_retry","trade_exception","trade_work_schedule","merchant_notify_delivery","refund_order"})
  key:=[]byte("0123456789abcdef0123456789abcdef")
  start:=func(h rpcwire.Handler)rpcwire.Client{
   t.Helper();l,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{t.Fatal(e)}
@@ -96,18 +96,28 @@ func TestPaymentChainMySQL(t *testing.T){
   sent.Add(1)
   b,e:=io.ReadAll(req.Body);if e!=nil{return nil,e}
   values,e:=url.ParseQuery(string(b));if e!=nil{return nil,e}
-  if req.URL.Host!="openapi.alipay.com"||values.Get("method")!="alipay.trade.precreate"{return nil,fmt.Errorf("unexpected provider request")}
-  params:=map[string]string{};for k,v:=range values{params[k]=v[0]}
+  if req.URL.Host!="openapi.alipay.com"{return nil,fmt.Errorf("unexpected provider host")}
+  params:=map[string]string{};for k,v:=range values{if len(v)!=1{return nil,fmt.Errorf("duplicate request field")};params[k]=v[0]}
   if e=provider.VerifyRSA2(&merchantKey.PublicKey,[]byte(alipay.Canonical(params,false)),params["sign"]);e!=nil{return nil,e}
-  var p struct{PayNo string `json:"out_trade_no"`};if e=json.Unmarshal([]byte(values.Get("biz_content")),&p);e!=nil{return nil,e}
-  response,e:=json.Marshal(map[string]string{"code":"10000","out_trade_no":p.PayNo,"qr_code":"https://example.invalid/non-payable"});if e!=nil{return nil,e}
+  var response []byte
+  switch values.Get("method"){
+  case "alipay.trade.precreate":
+   var p struct{PayNo string `json:"out_trade_no"`};if e=json.Unmarshal([]byte(values.Get("biz_content")),&p);e!=nil{return nil,e}
+   response,e=json.Marshal(map[string]string{"code":"10000","out_trade_no":p.PayNo,"qr_code":"https://example.invalid/non-payable"})
+  case "alipay.trade.refund":
+   var p struct{PayNo,RefundAmount string};if e=json.Unmarshal([]byte(values.Get("biz_content")),&p);e!=nil{return nil,e}
+   response,e=json.Marshal(map[string]string{"code":"10000","out_trade_no":p.PayNo,"refund_fee":p.RefundAmount,"fund_change":"Y","gmt_refund_pay":time.Now().In(time.FixedZone("CST",8*3600)).Format("2006-01-02 15:04:05")})
+  default:return nil,fmt.Errorf("unexpected provider method %s",values.Get("method"))
+  }
+  if e!=nil{return nil,e}
   sig,e:=provider.SignRSA2(upstreamKey,response);if e!=nil{return nil,e}
-  envelope,e:=json.Marshal(map[string]any{"alipay_trade_precreate_response":json.RawMessage(response),"sign":sig});if e!=nil{return nil,e}
+  methodKey:=strings.ReplaceAll(values.Get("method"),".","_")+"_response"
+  envelope,e:=json.Marshal(map[string]any{methodKey:json.RawMessage(response),"sign":sig});if e!=nil{return nil,e}
   return &http.Response{StatusCode:200,Header:http.Header{},Body:io.NopCloser(bytes.NewReader(envelope))},nil
  })
  cs:=Service{DB:cd,Key:key,Merchant:mc,System:sys,testTransport:transport}
  cc,ec:=start(cs.Handle),start(cs.Execute)
- lc:=start(func(_ context.Context,c rpcwire.Command)(any,error){if c.Action=="ledger.post-payment"{return map[string]string{"status":"POSTED"},nil};return nil,fmt.Errorf("unexpected ledger action %s",c.Action)})
+ lc:=start(func(_ context.Context,c rpcwire.Command)(any,error){if c.Action=="ledger.post-payment"||c.Action=="ledger.post-refund"{return map[string]string{"status":"POSTED"},nil};return nil,fmt.Errorf("unexpected ledger action %s",c.Action)})
  rt:=trade.NewRuntime(td,cc,ec,sys,mc,lc)
  ts:=trade.Service{DB:td,Runtime:rt};tc:=start(ts.Handle)
  g:=payment.Gateway{Merchant:mc,Trade:tc,System:sys,CashierKey:key}
@@ -148,6 +158,11 @@ func TestPaymentChainMySQL(t *testing.T){
   b,e:=io.ReadAll(resp.Body);resp.Body.Close();if e!=nil||resp.StatusCode!=200||string(b)!="success"{t.Fatal("callback not accepted",resp.StatusCode,e)}
  }
  if _,e=rt.WorkerHandle(ctx,rpcwire.Command{Action:"worker.tick"});e!=nil{t.Fatal(e)}
+ refund,e:=ts.CreateRefund(ctx,trade.CreateRefundRequest{MerchantID:1,IdempotencyKey:"ci-refund-idempotency-001",MerchantOrderNo:"CI_CHAIN_ORDER",MerchantRefundNo:"CI_REFUND_001",Amount:200,Reason:"integration test"});if e!=nil{t.Fatal(e)}
+ refundAgain,e:=ts.CreateRefund(ctx,trade.CreateRefundRequest{MerchantID:1,IdempotencyKey:"ci-refund-idempotency-001",MerchantOrderNo:"CI_CHAIN_ORDER",MerchantRefundNo:"CI_REFUND_001",Amount:200,Reason:"integration test"});if e!=nil||refund.RefundNo!=refundAgain.RefundNo{t.Fatal("refund idempotency",e)}
+ if e=rt.workRefund(ctx);e!=nil{t.Fatal(e)}
+ var refundState string;if e=td.QueryRowContext(ctx,"SELECT status FROM refund_order WHERE refund_no=?",refund.RefundNo).Scan(&refundState);e!=nil||refundState!="SUCCESS"{t.Fatal("refund not finalized",refundState,e)}
+ var refundEvent int;if e=td.QueryRowContext(ctx,"SELECT COUNT(*) FROM merchant_notify_delivery WHERE event_id=?",refund.RefundNo+":refunded").Scan(&refundEvent);e!=nil||refundEvent!=1{t.Fatal("refund notification missing",refundEvent,e)}
  for _,mid:=range []int{0,1}{
   var success,pending int64
   if e=cd.QueryRowContext(ctx,"SELECT SUM(success_amount) FROM channel_daily_quota WHERE channel_id=1 AND merchant_id=?",mid).Scan(&success);e!=nil||success!=200{t.Fatal("quota success",mid,success,e)}

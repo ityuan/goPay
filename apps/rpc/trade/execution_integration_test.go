@@ -1,6 +1,6 @@
 package trade
 import(
- "context";"database/sql";"os";"sync";"sync/atomic";"testing";"time"
+ "context";"database/sql";"os";"errors";"sync";"sync/atomic";"testing";"time"
  "github.com/go-sql-driver/mysql"
  "github.com/ityuan/goPay/apps/rpc/channel/routing"
  "github.com/ityuan/goPay/apps/rpc/trade/domain"
@@ -62,4 +62,38 @@ func TestSafeReservationRerouteOnlyOnDefinitiveRejection(t *testing.T){
  if e=db.QueryRowContext(ctx,"SELECT channel_id,status FROM pay_order WHERE biz_no=? AND attempt_no=2",v.OrderNo).Scan(&secondChannel,&secondStatus);e!=nil{t.Fatal(e)}
  if secondChannel!=1002||secondStatus!="PAYING"{t.Fatalf("second attempt channel=%d status=%s",secondChannel,secondStatus)}
  if safeReservationReject(status.Error(codes.Unavailable,"timeout"))||safeReservationReject(status.Error(codes.Aborted,"other abort")){t.Fatal("ambiguous errors must not reroute")}
+}
+
+func TestAmbiguousDispatchNeverReroutes(t *testing.T){
+ dsn:=os.Getenv("GOPAY_TEST_ADMIN_DSN");if dsn==""{t.Skip("disposable MySQL required")}
+ cfg,e:=mysql.ParseDSN(dsn);if e!=nil{t.Fatal(e)};cfg.DBName="mpay_trade"
+ db,e:=sql.Open("mysql",cfg.FormatDSN());if e!=nil{t.Fatal(e)};defer db.Close()
+ ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel()
+ v,e:=(Service{DB:db}).Create(ctx,CreateRequest{MerchantID:99904,IdempotencyKey:"ci_unknown_123456",Payment:CreatePayment{MerchantOrderNo:"CI_UNKNOWN",Subject:"Unknown",Amount:100,Currency:"CNY",PaymentMethod:"alipay",NotifyURL:"https://example.com/notify",ExpireSeconds:900}});if e!=nil{t.Fatal(e)}
+ var reroutes atomic.Int32
+ x:=Executor{DB:db,Select:func(context.Context,uint64,string,int64)(routing.Candidate,error){return routing.Candidate{ChannelID:1101,ConfigVersion:1,PluginCode:"test"},nil},
+  SelectExcluding:func(context.Context,uint64,string,int64,[]uint64)(routing.Candidate,error){reroutes.Add(1);return routing.Candidate{ChannelID:1102,ConfigVersion:1,PluginCode:"test"},nil},
+  Reserve:func(context.Context,Attempt)error{return nil},
+  Pay:func(context.Context,Attempt)(contract.Result,error){return contract.Result{},errors.New("simulated provider timeout")},
+ }
+ if _,e=x.Prepare(ctx,99904,v.OrderNo);e!=nil{t.Fatal(e)}
+ if e=x.Dispatch(ctx,v.OrderNo);status.Code(e)!=codes.Unavailable{t.Fatalf("expected unknown dispatch, got %v",e)}
+ if reroutes.Load()!=0{t.Fatal("ambiguous dispatch triggered failover")}
+ var count int;var state string
+ if e=db.QueryRowContext(ctx,"SELECT COUNT(*),MAX(status) FROM pay_order WHERE biz_no=?",v.OrderNo).Scan(&count,&state);e!=nil||count!=1||state!="UNKNOWN"{t.Fatal(count,state,e)}
+}
+func TestNoReservationRecoveryClosesWithoutQuotaOutbox(t *testing.T){
+ dsn:=os.Getenv("GOPAY_TEST_ADMIN_DSN");if dsn==""{t.Skip("disposable MySQL required")}
+ cfg,e:=mysql.ParseDSN(dsn);if e!=nil{t.Fatal(e)};cfg.DBName="mpay_trade"
+ db,e:=sql.Open("mysql",cfg.FormatDSN());if e!=nil{t.Fatal(e)};defer db.Close()
+ ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel()
+ v,e:=(Service{DB:db}).Create(ctx,CreateRequest{MerchantID:99905,IdempotencyKey:"ci_nores_1234567",Payment:CreatePayment{MerchantOrderNo:"CI_NORES",Subject:"No reserve",Amount:100,Currency:"CNY",PaymentMethod:"alipay",NotifyURL:"https://example.com/notify",ExpireSeconds:900}});if e!=nil{t.Fatal(e)}
+ x:=Executor{DB:db,Select:func(context.Context,uint64,string,int64)(routing.Candidate,error){return routing.Candidate{ChannelID:1201,ConfigVersion:1,PluginCode:"test"},nil}}
+ a,e:=x.Prepare(ctx,99905,v.OrderNo);if e!=nil{t.Fatal(e)}
+ if e=x.RecordNoReservation(ctx,a);e!=nil{t.Fatal(e)}
+ var bizState,payState string;var events int
+ if e=db.QueryRowContext(ctx,"SELECT status FROM biz_order WHERE biz_no=?",v.OrderNo).Scan(&bizState);e!=nil{t.Fatal(e)}
+ if e=db.QueryRowContext(ctx,"SELECT status FROM pay_order WHERE pay_no=?",a.PayNo).Scan(&payState);e!=nil{t.Fatal(e)}
+ if e=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM outbox_event WHERE event_id LIKE ?",a.PayNo+":%").Scan(&events);e!=nil{t.Fatal(e)}
+ if bizState!="CLOSED"||payState!="CLOSED"||events!=0{t.Fatal(bizState,payState,events)}
 }
