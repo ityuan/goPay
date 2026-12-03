@@ -78,7 +78,7 @@ func TestReconciliationCaseWorkflowMySQL(t *testing.T) {
 		"filename":"proof.pdf","mime_type":"application/pdf","byte_size":int64(128),"sha256":hex.EncodeToString(digest[:])}
 	if _,err=call("ledger.reconcile.case.add-evidence",evidence);err!=nil{t.Fatal("add evidence metadata",err)}
 	evidenceList,err:=call("ledger.reconcile.case.evidence",map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo})
-	if err!=nil || len(evidenceList.([]map[string]any))!=1 { t.Fatal("list evidence",evidenceList,err) }
+	if err!=nil || resultArrayLength(evidenceList)!=1 { t.Fatal("list evidence",evidenceList,err) }
 
 	submit:=map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo,
 		"request_key":"submit_"+suffix,"expected_version":2,"reason":"Evidence attached; request independent review"}
@@ -115,7 +115,7 @@ func TestReconciliationCaseWorkflowMySQL(t *testing.T) {
 	if err!=nil || reopened.(map[string]any)["status"]!="REOPENED" { t.Fatal("reopen",reopened,err) }
 
 	events,err:=call("ledger.reconcile.case.events",map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo})
-	if err!=nil || len(events.([]map[string]any))<7 { t.Fatal("audit event history",events,err) }
+	if err!=nil || resultArrayLength(events)<7 { t.Fatal("audit event history",events,err) }
 	var count int
 	if err=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM ledger_reconciliation_case_event WHERE case_no=?",caseNo).Scan(&count);err!=nil||count<7{t.Fatal("audit rows",count,err)}
 	var sourceState string
@@ -124,3 +124,11 @@ func TestReconciliationCaseWorkflowMySQL(t *testing.T) {
 
 type testCommand struct { Action string; Body []byte }
 func structCommand(action string, body []byte) rpcwire.Command { return rpcwire.Command{Action:action,Body:body} }
+
+func resultArrayLength(v any) int {
+	raw, err := json.Marshal(v)
+	if err != nil { return -1 }
+	var items []json.RawMessage
+	if err = json.Unmarshal(raw, &items); err != nil { return -1 }
+	return len(items)
+}
