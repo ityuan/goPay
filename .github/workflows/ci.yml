@@ -1,6 +1,12 @@
 name: GoPay CI
 on:
+  # Run from the GitHub Actions UI.
   workflow_dispatch:
+  # Allow an external program/service to request CI via the GitHub repository_dispatch API.
+  repository_dispatch:
+    types: [run-ci]
+  # Allow another GitHub Actions workflow to invoke this CI as a reusable workflow.
+  workflow_call:
 concurrency:
   group: gopay-ci-${{ github.ref }}
   cancel-in-progress: true
