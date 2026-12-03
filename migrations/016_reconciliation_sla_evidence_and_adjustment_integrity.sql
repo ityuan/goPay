@@ -36,5 +36,9 @@ CREATE TABLE IF NOT EXISTS ledger_reconciliation_alert_outbox (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 ALTER TABLE ledger_adjustment_request
+ DROP INDEX uk_adjustment_source_reversal,
+ DROP COLUMN reversal_source_journal_no,
+ ADD COLUMN reversal_source_journal_no VARCHAR(64) GENERATED ALWAYS AS (CASE WHEN adjustment_type='JOURNAL_REVERSAL' AND status<>'CANCELLED' THEN source_journal_no ELSE NULL END) STORED,
+ ADD UNIQUE KEY uk_adjustment_source_reversal(reversal_source_journal_no),
  ADD COLUMN posted_journal_no VARCHAR(64) GENERATED ALWAYS AS (CASE WHEN journal_no<>'' THEN journal_no ELSE NULL END) STORED,
  ADD UNIQUE KEY uk_adjustment_posted_journal(posted_journal_no);
