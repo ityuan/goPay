@@ -188,6 +188,13 @@ func ClamAVVersion(ctx context.Context,address string)(string,time.Time,error){
  updated,err:=time.Parse("Mon Jan _2 15:04:05 2006",strings.TrimSpace(parts[2]));if err!=nil{return value,time.Time{},fmt.Errorf("cannot parse ClamAV database timestamp: %w",err)}
  return value,updated,nil
 }
+func ClamAVHealth(ctx context.Context,address string,maxAge time.Duration)(string,time.Duration,error){
+ version,updated,err:=ClamAVVersion(ctx,address);if err!=nil{return "",0,err}
+ age:=time.Since(updated);if age<0{age=0}
+ if maxAge>0&&age>maxAge{return version,age,fmt.Errorf("ClamAV signature database is stale: %s",age.Round(time.Minute))}
+ if err=scanClamAV(ctx,address,strings.NewReader("GoPay ClamAV health probe"));err!=nil{return version,age,err}
+ return version,age,nil
+}
 func scanClamAV(ctx context.Context,address string,r io.Reader)error{
  if address==""{return errors.New("ClamAV scanner is required")}
  d:=net.Dialer{Timeout:5*time.Second};conn,err:=d.DialContext(ctx,"tcp",address);if err!=nil{return fmt.Errorf("connect ClamAV: %w",err)};defer conn.Close()
