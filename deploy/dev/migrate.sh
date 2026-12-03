@@ -63,7 +63,7 @@ if [[ "$applied_count" == "0" ]]; then
   fi
 fi
 
-for script in migrations/00[2-9]_*.sql; do
+for script in migrations/0[0-9][0-9]_*.sql; do
   [[ -f "$script" ]] || continue
   version="$(basename "$script" .sql)"
   checksum="$(sha256_file "$script")"
