@@ -172,9 +172,9 @@ func(x Executor) RecordFact(ctx context.Context,f VerifiedFact)error{
  tx,e:=x.DB.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
  var bs string
  if e=tx.QueryRowContext(ctx,"SELECT status FROM biz_order WHERE biz_no=? FOR UPDATE",biz).Scan(&bs);e!=nil{return e}
- var a Attempt;var oldTrade sql.NullString;var oldPaid sql.NullTime
- e=tx.QueryRowContext(ctx,`SELECT p.merchant_id,p.channel_id,p.amount,p.currency,p.status,p.channel_trade_no,t.paid_at FROM pay_order p
- JOIN pay_attempt_runtime t ON t.pay_no=p.pay_no WHERE p.pay_no=? FOR UPDATE`,f.PayNo).Scan(&a.MerchantID,&a.ChannelID,&a.Amount,&a.Currency,&a.State,&oldTrade,&oldPaid)
+ var a Attempt;var oldTrade sql.NullString;var oldPaid sql.NullTime;var feeBP int
+ e=tx.QueryRowContext(ctx,`SELECT p.merchant_id,p.channel_id,p.amount,p.currency,p.status,p.channel_trade_no,t.paid_at,p.fee_bp FROM pay_order p
+ JOIN pay_attempt_runtime t ON t.pay_no=p.pay_no WHERE p.pay_no=? FOR UPDATE`,f.PayNo).Scan(&a.MerchantID,&a.ChannelID,&a.Amount,&a.Currency,&a.State,&oldTrade,&oldPaid,&feeBP)
  if e!=nil{return e}
  if a.ChannelID!=f.ChannelID||a.Amount!=f.Amount||a.Currency!=f.Currency{return errors.New("provider fact mismatch")}
  paidAt:=f.PaidAt.UTC().Truncate(time.Microsecond)
@@ -198,7 +198,7 @@ func(x Executor) RecordFact(ctx context.Context,f VerifiedFact)error{
  // Durable event in the same transaction. The eventual quota consumer
  // must confirm/release by PayNo idempotently BEFORE notifying merchants.
  kind:="quota.release";if next.ConfirmQuota{kind="quota.confirm"}
- payload,e:=json.Marshal(map[string]any{"pay_no":f.PayNo,"order_no":biz,"merchant_id":a.MerchantID,"amount":a.Amount,"currency":a.Currency,"paid_at":paidAt,"state":next.State});if e!=nil{return e}
+ payload,e:=json.Marshal(map[string]any{"pay_no":f.PayNo,"order_no":biz,"merchant_id":a.MerchantID,"amount":a.Amount,"currency":a.Currency,"channel_id":a.ChannelID,"fee_bp":feeBP,"trade_no":f.TradeNo,"paid_at":paidAt,"state":next.State});if e!=nil{return e}
  if _,e=tx.ExecContext(ctx,"INSERT INTO outbox_event(event_id,event_type,payload) VALUES(?,?,?)",f.PayNo+":"+string(next.State),kind,string(payload));e!=nil{return e}
  return tx.Commit()
 }

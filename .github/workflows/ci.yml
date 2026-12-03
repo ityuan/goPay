@@ -38,6 +38,7 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/002_admin.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/003_trade.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/004_reliability_ledger.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/005_ledger_journal.sql
       - run: go mod tidy
       - run: go build ./...
       - run: go test -race ./...

@@ -18,10 +18,10 @@ import(
 type Runtime struct{
  DB *sql.DB
  Executor Executor
- Channel,Execution,System,Merchant rpcwire.Client
+ Channel,Execution,System,Merchant,Ledger rpcwire.Client
 }
-func NewRuntime(db *sql.DB,channel,execution,system,merchant rpcwire.Client)*Runtime{
- rt:=&Runtime{DB:db,Channel:channel,Execution:execution,System:system,Merchant:merchant}
+func NewRuntime(db *sql.DB,channel,execution,system,merchant rpcwire.Client,ledger ...rpcwire.Client)*Runtime{
+ rt:=&Runtime{DB:db,Channel:channel,Execution:execution,System:system,Merchant:merchant};if len(ledger)>0{rt.Ledger=ledger[0]}
  rt.Executor=Executor{DB:db,
  Select:func(ctx context.Context,mid uint64,method string,amount int64)(routing.Candidate,error){
   var v routing.Candidate

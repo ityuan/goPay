@@ -107,7 +107,8 @@ func TestPaymentChainMySQL(t *testing.T){
  })
  cs:=Service{DB:cd,Key:key,Merchant:mc,System:sys,testTransport:transport}
  cc,ec:=start(cs.Handle),start(cs.Execute)
- rt:=trade.NewRuntime(td,cc,ec,sys,mc)
+ lc:=start(func(_ context.Context,c rpcwire.Command)(any,error){if c.Action=="ledger.post-payment"{return map[string]string{"status":"POSTED"},nil};return nil,fmt.Errorf("unexpected ledger action %s",c.Action)})
+ rt:=trade.NewRuntime(td,cc,ec,sys,mc,lc)
  ts:=trade.Service{DB:td,Runtime:rt};tc:=start(ts.Handle)
  g:=payment.Gateway{Merchant:mc,Trade:tc,System:sys,CashierKey:key}
  server:=httptest.NewServer(g);defer server.Close()

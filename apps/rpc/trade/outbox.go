@@ -2,6 +2,9 @@ package trade
 import("context";"database/sql";"encoding/json";"time";"errors")
 type QuotaEvent struct{
  PayNo string `json:"pay_no"`
+ ChannelID uint64 `json:"channel_id"`
+ FeeBP int `json:"fee_bp"`
+ TradeNo string `json:"trade_no"`
  OrderNo string `json:"order_no"`
  MerchantID uint64 `json:"merchant_id"`
  Amount int64 `json:"amount"`
@@ -22,7 +25,15 @@ func(rt *Runtime) workOutbox(ctx context.Context)error{
  action:="exec.release";body:=map[string]any{"pay_no":v.PayNo,"reason":"verified terminal payment fact"}
  if kind=="quota.confirm"{action="exec.confirm";body=map[string]any{"pay_no":v.PayNo,"paid_at":v.PaidAt}}
  var result struct{Status string}
- callCtx,cancel:=context.WithTimeout(ctx,8*time.Second);e=rt.Execution.Call(callCtx,action,body,&result);cancel()
+ callCtx,cancel:=context.WithTimeout(ctx,8*time.Second)
+ if kind=="quota.confirm"{
+  if rt.Ledger.Conn==nil{e=errors.New("ledger service unavailable")}else{
+   var posted struct{Status string}
+   e=rt.Ledger.Call(callCtx,"ledger.post-payment",map[string]any{"pay_no":v.PayNo,"biz_no":v.OrderNo,"merchant_id":v.MerchantID,"channel_id":v.ChannelID,"amount":v.Amount,"currency":v.Currency,"fee_bp":v.FeeBP,"provider_trade_no":v.TradeNo,"paid_at":v.PaidAt},&posted)
+   if e==nil&&posted.Status!="POSTED"{e=errors.New("ledger posting not confirmed")}
+  }
+ }
+ if e==nil{e=rt.Execution.Call(callCtx,action,body,&result)};cancel()
  if e==nil&&kind=="quota.confirm"&&result.Status!="CONFIRMED"{e=errors.New("quota not confirmed")}
  if e==nil&&kind=="quota.release"&&result.Status!="RELEASED"&&result.Status!="CONFIRMED"{e=errors.New("quota not released")}
  if e!=nil{
