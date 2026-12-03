@@ -81,3 +81,14 @@ CI 还运行 Go race detector、前端构建和 Migration 002–016 的干净安
 - 进行 MySQL 故障注入、死锁/锁等待、响应丢失和高并发压力测试。
 - 完成生产 S3 备份恢复演练、病毒扫描监控、告警接收端和密钥轮换。
 - 生产启用前须有独立会计验收；不得通过后台 SQL 手工修改余额。
+
+
+## 生产化财务控制（Migration 017）
+
+- 调账金额达到控制策略阈值时，审批者必须同时具有基础审批权限和 high-value 权限；阈值保存在 ledger_adjustment_control_policy。
+- ledger_adjustment_account_policy 按 ASSET/LIABILITY/EQUITY/REVENUE/EXPENSE 配置科目级权限。创建、修改、提交和过账阶段都会重新检查科目策略。
+- 过账事务锁定当前会计期间；当前日期没有 OPEN 期间时拒绝过账。期间创建、关账和重开均保留财务控制审计事件。
+- 日终 Worker 按币种生成 trial balance 快照，借贷累计额不平衡时快照标记 FAILED。报告读取快照，不把实时余额冒充历史日终余额。
+- adjustment.audit-export 输出最多 90 天、5000 条 CSV 审计事件，并对电子表格公式前缀转义。
+
+MySQL 故障注入测试会在 Journal Entry 插入时通过触发器制造失败，确认事务回滚后申请仍为 APPROVED 且没有残留 Journal；清除故障后重试成功，并再次用相同幂等键模拟响应丢失重试，确认返回相同 Journal。高金额审批、收入科目权限、会计期间、快照和审计导出也纳入集成测试。
