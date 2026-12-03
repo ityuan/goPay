@@ -6,7 +6,8 @@ import {api,has,type Identity} from '../api'
 type Line={account_id:number;direction:'DEBIT'|'CREDIT';amount:number;currency:string;memo:string}
 type Adjustment={adjustment_no:string;adjustment_type:string;source_journal_no:string;case_no:string;currency:string;total_amount:number;reason:string;status:string;maker_id:string;checker_id:string;journal_no:string;version:number;created_at:string;lines:Line[]}
 const props=defineProps<{identity:Identity}>()
-type Report={total:number;draft:number;pending_approval:number;approved:number;rejected:number;posted:number;cancelled:number;posted_amount:number;posted_reversals:number;oldest_pending_minutes:number}\nconst rows=ref<Adjustment[]>([]),report=ref<Report|null>(null),selected=ref<Adjustment|null>(null),loading=ref(false),busy=ref(false),error=ref('')
+type Report={total:number;draft:number;pending_approval:number;approved:number;rejected:number;posted:number;cancelled:number;posted_amount:number;posted_reversals:number;oldest_pending_minutes:number}
+const rows=ref<Adjustment[]>([]),report=ref<Report|null>(null),selected=ref<Adjustment|null>(null),loading=ref(false),busy=ref(false),error=ref('')
 const type=ref('MANUAL_ADJUSTMENT'),source=ref(''),caseNo=ref(''),reason=ref(''),currency=ref('CNY'),amount=ref<number|null>(null)
 const debitAccount=ref<number|null>(null),creditAccount=ref<number|null>(null),decisionNote=ref('')
 const canCreate=computed(()=>has(props.identity,'ledger:adjustment:create'))
