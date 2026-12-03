@@ -1,4 +1,6 @@
-undefined
+# 支付开发与开放 API
+
+当前 main 的支付执行、可信事实、Outbox、Worker、退款及通知链路以 [交易执行与恢复链路](payment-execution.md) 为准。本文保留开放 API、通道适配器和商户联调约束；真实商户支付与退款验收仍留待本地运行时。
 
 ## 第四阶段：安全重选与恢复（migration 004）
 - 只有通道私有 RPC 明确返回 `codes.Aborted / reservation rejected before hold` 时，才将当前尝试标记为本地拒绝，并排除已拒绝通道创建下一尝试（最多 3 次）。超时、内部错误、RPC 不可达、SQL commit 结果不明、任何 DISPATCHING 之后状态均禁止换通道。
