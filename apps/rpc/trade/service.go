@@ -4,11 +4,13 @@ import("context";"database/sql";"time"
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
-type Service struct{DB *sql.DB}
+type Service struct{DB *sql.DB; Runtime *Runtime}
 type BizRow struct{BizNo string `json:"biz_no"`;MerchantID uint64 `json:"merchant_id"`;MerchantOrderNo string `json:"merchant_order_no"`;Amount int64 `json:"amount"`;Currency string `json:"currency"`;Status string `json:"status"`;CreatedAt time.Time `json:"created_at"`}
 type PayRow struct{PayNo string `json:"pay_no"`;BizNo string `json:"biz_no"`;MerchantID uint64 `json:"merchant_id"`;ChannelID uint64 `json:"channel_id"`;Attempt int `json:"attempt_no"`;Amount int64 `json:"amount"`;Currency string `json:"currency"`;Status string `json:"status"`;ChannelTradeNo *string `json:"channel_trade_no"`;CreatedAt time.Time `json:"created_at"`}
 func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
+ case "provider.callback":
+  if s.Runtime==nil{return nil,status.Error(codes.Unavailable,"execution unavailable")};return s.Runtime.Callback(ctx,c.Body)
  case "open.create":return s.create(ctx,c.Body)
  case "open.query":return s.query(ctx,c.Body)
  case "bizorder.list":

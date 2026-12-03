@@ -38,7 +38,7 @@ func Apply(from State,event Event)(Transition,error){
   case Failed,Closed:return Transition{State:Succeeded,LateSuccess:true,ConfirmQuota:true},nil
   case Succeeded:return Transition{State:Succeeded},nil}
  case VerifiedFailure:if from==Dispatching||from==Paying||from==Unknown{return Transition{State:Failed,ReleaseQuota:true},nil};if from==Failed{return Transition{State:Failed},nil}
- case VerifiedClosed:if from==Dispatching||from==Paying||from==Unknown{return Transition{State:Closed,ReleaseQuota:true},nil};if from==Closed{return Transition{State:Closed},nil}
+ case VerifiedClosed:if from==Created||from==Reserved||from==Dispatching||from==Paying||from==Unknown{return Transition{State:Closed,ReleaseQuota:true},nil};if from==Closed{return Transition{State:Closed},nil}
  }
  return invalid()
 }

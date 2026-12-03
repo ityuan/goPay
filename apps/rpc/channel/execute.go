@@ -38,7 +38,7 @@ var execNo=regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 type executionSnapshot struct{
  Order contract.ScanOrder
  Code,Plugin,Cipher,Callback string
- Started bool
+ Phase int
 }
 func(s Service) paymentSettings(ctx context.Context)(bool,string,error){
  var items []struct{Key string `json:"key"`;Value json.RawMessage `json:"value"`}
@@ -86,7 +86,7 @@ func(s Service) reserveExecution(ctx context.Context,r ExecRequest)(any,error){
 }
 func(s Service) loadExecution(ctx context.Context,no string)(executionSnapshot,error){
  var v executionSnapshot;v.Order.PayNo=no
- e:=s.DB.QueryRowContext(ctx,"SELECT amount,currency,subject,expires_at,channel_code,plugin_code,config_cipher,callback_url,pay_started FROM channel_payment_execution WHERE pay_no=?",no).Scan(&v.Order.Amount,&v.Order.Currency,&v.Order.Subject,&v.Order.ExpiresAt,&v.Code,&v.Plugin,&v.Cipher,&v.Callback,&v.Started)
+ e:=s.DB.QueryRowContext(ctx,"SELECT amount,currency,subject,expires_at,channel_code,plugin_code,config_cipher,callback_url,pay_started FROM channel_payment_execution WHERE pay_no=?",no).Scan(&v.Order.Amount,&v.Order.Currency,&v.Order.Subject,&v.Order.ExpiresAt,&v.Code,&v.Plugin,&v.Cipher,&v.Callback,&v.Phase)
  return v,notFound(e,"execution")
 }
 func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
@@ -116,7 +116,20 @@ func(s Service) Execute(ctx context.Context,c rpcwire.Command)(any,error){
  if c.Action=="exec.confirm"||c.Action=="exec.release"{
   zone,e:=s.businessZone(ctx);if e!=nil{return nil,e};store:=repository.QuotaStore{DB:s.DB,Zone:zone}
   if c.Action=="exec.confirm"{return store.Confirm(ctx,r.PayNo,r.PaidAt)}
-  return store.Release(ctx,r.PayNo,r.Reason)
+  result,e:=store.Release(ctx,r.PayNo,r.Reason)
+  if e!=nil&&errors.Is(e,repository.ErrConflict){
+   var state string
+   if x:=s.DB.QueryRowContext(ctx,"SELECT status FROM channel_quota_reservation WHERE pay_no=?",r.PayNo).Scan(&state);x==nil&&state=="CONFIRMED"{return map[string]string{"Status":"CONFIRMED"},nil}
+  }
+  return result,e
+ }
+ if c.Action=="exec.close"&&v.Phase!=1{
+  // Fence any future send atomically. This is definitive evidence of no
+  // upstream call only when the channel-side dispatch CAS never succeeded.
+  res,e:=s.DB.ExecContext(ctx,"UPDATE channel_payment_execution SET pay_started=2 WHERE pay_no=? AND pay_started=0",r.PayNo)
+  if e!=nil{return nil,e};n,e:=res.RowsAffected();if e!=nil{return nil,e}
+  if n==1||v.Phase==2{return contract.Result{Status:contract.Closed,Amount:v.Order.Amount,Currency:v.Order.Currency},nil}
+  v,e=s.loadExecution(ctx,r.PayNo);if e!=nil{return nil,e}
  }
  a,e:=s.adapter(v);if e!=nil{return nil,e}
  switch c.Action{
@@ -127,14 +140,14 @@ func(s Service) Execute(ctx context.Context,c rpcwire.Command)(any,error){
   if e!=nil{return nil,e};count,e:=res.RowsAffected();if e!=nil{return nil,e};if count!=1{return nil,status.Error(codes.FailedPrecondition,"dispatch already attempted; query original payment")}
   return a.Precreate(ctx,v.Order)
  case "exec.query":
-  if !v.Started{return nil,status.Error(codes.FailedPrecondition,"upstream dispatch not started")}
+  if v.Phase!=1{return nil,status.Error(codes.FailedPrecondition,"upstream dispatch not started")}
   return a.QueryOrder(ctx,v.Order)
  case "exec.close":
-  if !v.Started{return nil,status.Error(codes.FailedPrecondition,"upstream dispatch not started")}
+  if v.Phase!=1{return nil,status.Error(codes.FailedPrecondition,"upstream dispatch not started")}
   if e=a.CloseOrder(ctx,v.Order);e!=nil{return nil,e}
   return a.QueryOrder(ctx,v.Order) // acknowledgement alone is not terminal evidence
  case "exec.callback":
-  if !v.Started{return nil,status.Error(codes.FailedPrecondition,"upstream dispatch not started")}
+  if v.Phase!=1{return nil,status.Error(codes.FailedPrecondition,"upstream dispatch not started")}
   return a.Callback(v.Order,r.Headers,r.Body)
  default:return nil,status.Error(codes.Unimplemented,"unknown execution action")
  }

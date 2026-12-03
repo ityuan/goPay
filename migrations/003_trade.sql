@@ -63,3 +63,27 @@ CREATE TABLE IF NOT EXISTS channel_payment_execution (
  pay_started TINYINT NOT NULL DEFAULT 0,
  FOREIGN KEY(pay_no) REFERENCES channel_quota_reservation(pay_no)
 );
+
+USE mpay_trade;
+CREATE TABLE IF NOT EXISTS trade_work_schedule (
+ biz_no VARCHAR(64) PRIMARY KEY,
+ next_at DATETIME(6) NOT NULL,
+ KEY idx_due(next_at)
+);
+CREATE TABLE IF NOT EXISTS outbox_retry (
+ event_id VARCHAR(64) PRIMARY KEY,
+ next_at DATETIME(6) NOT NULL, attempts INT UNSIGNED NOT NULL DEFAULT 0,
+ KEY idx_due(next_at)
+);
+CREATE TABLE IF NOT EXISTS merchant_notify_delivery (
+ event_id VARCHAR(64) PRIMARY KEY,
+ merchant_id BIGINT UNSIGNED NOT NULL,
+ biz_no VARCHAR(64) NOT NULL,
+ notify_url VARCHAR(2048) NOT NULL,
+ payload JSON NOT NULL,
+ state ENUM('PENDING','SUCCESS','EXHAUSTED') NOT NULL DEFAULT 'PENDING',
+ attempts INT UNSIGNED NOT NULL DEFAULT 0,
+ next_at DATETIME(6) NOT NULL,
+ last_http_status INT NOT NULL DEFAULT 0,
+ KEY idx_notify_due(state,next_at)
+);

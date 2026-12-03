@@ -38,7 +38,8 @@ func header(r *http.Request,k string)string{v:=r.Header.Values(k);if len(v)!=1{r
 func(g Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if r.URL.Path=="/health/live"&&r.Method=="GET"{write(w,200,map[string]string{"service":"payment-api"},"success");return}
  path:=r.URL.Path
- create:=r.Method=="POST"&&path=="/open/v1/payments"
+ if r.Method=="POST"&&strings.HasPrefix(path,"/callback/v1/")&&strings.Count(path,"/")==3&&openauth.ValidPath(path)&&r.URL.EscapedPath()==path&&r.URL.RawQuery==""{g.callback(w,r);return}
+ create:r.Method=="POST"&&path=="/open/v1/payments"
  query:=r.Method=="GET"&&strings.HasPrefix(path,"/open/v1/payments/")&&strings.Count(path,"/")==4
  if !create&&!query||!openauth.ValidPath(path)||r.URL.EscapedPath()!=path||r.URL.RawQuery!=""{write(w,404,nil,"not found");return}
  if create{ct,_,e:=mime.ParseMediaType(r.Header.Get("Content-Type"));if e!=nil||ct!="application/json"{write(w,415,nil,"JSON required");return}}
