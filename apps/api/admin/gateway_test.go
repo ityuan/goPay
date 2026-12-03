@@ -23,3 +23,15 @@ func TestReconciliationRBACAndTrustedOperatorInjection(t *testing.T) {
 	if root["actor_id"]!="admin_1" { t.Fatal("root actor id not injected") }
 	foundRootCaseAdmin:=false;for _,p:=range root["permissions"].([]string){if p=="ledger.reconcile.case.admin"{foundRootCaseAdmin=true}};if !foundRootCaseAdmin { t.Fatal("root case admin permission missing") }
 }
+
+func TestLedgerOperationalRoutesArePermissionGated(t *testing.T) {
+ reader := system.Identity{Permissions: []string{"ledger:account:read", "ledger:journal:read", "ledger:settlement:read", "ledger:payout:read"}}
+ for _, action := range []string{"ledger.balance", "ledger.journal.list", "ledger.reconcile.list", "ledger.reconcile.items", "ledger.merchant-payout.list"} {
+  route, ok := routes[action]
+  if !ok { t.Fatalf("missing operational route %s", action) }
+  if !permitted(reader, route) { t.Fatalf("read permission denied for %s", action) }
+ }
+ if permitted(reader, routes["ledger.settlement.post"]) { t.Fatal("read-only operator may post settlement") }
+ if permitted(reader, routes["ledger.merchant-payout.confirm"]) { t.Fatal("read-only operator may confirm payout") }
+ if permitted(reader, routes["ledger.merchant-payout.prepare"]) { t.Fatal("read-only operator may prepare payout") }
+}
