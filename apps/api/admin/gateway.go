@@ -74,7 +74,8 @@ var routes=map[string]Route{
 }
 type Gateway struct{
  Clients map[string]rpcwire.Client
- EvidenceRoot string
+ EvidenceStore EvidenceObjectStore
+ ClamAVAddress string
  mu sync.Mutex
  loginWindow time.Time
  loginCount int
