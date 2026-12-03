@@ -123,6 +123,17 @@ func TestConcurrentRefundIdempotencyAndAmountReservation(t *testing.T) {
 		}
 	}
 
+	conflictingRetry := same
+	conflictingRetry.Amount = 101
+	if _, err = svc.CreateRefund(ctx, conflictingRetry); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("changed refund payload reused idempotency key: %v", err)
+	}
+	conflictingNumber := same
+	conflictingNumber.IdempotencyKey = "ci_refund_other_key_123"
+	if _, err = svc.CreateRefund(ctx, conflictingNumber); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("merchant refund number reused with another idempotency key: %v", err)
+	}
+
 	// Two concurrent 600-cent refunds cannot both reserve against the 900
 	// cents remaining after the first 100-cent refund.
 	requests := []CreateRefundRequest{
