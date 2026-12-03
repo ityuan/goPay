@@ -58,7 +58,7 @@ func TestPaymentChainMySQL(t *testing.T){
  }
  md:=clone("merchant",[]string{"merchant","merchant_api_credential","merchant_api_nonce","merchant_credential_policy"})
  cd:=clone("channel",[]string{"payment_method","payment_channel","channel_group","channel_group_item","merchant_payment_config","merchant_payment_channel","channel_daily_quota","channel_pending_quota","channel_quota_reservation","channel_payment_execution","channel_payment_trust_snapshot","channel_provider_trust_key","channel_route_cursor"})
- td:=clone("trade",[]string{"biz_order","biz_order_request","open_idempotency","pay_order","pay_attempt_runtime","outbox_event","outbox_retry","trade_exception","trade_work_schedule","merchant_notify_delivery","pay_state_event","provider_callback_audit","merchant_notify_attempt","refund_order","refund_idempotency","refund_idempotency_lock","outbox_retry_detail","outbox_dead_letter"})
+ td:=clone("trade",[]string{"biz_order","biz_order_request","open_idempotency","pay_order","pay_attempt_runtime","outbox_event","outbox_retry","trade_exception","trade_work_schedule","merchant_notify_delivery","pay_state_event","provider_callback_audit","merchant_notify_attempt","pay_query_audit","refund_order","refund_idempotency","refund_idempotency_lock","outbox_retry_detail","outbox_dead_letter"})
  key:=[]byte("0123456789abcdef0123456789abcdef")
  start:=func(h rpcwire.Handler)rpcwire.Client{
   t.Helper();l,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{t.Fatal(e)}
@@ -161,6 +161,9 @@ func TestPaymentChainMySQL(t *testing.T){
  var successes int;if e=td.QueryRowContext(ctx,"SELECT COUNT(*) FROM pay_state_event WHERE pay_no=? AND to_state='SUCCESS'",a.PayNo).Scan(&successes);e!=nil||successes!=1{t.Fatal("payment state audit",successes,e)}
  workerResult,e:=rt.WorkerHandle(ctx,rpcwire.Command{Action:"worker.tick"});if e!=nil{t.Fatal(e)}
  if detail,ok:=workerResult.(map[string]any);ok{if categories,ok:=detail["retry_categories"].([]string);ok{for _,category:=range categories{if category=="outbox"{t.Fatalf("outbox worker failed during payment confirmation: %v",detail)}}}}
+ var state string;var attempts int
+ if e=td.QueryRowContext(ctx,"SELECT state,attempts FROM merchant_notify_delivery WHERE biz_no=?",biz).Scan(&state,&attempts);e!=nil||state!="PENDING"||attempts!=1{t.Fatal("notification retry",state,attempts,e)}
+ var attemptAudit int;if e=td.QueryRowContext(ctx,"SELECT COUNT(*) FROM merchant_notify_attempt a JOIN merchant_notify_delivery d ON d.event_id=a.event_id WHERE d.biz_no=?",biz).Scan(&attemptAudit);e!=nil||attemptAudit!=1{t.Fatal("notification attempt audit",attemptAudit,e)}
  refund,e:=ts.CreateRefund(ctx,trade.CreateRefundRequest{MerchantID:1,IdempotencyKey:"ci-refund-idempotency-001",MerchantOrderNo:"CI_CHAIN_ORDER",MerchantRefundNo:"CI_REFUND_001",Amount:200,Reason:"integration test"});if e!=nil{t.Fatal(e)}
  refundAgain,e:=ts.CreateRefund(ctx,trade.CreateRefundRequest{MerchantID:1,IdempotencyKey:"ci-refund-idempotency-001",MerchantOrderNo:"CI_CHAIN_ORDER",MerchantRefundNo:"CI_REFUND_001",Amount:200,Reason:"integration test"});if e!=nil||refund.RefundNo!=refundAgain.RefundNo{t.Fatal("refund idempotency",e)}
  if _,e=rt.WorkerHandle(ctx,rpcwire.Command{Action:"worker.tick"});e!=nil{t.Fatal(e)}
@@ -171,7 +174,4 @@ func TestPaymentChainMySQL(t *testing.T){
   if e=cd.QueryRowContext(ctx,"SELECT SUM(success_amount) FROM channel_daily_quota WHERE channel_id=1 AND merchant_id=?",mid).Scan(&success);e!=nil||success!=200{t.Fatal("quota success",mid,success,e)}
   if e=cd.QueryRowContext(ctx,"SELECT pending_amount FROM channel_pending_quota WHERE channel_id=1 AND merchant_id=?",mid).Scan(&pending);e!=nil||pending!=0{t.Fatal("quota pending",mid,pending,e)}
  }
- var state string;var attempts int
- if e=td.QueryRowContext(ctx,"SELECT state,attempts FROM merchant_notify_delivery WHERE biz_no=?",biz).Scan(&state,&attempts);e!=nil||state!="PENDING"||attempts!=1{t.Fatal("notification retry",state,attempts,e)}
- var attemptAudit int;if e=td.QueryRowContext(ctx,"SELECT COUNT(*) FROM merchant_notify_attempt a JOIN merchant_notify_delivery d ON d.event_id=a.event_id WHERE d.biz_no=?",biz).Scan(&attemptAudit);e!=nil||attemptAudit!=1{t.Fatal("notification attempt audit",attemptAudit,e)}
 }
