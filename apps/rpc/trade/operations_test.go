@@ -21,3 +21,19 @@ func TestNotificationRetryIdentifiers(t *testing.T) {
  if !notifyActorPattern.MatchString("admin_42") {t.Fatal("valid actor ID rejected")}
  if notifyActorPattern.MatchString("browser_supplied") {t.Fatal("untrusted actor ID accepted")}
 }
+
+func TestNormalizeOrderListQuery(t *testing.T) {
+ allowed:=map[string]bool{"SUCCESS":true,"CREATED":true}
+ valid:=[]byte(`{"status":"SUCCESS","limit":50,"from_date":"2026-01-01","to_date":"2026-01-31"}`)
+ q,from,to,err:=normalizeOrderListQuery(valid,allowed)
+ if err!=nil||q.Limit!=50||from.IsZero()||to.IsZero(){t.Fatalf("valid query rejected: %#v %v",q,err)}
+ for _,raw:=range [][]byte{
+  []byte(`{"status":"NOT_A_STATE"}`),
+  []byte(`{"limit":501}`),
+  []byte(`{"before_no":"B123"}`),
+  []byte(`{"before_created_at":"2026-01-01T00:00:00Z"}`),
+  []byte(`{"from_date":"2025-01-01","to_date":"2026-12-31"}`),
+ }{
+  if _,_,_,err=normalizeOrderListQuery(raw,allowed);err==nil{t.Errorf("invalid query accepted: %s",raw)}
+ }
+}
