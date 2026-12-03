@@ -37,10 +37,10 @@ func boolInt(v bool)int{if v{return 1};return 0}
 func check(ctx context.Context,store interface{HealthCheck(context.Context)error},clamAddr string)error{
  if err:=store.HealthCheck(ctx);err!=nil{s3Healthy.Store(false);return fmt.Errorf("S3: %w",err)}
  s3Healthy.Store(true)
- version,updated,err:=admin.ClamAVVersion(ctx,clamAddr)
- if err!=nil{clamHealthy.Store(false);return fmt.Errorf("ClamAV version: %w",err)}
- age:=time.Since(updated);if age<0{age=0};clamDBAge.Store(int64(age.Seconds()))
- if age>72*time.Hour{clamHealthy.Store(false);return fmt.Errorf("ClamAV database is stale (%s; %s)",age.Round(time.Minute),version)}
+ version,age,err:=admin.ClamAVHealth(ctx,clamAddr,72*time.Hour)
+ if err!=nil{clamHealthy.Store(false);clamDBAge.Store(int64(age.Seconds()));return fmt.Errorf("ClamAV health: %w",err)}
+ clamDBAge.Store(int64(age.Seconds()))
+ _=version
  clamHealthy.Store(true);lastCheck.Store(time.Now().Unix());return nil
 }
 func main(){
