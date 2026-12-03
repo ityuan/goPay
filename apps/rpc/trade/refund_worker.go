@@ -4,8 +4,8 @@ import(
  "database/sql"
  "encoding/json"
  "errors"
- "net/http"
  "time"
+ "github.com/ityuan/goPay/apps/rpc/trade/domain"
  "github.com/ityuan/goPay/pkg/payment/contract"
 )
 func(rt *Runtime) workRefund(ctx context.Context)error{
@@ -24,7 +24,6 @@ func(rt *Runtime) workRefund(ctx context.Context)error{
   var notifyURL string
   if e=rt.DB.QueryRowContext(ctx,"SELECT notify_url FROM biz_order_request WHERE biz_no=? AND merchant_id=?",biz,mid).Scan(&notifyURL);e!=nil{return e}
   action:="exec.refund.create";if state=="PROCESSING"||state=="UNKNOWN"{action="exec.refund.query"}
-  ro:=contract.RefundOrder{RefundNo:no,Amount:amount,Currency:currency,Reason:reason,NotifyURL:notifyURL}
   var result contract.RefundResult
   call,cancel:=context.WithTimeout(ctx,15*time.Second)
   e=rt.Execution.Call(call,action,map[string]any{"pay_no":pay,"refund_no":no,"amount":amount,"reason":reason,"notify_url":notifyURL},&result);cancel()
@@ -63,6 +62,3 @@ func(rt *Runtime) retryRefund(ctx context.Context,no,state string,cause error)er
  _,e:=rt.DB.ExecContext(ctx,"UPDATE refund_order SET status=?,next_at=TIMESTAMPADD(SECOND,30,UTC_TIMESTAMP(6)),last_error=? WHERE refund_no=?",state,message,no)
  if e!=nil{return e};return cause
 }
-var _=http.MethodPost
-var _=json.Valid
-var _=fmt.Sprint
