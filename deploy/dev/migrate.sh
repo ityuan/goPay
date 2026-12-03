@@ -70,6 +70,24 @@ for script in migrations/00[2-8]_*.sql; do
     continue
   fi
 
+  # Do not replay a non-idempotent legacy migration if its DDL exists but
+  # its version row is missing (for example, after an interrupted old run).
+  marker_count="0"
+  case "$version" in
+    002_admin) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_system' AND table_name='sys_admin'")" ;;
+    003_trade) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_merchant' AND table_name='merchant_api_nonce'")" ;;
+    004_reliability_ledger) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_trade' AND table_name='pay_attempt_runtime' AND column_name='reservation_rejected'")" ;;
+    005_ledger_journal) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_journal' AND column_name='provider_trade_no'")" ;;
+    006_refunds) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_trade' AND table_name='refund_order'")" ;;
+    007_merchant_payout) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name='ledger_merchant_payout_batch'")" ;;
+    008_ledger_identity_and_payout_reference) : ;; # This migration is explicitly resumable.
+  esac
+  if [[ "$marker_count" != "0" ]]; then
+    echo "Migration $version has unrecorded schema changes; refusing to replay it." >&2
+    echo "Inspect the schema and migration file, then repair the migration record manually." >&2
+    exit 1
+  fi
+
   echo "Applying $version..."
   apply_sql "$script"
   mysql_query "INSERT INTO mpay_system.schema_migrations(version,checksum) VALUES('$version','$checksum')"
