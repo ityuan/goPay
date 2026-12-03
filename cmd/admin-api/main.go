@@ -24,6 +24,6 @@ func main(){
  ledgerKey,e:=bootstrap.Key(*ledgerKeyPath);if e!=nil{log.Fatal(e)}
  ledgerClient,e:=rpcwire.Dial(*ledger,ledgerKey);if e!=nil{log.Fatal(e)};defer ledgerClient.Conn.Close();clients["ledger"]=ledgerClient
  // Explicit HTTP limits and no request-body logging (credentials).
- s:=http.Server{Addr:*addr,Handler:&admin.Gateway{Clients:clients,EvidenceRoot:*evidenceDir},ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:20*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16*1024}
+ s:=http.Server{Addr:*addr,Handler:&admin.Gateway{Clients:clients,EvidenceRoot:*evidenceDir},ReadHeaderTimeout:5*time.Second,ReadTimeout:90*time.Second,WriteTimeout:90*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16*1024}
  log.Fatal(s.ListenAndServe())
 }
