@@ -120,7 +120,7 @@ func TestPaymentChainMySQL(t *testing.T){
  lc:=start(func(_ context.Context,c rpcwire.Command)(any,error){if c.Action=="ledger.post-payment"||c.Action=="ledger.post-refund"{return map[string]string{"status":"POSTED"},nil};return nil,fmt.Errorf("unexpected ledger action %s",c.Action)})
  rt:=trade.NewRuntime(td,cc,ec,sys,mc,lc)
  ts:=trade.Service{DB:td,Runtime:rt};tc:=start(ts.Handle)
- g:=payment.Gateway{Merchant:mc,Trade:tc,System:sys,CashierKey:key}
+ g:=payment.Gateway{Merchant:mc,Trade:tc,System:sys,Channel:cc,CashierKey:key}
  server:=httptest.NewServer(g);defer server.Close()
  client:=server.Client();client.Timeout=15*time.Second
  body:=[]byte(`{"merchant_order_no":"CI_CHAIN_ORDER","subject":"Test","amount":200,"currency":"CNY","payment_method":"alipay","notify_url":"https://127.0.0.1/notify","expire_seconds":900}`)
@@ -157,6 +157,8 @@ func TestPaymentChainMySQL(t *testing.T){
   resp,e=client.Post(server.URL+"/callback/v1/"+a.PayNo,"application/x-www-form-urlencoded",strings.NewReader(form.Encode()));if e!=nil{t.Fatal(e)}
   b,e:=io.ReadAll(resp.Body);resp.Body.Close();if e!=nil||resp.StatusCode!=200||string(b)!="success"{t.Fatal("callback not accepted",resp.StatusCode,e)}
  }
+ var callbacks int;if e=td.QueryRowContext(ctx,"SELECT COUNT(*) FROM provider_callback_audit WHERE pay_no=? AND outcome='ACCEPTED'",a.PayNo).Scan(&callbacks);e!=nil||callbacks!=2{t.Fatal("callback audit missing",callbacks,e)}
+ var successes int;if e=td.QueryRowContext(ctx,"SELECT COUNT(*) FROM pay_state_event WHERE pay_no=? AND to_state='SUCCESS'",a.PayNo).Scan(&successes);e!=nil||successes!=1{t.Fatal("payment state audit",successes,e)}
  workerResult,e:=rt.WorkerHandle(ctx,rpcwire.Command{Action:"worker.tick"});if e!=nil{t.Fatal(e)}
  if detail,ok:=workerResult.(map[string]any);ok{if categories,ok:=detail["retry_categories"].([]string);ok{for _,category:=range categories{if category=="outbox"{t.Fatalf("outbox worker failed during payment confirmation: %v",detail)}}}}
  refund,e:=ts.CreateRefund(ctx,trade.CreateRefundRequest{MerchantID:1,IdempotencyKey:"ci-refund-idempotency-001",MerchantOrderNo:"CI_CHAIN_ORDER",MerchantRefundNo:"CI_REFUND_001",Amount:200,Reason:"integration test"});if e!=nil{t.Fatal(e)}
@@ -171,4 +173,5 @@ func TestPaymentChainMySQL(t *testing.T){
  }
  var state string;var attempts int
  if e=td.QueryRowContext(ctx,"SELECT state,attempts FROM merchant_notify_delivery WHERE biz_no=?",biz).Scan(&state,&attempts);e!=nil||state!="PENDING"||attempts!=1{t.Fatal("notification retry",state,attempts,e)}
+ var attemptAudit int;if e=td.QueryRowContext(ctx,"SELECT COUNT(*) FROM merchant_notify_attempt a JOIN merchant_notify_delivery d ON d.event_id=a.event_id WHERE d.biz_no=?",biz).Scan(&attemptAudit);e!=nil||attemptAudit!=1{t.Fatal("notification attempt audit",attemptAudit,e)}
 }

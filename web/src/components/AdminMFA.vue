@@ -6,7 +6,7 @@ const emit=defineEmits<{reauth:[]}>()
 const state=ref<{enabled:boolean;recovery_remaining:number}|null>(null),secret=ref(''),password=ref(''),factor=ref(''),codes=ref<string[]>([]),busy=ref(false),error=ref(''),changed=ref(false)
 let disposed=false
 const uri=computed(()=>secret.value?'otpauth://totp/GoPay%20Admin?secret='+encodeURIComponent(secret.value)+'&issuer=GoPay&algorithm=SHA1&digits=6&period=30':'')
-async function load(){busy.value=true;try{state.value=await api('mfa.status')}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
+async function load(){busy.value=true;try{state.value=await api<{enabled:boolean;recovery_remaining:number}>('mfa.status')}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
 async function run(action:'begin'|'confirm'|'disable'){if(busy.value||!password.value)return;busy.value=true;error.value='';try{const r=await api<{secret?:string;recovery_codes?:string[]}>('mfa.'+action,{password:password.value,factor:factor.value.trim()});if(disposed)return;if(action==='begin'){secret.value=r.secret??''}else{secret.value='';codes.value=r.recovery_codes??[];changed.value=true}}catch(e){if(!disposed)error.value=(e as Error).message}finally{password.value='';factor.value='';busy.value=false}}
 function finish(){codes.value=[];emit('reauth')}
 onMounted(load);onUnmounted(()=>{disposed=true;secret.value='';password.value='';factor.value='';codes.value=[]})

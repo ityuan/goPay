@@ -78,3 +78,10 @@ func TestPrototypeReadRoutesAndLedgerEnvelope(t *testing.T){
 }
 
 func TestTradeAuditReadPermissions(t *testing.T){for _,a:=range []string{"payorder.events","callback.list","notify.attempts","exception.list"}{r,ok:=routes[a];if !ok||!permitted(system.Identity{Permissions:[]string{"trade:read"}},r)||permitted(system.Identity{Permissions:[]string{"merchant:read"}},r){t.Fatal("incorrect audit permission",a)}}}
+
+func TestNewFileAndMerchantOwnerPermissions(t *testing.T){
+ if permitted(system.Identity{Permissions:[]string{"system:file:read"}},routes["file.upload"]){t.Fatal("reader can upload")}
+ if !permitted(system.Identity{Permissions:[]string{"system:file:read"}},routes["file.download"]){t.Fatal("file reader denied")}
+ if permitted(system.Identity{Permissions:[]string{"merchant:write"}},routes["portal.admin.owner.save"]){t.Fatal("delegated operator can reset owner")}
+ for _,a:=range []string{"file.register","file.get","portal.login","portal.credential.create","cashier.select"}{if _,ok:=routes[a];ok{t.Fatal("internal action exposed",a)}}
+}
