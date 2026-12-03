@@ -13,7 +13,8 @@ const debitAccount=ref<number|null>(null),creditAccount=ref<number|null>(null),d
 const canCreate=computed(()=>has(props.identity,'ledger:adjustment:create'))
 const canApprove=computed(()=>has(props.identity,'ledger:adjustment:approve'))
 const canPost=computed(()=>has(props.identity,'ledger:adjustment:post'))
-const isReversal=computed(()=>type.value==='JOURNAL_REVERSAL')\nconst accountOptions=computed(()=>accounts.value.filter(a=>a.currency===currency.value).map(a=>({label:`${a.id} · ${a.account_key} (${a.account_type})`,value:a.id})))
+const isReversal=computed(()=>type.value==='JOURNAL_REVERSAL')
+const accountOptions=computed(()=>accounts.value.filter(a=>a.currency===currency.value).map(a=>({label:`${a.id} · ${a.account_key} (${a.account_type})`,value:a.id})))
 const key=()=>crypto.randomUUID().replaceAll('-','')
 async function refresh(){loading.value=true;error.value='';try{const [list,summary,accountList]=await Promise.all([api<Adjustment[]>('ledger.adjustment.list',{status:'',adjustment_type:''}),api<Report>('ledger.adjustment.report'),api<Account[]>('ledger.adjustment.accounts',{currency:currency.value})]);rows.value=list;report.value=summary;accounts.value=accountList}catch(e){error.value=(e as Error).message}finally{loading.value=false}}
 async function create(){
