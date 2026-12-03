@@ -33,3 +33,17 @@ CREATE TABLE IF NOT EXISTS merchant_notify_attempt (
  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
  KEY idx_notify_attempt(event_id,id)
 );
+
+CREATE TABLE IF NOT EXISTS pay_query_audit (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ pay_no VARCHAR(64) NOT NULL,
+ actor_id VARCHAR(128) NOT NULL,
+ reason VARCHAR(256) NOT NULL,
+ request_key VARCHAR(128) NOT NULL,
+ outcome ENUM('REQUESTED','RECORDED','NO_TERMINAL_FACT','UNCONFIRMED') NOT NULL DEFAULT 'REQUESTED',
+ provider_status VARCHAR(32) NOT NULL DEFAULT '',
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ completed_at DATETIME(6) NULL,
+ UNIQUE KEY uk_query_request(pay_no,request_key),
+ KEY idx_query_pay(pay_no,id)
+);

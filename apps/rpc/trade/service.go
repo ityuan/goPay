@@ -22,6 +22,8 @@ func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "refund.get":return s.adminRefundDetail(ctx,c.Body)
  case "notify.list":return s.notifyList(ctx,c.Body)
  case "payorder.events":return s.paymentEvents(ctx,c.Body)
+ case "payorder.query-audit":return s.paymentQueryAudit(ctx,c.Body)
+ case "payorder.query-upstream":if s.Runtime==nil{return nil,status.Error(codes.Unavailable,"execution unavailable")};return s.Runtime.queryUpstream(ctx,c.Body)
  case "callback.list":return s.callbackAudit(ctx,c.Body)
  case "notify.attempts":return s.notificationAttempts(ctx,c.Body)
  case "exception.list":return s.exceptionList(ctx,c.Body)

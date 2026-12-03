@@ -62,6 +62,8 @@ var routes=map[string]Route{
  "bizorder.get":{"trade","trade:read",false},
  "payorder.get":{"trade","trade:read",false},
  "payorder.events":{"trade","trade:read",false},
+ "payorder.query-audit":{"trade","trade:read",false},
+ "payorder.query-upstream":{"trade","trade:query",false},
  "callback.list":{"trade","trade:read",false},
  "notify.attempts":{"trade","trade:read",false},
  "exception.list":{"trade","trade:read",false},
@@ -207,7 +209,7 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   respond(w,200,out,"ok");return
  }
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
- if route.Service=="trade" && action=="notify.retry" {
+ if route.Service=="trade" && (action=="notify.retry"||action=="payorder.query-upstream") {
   var payload map[string]json.RawMessage
   if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
   actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID))
