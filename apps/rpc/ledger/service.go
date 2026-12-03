@@ -303,8 +303,7 @@ func(s Service) confirmPayout(ctx context.Context,raw []byte)(any,error){
  var mid uint64;var amount int64;var currency,state string;var oldReference sql.NullString;var oldPaidAt sql.NullTime
  if e=tx.QueryRow("SELECT merchant_id,amount,currency,state,bank_reference,paid_at FROM ledger_merchant_payout_batch WHERE batch_no=? FOR UPDATE",v.BatchNo).Scan(&mid,&amount,&currency,&state,&oldReference,&oldPaidAt);e!=nil{return nil,e}
  // MySQL DATETIME(6) rounds fractional seconds to microsecond precision.
-// Normalize before the first write so a retry compares against the exact
-// persisted timestamp rather than a truncated value.
+// Normalize before persistence to match the DATETIME(6) column precision.
 paidAt:=v.PaidAt.UTC().Truncate(time.Microsecond)
 if state=="PAID"{
   if oldReference.Valid&&oldReference.String==v.BankReference&&oldPaidAt.Valid{return map[string]string{"status":"PAID"},tx.Commit()}
