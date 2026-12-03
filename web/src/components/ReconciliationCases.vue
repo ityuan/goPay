@@ -24,9 +24,10 @@ async function refresh(){
  try{
   const [list,m,report]=await Promise.all([
    api<CaseRow[]>('ledger.reconcile.case.list',{limit:200,status:status.value||''}),
-   api<Metrics>('ledger.reconcile.case.metrics')
+   api<Metrics>('ledger.reconcile.case.metrics'),
+   api<DailyReport[]>('ledger.reconcile.case.report',{from_date:'',to_date:''})
   ])
-  rows.value=list;metrics.value=m
+  rows.value=list;metrics.value=m;daily.value=report
  }catch(e){error.value=(e as Error).message}finally{loading.value=false}
 }
 async function createCase(){
@@ -103,6 +104,7 @@ onMounted(refresh)
   <n-data-table :columns="columns" :data="visible" :loading="loading" :pagination="{pageSize:12}" :scroll-x="1100"/>
   <div class="muted">当前列表最多读取 200 条案件；积压指标由 Ledger 数据库实时聚合，不使用模拟数据。</div>
  </n-card>
+ <n-card title="案件 SLA 与财务运营日报"><n-data-table :columns="reportColumns" :data="daily" :pagination="{pageSize:10}"/><div class="muted">默认 SLA：最近一次处理后 60 分钟预警、24 小时升级；通知由 ledger-sla-worker 通过带幂等键和 HMAC 签名的 Webhook 投递。</div></n-card>
  <n-modal v-model:show="detailOpen" preset="card" style="width:min(900px,96vw)" :title="selected?'案件 · '+selected.case_no:'案件详情'" :mask-closable="false">
   <template v-if="selected">
    <n-descriptions bordered :column="2" size="small">
