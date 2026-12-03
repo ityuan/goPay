@@ -160,7 +160,7 @@ func TestPaymentChainMySQL(t *testing.T){
  if _,e=rt.WorkerHandle(ctx,rpcwire.Command{Action:"worker.tick"});e!=nil{t.Fatal(e)}
  refund,e:=ts.CreateRefund(ctx,trade.CreateRefundRequest{MerchantID:1,IdempotencyKey:"ci-refund-idempotency-001",MerchantOrderNo:"CI_CHAIN_ORDER",MerchantRefundNo:"CI_REFUND_001",Amount:200,Reason:"integration test"});if e!=nil{t.Fatal(e)}
  refundAgain,e:=ts.CreateRefund(ctx,trade.CreateRefundRequest{MerchantID:1,IdempotencyKey:"ci-refund-idempotency-001",MerchantOrderNo:"CI_CHAIN_ORDER",MerchantRefundNo:"CI_REFUND_001",Amount:200,Reason:"integration test"});if e!=nil||refund.RefundNo!=refundAgain.RefundNo{t.Fatal("refund idempotency",e)}
- if e=rt.workRefund(ctx);e!=nil{t.Fatal(e)}
+ if _,e=rt.WorkerHandle(ctx,rpcwire.Command{Action:"worker.tick"});e!=nil{t.Fatal(e)}
  var refundState string;if e=td.QueryRowContext(ctx,"SELECT status FROM refund_order WHERE refund_no=?",refund.RefundNo).Scan(&refundState);e!=nil||refundState!="SUCCESS"{t.Fatal("refund not finalized",refundState,e)}
  var refundEvent int;if e=td.QueryRowContext(ctx,"SELECT COUNT(*) FROM merchant_notify_delivery WHERE event_id=?",refund.RefundNo+":refunded").Scan(&refundEvent);e!=nil||refundEvent!=1{t.Fatal("refund notification missing",refundEvent,e)}
  for _,mid:=range []int{0,1}{
