@@ -96,7 +96,7 @@ for script in migrations/0[0-9][0-9]_*.sql; do
       (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_trade' AND table_name='outbox_retry_detail') +
       (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_trade' AND table_name='outbox_dead_letter')")" ;;
     012_refund_worker_lease) : ;; # This migration is explicitly resumable.
-    013_statement_reconciliation_reliability|014_reconciliation_exception_workflow) : ;; # These migrations are explicitly resumable.
+    013_statement_reconciliation_reliability|014_reconciliation_exception_workflow|015_ledger_adjustment_workflow) : ;; # These migrations are explicitly resumable.
   esac
   if [[ "$marker_count" != "0" ]]; then
     echo "Migration $version has unrecorded schema changes; refusing to replay it." >&2
