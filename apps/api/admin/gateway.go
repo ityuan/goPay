@@ -153,7 +153,7 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   // Never trust operator identity or permission claims supplied by the browser.
   actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID))
   perms:=[]string{"ledger.reconcile.case.read"}
-  if identity.Root { perms=append(perms,"ledger.reconcile.case.admin","ledger.adjustment.admin") } else {
+  if identity.Root { perms=append(perms,"ledger.reconcile.case.admin","ledger.adjustment.admin","ledger.adjustment.approve.high_value","ledger.adjustment.account.equity","ledger.adjustment.account.revenue","ledger.adjustment.account.expense","ledger.accounting.period.create","ledger.accounting.period.close","ledger.accounting.period.reopen","ledger.trial_balance.snapshot","ledger.trial_balance.read","ledger.adjustment.audit_export") } else {
    for _,p:=range identity.Permissions {
     switch p {
     case "ledger:reconcile:create": perms=append(perms,"ledger.reconcile.case.create")
