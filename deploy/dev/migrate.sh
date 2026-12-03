@@ -77,7 +77,10 @@ for script in migrations/00[2-8]_*.sql; do
     002_admin) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_system' AND table_name='sys_admin'")" ;;
     003_trade) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_merchant' AND table_name='merchant_api_nonce'")" ;;
     004_reliability_ledger) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_trade' AND table_name='pay_attempt_runtime' AND column_name='reservation_rejected'")" ;;
-    005_ledger_journal) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_journal' AND column_name='provider_trade_no'")" ;;
+    005_ledger_journal) marker_count="$(mysql_query "SELECT
+      (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_journal' AND column_name='channel_id') +
+      (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_journal' AND column_name='provider_trade_no') +
+      (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_refund' AND column_name='fee_reversed')")" ;;
     006_refunds) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_trade' AND table_name='refund_order'")" ;;
     007_merchant_payout) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name='ledger_merchant_payout_batch'")" ;;
     008_ledger_identity_and_payout_reference) : ;; # This migration is explicitly resumable.
