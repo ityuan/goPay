@@ -47,6 +47,8 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/008_ledger_identity_and_payout_reference.sql
           # Verify the new migration can be safely resumed/re-run.
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/008_ledger_identity_and_payout_reference.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/009_refund_idempotency.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/009_refund_idempotency.sql
       - run: go mod tidy
       - run: go build ./...
       - run: go test -race ./...
@@ -108,7 +110,7 @@ jobs:
           compose gopay-clean up -d --wait mysql
           run_migrator gopay-clean
           run_migrator gopay-clean
-          test "$(query gopay-clean "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "7"
+          test "$(query gopay-clean "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "8"
 
           # A database created by the old one-shot migration flow must be
           # adopted, not migrated a second time.
