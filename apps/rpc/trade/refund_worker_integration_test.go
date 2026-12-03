@@ -166,6 +166,13 @@ func TestRefundWorkerLedgerRetryIsIdempotent(t *testing.T) {
 		t.Fatalf("expected first Ledger outage, got %v", err)
 	}
 	assertRefundWorkerState(t, ctx, tradeDB, refund.RefundNo, "PROVIDER_SUCCESS", 1, "")
+	var firstError string
+	if err = tradeDB.QueryRowContext(ctx, "SELECT last_error FROM refund_order WHERE refund_no=?", refund.RefundNo).Scan(&firstError); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(firstError, "ledger temporarily unavailable") {
+		t.Fatalf("refund retry error was not persisted: %q", firstError)
+	}
 	makeRefundDue(t, ctx, tradeDB, refund.RefundNo)
 
 	if err = rt.workRefundEvent(ctx, refund.RefundNo); err == nil ||
@@ -234,7 +241,7 @@ func TestRefundRetryPersistsAfterCancellationAndFencesStaleLease(t *testing.T) {
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	merchantID := uint64(time.Now().UnixNano()%1_000_000_000 + 3_000_000_000)
 	merchantOrderNo := "CI_REFUND_LEASE_" + suffix
-	bizNo := seedSucceededPaymentForRefund(t, db, merchantID, merchantOrderNo, 1000)
+	seedSucceededPaymentForRefund(t, db, merchantID, merchantOrderNo, 1000)
 	refund, err := (Service{DB: db}).CreateRefund(ctx, CreateRefundRequest{
 		MerchantID: merchantID,
 		IdempotencyKey: "ci_refund_lease_" + suffix,
@@ -246,7 +253,6 @@ func TestRefundRetryPersistsAfterCancellationAndFencesStaleLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = bizNo
 
 	if _, err = db.ExecContext(ctx, `UPDATE refund_order
 		SET attempts=1,lease_token='current-worker',next_at=TIMESTAMPADD(SECOND,90,UTC_TIMESTAMP(6))
