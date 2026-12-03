@@ -53,7 +53,8 @@ func deliver(ctx context.Context,db *sql.DB,client *http.Client,url,secret strin
  if secret!=""{req.Header.Set("X-GoPay-Signature","sha256="+signature(secret,payload))}
  resp,err:=client.Do(req)
  if err==nil{io.Copy(io.Discard,io.LimitReader(resp.Body,4096));resp.Body.Close();if resp.StatusCode<200||resp.StatusCode>=300{err=fmt.Errorf("alert webhook returned HTTP %d",resp.StatusCode)}}
- if err==nil{_,err=db.ExecContext(ctx,"UPDATE ledger_reconciliation_alert_outbox SET status='DELIVERED',delivered_at=UTC_TIMESTAMP(6),last_error='' WHERE id=? AND status='SENDING'",id);return err}
+ if err==nil{_,err=db.ExecContext(ctx,"UPDATE ledger_reconciliation_alert_outbox SET status='DELIVERED',delivered_at=UTC_TIMESTAMP(6),last_error='' WHERE id=? AND status='SENDING'",id);if err==nil{deliveredCount.Add(1)};return err}
+ failedCount.Add(1)
  msg:=err.Error();if len(msg)>512{msg=msg[:512]}
  _,updateErr:=db.ExecContext(ctx,`UPDATE ledger_reconciliation_alert_outbox SET
  status=IF(attempts>=10,'DEAD','PENDING'),locked_until=NULL,
