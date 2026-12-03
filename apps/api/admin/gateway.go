@@ -1,6 +1,7 @@
 package admin
 import(
  "context"
+ "fmt"
  "encoding/json"
  "io"
  "mime"
@@ -44,9 +45,45 @@ var routes=map[string]Route{
  "providerkey.save":{"channel","channel:write",false},
  "bizorder.list":{"trade","trade:read",false},
  "payorder.list":{"trade","trade:read",false},
+ "ledger.reconcile.case.list":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.get":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.events":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.evidence":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.download":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.metrics":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.report":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.create-from-item":{"ledger","ledger:reconcile:create",false},
+ "ledger.reconcile.case.assign":{"ledger","ledger:reconcile:manage",false},
+ "ledger.reconcile.case.add-note":{"ledger","ledger:reconcile:manage",false},
+ "ledger.reconcile.case.submit-approval":{"ledger","ledger:reconcile:manage",false},
+ "ledger.reconcile.case.resolve":{"ledger","ledger:reconcile:manage",false},
+ "ledger.reconcile.case.reopen":{"ledger","ledger:reconcile:manage",false},
+ "ledger.reconcile.case.approve":{"ledger","ledger:reconcile:approve",false},
+ "ledger.reconcile.case.reject":{"ledger","ledger:reconcile:approve",false},
+ "ledger.reconcile.case.add-evidence":{"ledger","ledger:reconcile:evidence",false},
+ "ledger.adjustment.list":{"ledger","ledger:adjustment:read",false},
+ "ledger.adjustment.report":{"ledger","ledger:adjustment:read",false},
+ "ledger.adjustment.accounts":{"ledger","ledger:adjustment:read",false},
+ "ledger.adjustment.get":{"ledger","ledger:adjustment:read",false},
+ "ledger.adjustment.create":{"ledger","ledger:adjustment:create",false},
+ "ledger.adjustment.update":{"ledger","ledger:adjustment:create",false},
+ "ledger.adjustment.submit":{"ledger","ledger:adjustment:create",false},
+ "ledger.adjustment.cancel":{"ledger","ledger:adjustment:create",false},
+ "ledger.adjustment.approve":{"ledger","ledger:adjustment:approve",false},
+ "ledger.adjustment.reject":{"ledger","ledger:adjustment:approve",false},
+ "ledger.adjustment.post":{"ledger","ledger:adjustment:post",false},
+ "ledger.accounting-period.create":{"ledger","ledger:accounting:period:create",false},
+ "ledger.accounting-period.close":{"ledger","ledger:accounting:period:close",false},
+ "ledger.accounting-period.reopen":{"ledger","ledger:accounting:period:reopen",false},
+ "ledger.trial-balance.snapshot":{"ledger","ledger:trial-balance:snapshot",false},
+ "ledger.trial-balance.report":{"ledger","ledger:trial-balance:read",false},
+ "ledger.adjustment.audit-export":{"ledger","ledger:adjustment:audit-export",false},
+ 
 }
 type Gateway struct{
  Clients map[string]rpcwire.Client
+ EvidenceStore EvidenceObjectStore
+ ClamAVAddress string
  mu sync.Mutex
  loginWindow time.Time
  loginCount int
@@ -83,6 +120,8 @@ func fail(w http.ResponseWriter,e error){
  respond(w,n,nil,msg)
 }
 func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
+ if r.URL.Path=="/admin/v1/ledger.reconcile.case.upload" { g.uploadEvidence(w,r);return }
+ if r.URL.Path=="/admin/v1/ledger.reconcile.case.download" { g.downloadEvidence(w,r);return }
  if r.URL.Path=="/health/live"&&r.Method==http.MethodGet{respond(w,200,map[string]string{"service":"admin-api","status":"alive"},"ok");return}
  if r.Method!=http.MethodPost||!strings.HasPrefix(r.URL.Path,"/admin/v1/"){respond(w,404,nil,"not found");return}
  action:=strings.TrimPrefix(r.URL.Path,"/admin/v1/")
@@ -108,6 +147,42 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if action=="me"{respond(w,200,identity,"ok");return}
  if action=="logout"{if e=sys.Call(ctx,"logout",authBody,&out);e!=nil{fail(w,e);return};respond(w,200,out,"ok");return}
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
+ if route.Service=="ledger" {
+  var payload map[string]json.RawMessage
+  if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
+  // Never trust operator identity or permission claims supplied by the browser.
+  actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID))
+  perms:=[]string{"ledger.reconcile.case.read"}
+  if identity.Root { perms=append(perms,"ledger.reconcile.case.admin","ledger.adjustment.admin","ledger.adjustment.approve.high_value","ledger.adjustment.account.equity","ledger.adjustment.account.revenue","ledger.adjustment.account.expense","ledger.accounting.period.create","ledger.accounting.period.close","ledger.accounting.period.reopen","ledger.trial_balance.snapshot","ledger.trial_balance.read","ledger.adjustment.audit_export") } else {
+   for _,p:=range identity.Permissions {
+    switch p {
+    case "ledger:reconcile:create": perms=append(perms,"ledger.reconcile.case.create")
+    case "ledger:reconcile:manage": perms=append(perms,"ledger.reconcile.case.manage")
+    case "ledger:reconcile:approve": perms=append(perms,"ledger.reconcile.case.approve")
+    case "ledger:reconcile:evidence": perms=append(perms,"ledger.reconcile.case.evidence");
+    case "ledger:adjustment:read": perms=append(perms,"ledger.adjustment.read")
+    case "ledger:adjustment:create": perms=append(perms,"ledger.adjustment.create")
+    case "ledger:adjustment:approve": perms=append(perms,"ledger.adjustment.approve")
+    case "ledger:adjustment:post": perms=append(perms,"ledger.adjustment.post")
+    case "ledger:adjustment:approve:high-value": perms=append(perms,"ledger.adjustment.approve.high_value")
+    case "ledger:adjustment:account:equity": perms=append(perms,"ledger.adjustment.account.equity")
+    case "ledger:adjustment:account:revenue": perms=append(perms,"ledger.adjustment.account.revenue")
+    case "ledger:adjustment:account:expense": perms=append(perms,"ledger.adjustment.account.expense")
+    case "ledger:accounting:period:create": perms=append(perms,"ledger.accounting.period.create")
+    case "ledger:accounting:period:close": perms=append(perms,"ledger.accounting.period.close")
+    case "ledger:accounting:period:reopen": perms=append(perms,"ledger.accounting.period.reopen")
+    case "ledger:trial-balance:snapshot": perms=append(perms,"ledger.trial_balance.snapshot")
+    case "ledger:trial-balance:read": perms=append(perms,"ledger.trial_balance.read")
+    case "ledger:adjustment:audit-export": perms=append(perms,"ledger.adjustment.audit_export")
+    }
+   }
+  }
+  permissionBytes,_:=json.Marshal(perms)
+  payload["actor_id"]=actor
+  payload["permissions"]=permissionBytes
+  if action=="ledger.reconcile.case.assign" { payload["assignee_id"]=actor }
+  body,e=json.Marshal(payload);if e!=nil{respond(w,400,nil,"invalid request");return}
+ }
  if e=g.Clients[route.Service].Call(ctx,action,body,&out);e!=nil{fail(w,e);return}
  respond(w,200,out,"ok")
 }

@@ -11,3 +11,20 @@ export async function api<T>(action:string,body:unknown={}):Promise<T>{
  return data.data as T
 }
 export const has=(i:Identity,p:string,root=false)=>i.root||(!root&&i.permissions.includes(p))
+
+export async function uploadEvidence(caseNo:string,version:number,file:File):Promise<unknown>{
+ const form=new FormData();form.append('case_no',caseNo);form.append('expected_version',String(version));form.append('file',file)
+ const headers:Record<string,string>={};if(token)headers.Authorization='Bearer '+token
+ const res=await fetch('/admin/v1/ledger.reconcile.case.upload',{method:'POST',headers,body:form,cache:'no-store',credentials:'omit'})
+ const data=await res.json()
+ if(!res.ok){if(res.status===401){token='';window.dispatchEvent(new Event('gopay-session-expired'))}throw new APIError(res.status,data.message??'凭证上传失败')}
+ return data.data
+}
+export async function downloadEvidence(caseNo:string,id:number,filename:string):Promise<void>{
+ const headers:Record<string,string>={};if(token)headers.Authorization='Bearer '+token
+ const query=new URLSearchParams({case_no:caseNo,id:String(id)})
+ const res=await fetch('/admin/v1/ledger.reconcile.case.download?'+query.toString(),{method:'GET',headers,cache:'no-store',credentials:'omit'})
+ if(!res.ok){const data=await res.json().catch(()=>({message:'凭证下载失败'}));if(res.status===401){token='';window.dispatchEvent(new Event('gopay-session-expired'))}throw new APIError(res.status,data.message??'凭证下载失败')}
+ const blob=await res.blob(),url=URL.createObjectURL(blob),a=document.createElement('a')
+ a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url)
+}
