@@ -78,12 +78,12 @@ func (s Service) createTrialBalanceSnapshot(ctx context.Context,q financialContr
  if q.SnapshotDate!=""&&q.SnapshotDate!=day{return nil,status.Error(codes.InvalidArgument,"only a current-day snapshot can be generated from live account balances")}
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelRepeatableRead,ReadOnly:false});if err!=nil{return nil,err};defer tx.Rollback()
  var existing uint64
- err=tx.QueryRowContext(ctx,"SELECT id FROM ledger_trial_balance_snapshot WHERE snapshot_date=?",day).Scan(&existing)
- if err==nil{var state string;if err=tx.QueryRowContext(ctx,"SELECT status FROM ledger_trial_balance_snapshot WHERE id=?",existing).Scan(&state);err!=nil{return nil,err};if err=tx.Commit();err!=nil{return nil,err};return map[string]any{"snapshot_id":existing,"snapshot_date":day,"status":state,"idempotent":true},nil}
+ err=tx.QueryRowContext(ctx,"SELECT id FROM ledger_trial_balance_snapshot WHERE snapshot_date=? AND currency=?",day,q.Currency).Scan(&existing)
+ if err==nil{var state string;if err=tx.QueryRowContext(ctx,"SELECT status FROM ledger_trial_balance_snapshot WHERE id=?",existing).Scan(&state);err!=nil{return nil,err};if err=tx.Commit();err!=nil{return nil,err};return map[string]any{"snapshot_id":existing,"snapshot_date":day,"currency":q.Currency,"status":state,"idempotent":true},nil}
  if err!=sql.ErrNoRows{return nil,err}
- res,err:=tx.ExecContext(ctx,"INSERT INTO ledger_trial_balance_snapshot(snapshot_date,status,created_by) VALUES(?,'RUNNING',?)",day,q.ActorID);if err!=nil{return nil,err}
+ res,err:=tx.ExecContext(ctx,"INSERT INTO ledger_trial_balance_snapshot(snapshot_date,currency,status,created_by) VALUES(?,?,'RUNNING',?)",day,q.Currency,q.ActorID);if err!=nil{return nil,err}
  id,err:=res.LastInsertId();if err!=nil{return nil,err}
- rows,err:=tx.QueryContext(ctx,`SELECT id,account_key,account_type,currency,debit_total,credit_total FROM ledger_account ORDER BY id`);if err!=nil{return nil,err}
+ rows,err:=tx.QueryContext(ctx,`SELECT id,account_key,account_type,currency,debit_total,credit_total FROM ledger_account WHERE currency=? ORDER BY id`,q.Currency);if err!=nil{return nil,err}
  type line struct{id uint64;key,kind,currency string;debit,credit int64}
  var all []line
  var debitTotal,creditTotal int64
@@ -110,7 +110,7 @@ func (s Service) readTrialBalance(ctx context.Context,q financialControlCommand)
  rows,err:=s.DB.QueryContext(ctx,"SELECT account_id,account_key,account_type,currency,debit_total,credit_total,net_debit,net_credit FROM ledger_trial_balance_snapshot_line WHERE snapshot_id=? ORDER BY account_id",id);if err!=nil{return nil,err};defer rows.Close()
  type item struct{AccountID uint64 `json:"account_id"`;AccountKey string `json:"account_key"`;AccountType string `json:"account_type"`;Currency string `json:"currency"`;Debit int64 `json:"debit_total"`;Credit int64 `json:"credit_total"`;NetDebit int64 `json:"net_debit"`;NetCredit int64 `json:"net_credit"`}
  items:=[]item{};for rows.Next(){var v item;if err=rows.Scan(&v.AccountID,&v.AccountKey,&v.AccountType,&v.Currency,&v.Debit,&v.Credit,&v.NetDebit,&v.NetCredit);err!=nil{return nil,err};items=append(items,v)}
- return map[string]any{"snapshot_id":id,"snapshot_date":q.SnapshotDate,"status":state,"account_count":count,"debit_total":debit,"credit_total":credit,"accounts":items},rows.Err()
+ return map[string]any{"snapshot_id":id,"snapshot_date":q.SnapshotDate,"currency":q.Currency,"status":state,"account_count":count,"debit_total":debit,"credit_total":credit,"accounts":items},rows.Err()
 }
 
 func (s Service) exportAdjustmentAudit(ctx context.Context,q financialControlCommand)(any,error){
