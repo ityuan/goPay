@@ -14,7 +14,7 @@ import (
  "google.golang.org/grpc/status"
 )
 var usernamePattern=regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,64}$`)
-var Permissions=[]string{"system:config:read","system:config:write","system:admin:read","system:admin:write","system:role:read","system:role:write","merchant:read","merchant:write","merchant:credential:write","channel:read","channel:write","trade:read","trade:notify:retry","ledger:reconcile:read","ledger:reconcile:create","ledger:reconcile:manage","ledger:reconcile:approve","ledger:reconcile:evidence","ledger:adjustment:read","ledger:adjustment:create","ledger:adjustment:approve","ledger:adjustment:post","ledger:account:read","ledger:journal:read","ledger:settlement:read","ledger:settlement:write","ledger:reconcile:run","ledger:payout:read","ledger:payout:prepare","ledger:payout:confirm","ledger:payout:fail"}
+var Permissions=[]string{"system:config:read","system:config:write","system:file:read","system:file:write","system:admin:read","system:admin:write","system:role:read","system:role:write","merchant:read","merchant:write","merchant:credential:write","channel:read","channel:write","trade:read","trade:notify:retry","ledger:reconcile:read","ledger:reconcile:create","ledger:reconcile:manage","ledger:reconcile:approve","ledger:reconcile:evidence","ledger:adjustment:read","ledger:adjustment:create","ledger:adjustment:approve","ledger:adjustment:post","ledger:account:read","ledger:journal:read","ledger:settlement:read","ledger:settlement:write","ledger:reconcile:run","ledger:payout:read","ledger:payout:prepare","ledger:payout:confirm","ledger:payout:fail"}
 type Service struct{DB *sql.DB; JWTKey []byte}
 type Identity struct{ID uint64 `json:"id"`; Username string `json:"username"`; Root bool `json:"root"`; Permissions []string `json:"permissions"`}
 type account struct{ID,Version uint64; Username,Hash string; Role sql.NullInt64; Root bool; Status int; Failed int; Locked sql.NullTime}
@@ -87,6 +87,7 @@ func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
   i,claims,e:=s.authorize(ctx,r.Token);if e!=nil{return nil,e}
   if c.Action=="logout"{_,e=s.DB.ExecContext(ctx,"DELETE FROM sys_session WHERE jti=?",claims.ID);return map[string]bool{"ok":e==nil},e}
   return i,nil
+ case "file.list","file.get","file.register":return s.fileCatalog(ctx,c.Action,c.Body)
  case "config.list":return s.configList(ctx)
  case "config.update":return s.configUpdate(ctx,c.Body)
  case "config.update-batch":return s.configUpdateBatch(ctx,c.Body)

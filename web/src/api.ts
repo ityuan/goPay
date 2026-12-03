@@ -28,3 +28,6 @@ export async function downloadEvidence(caseNo:string,id:number,filename:string):
  const blob=await res.blob(),url=URL.createObjectURL(blob),a=document.createElement('a')
  a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url)
 }
+
+export async function uploadCatalogFile(file:File){const form=new FormData();form.append('file',file);const res=await fetch('/admin/v1/file.upload',{method:'POST',headers:{Authorization:'Bearer '+token},body:form,credentials:'omit',cache:'no-store'});const data=await res.json();if(!res.ok){if(res.status===401){token='';window.dispatchEvent(new Event('gopay-session-expired'))}throw new APIError(res.status,data.message??'文件上传未确认')}return data.data}
+export async function downloadCatalogFile(id:string,filename:string){const res=await fetch('/admin/v1/file.download?'+new URLSearchParams({file_id:id}),{headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store'});if(!res.ok){if(res.status===401){token='';window.dispatchEvent(new Event('gopay-session-expired'))}throw new APIError(res.status,'文件下载失败（HTTP '+res.status+'）')}const blob=await res.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url)}

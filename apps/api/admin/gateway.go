@@ -18,6 +18,9 @@ import(
 type Route struct{Service,Permission string;Root bool}
 var routes=map[string]Route{
  "config.list":{"system","system:config:read",false},
+ "file.list":{"system","system:file:read",false},
+ "file.upload":{"system","system:file:write",false},
+ "file.download":{"system","system:file:read",false},
  "config.update":{"system","system:config:write",false},
  "config.update-batch":{"system","system:config:write",false},
  "role.list":{"system","system:role:read",false},
@@ -166,6 +169,8 @@ func fail(w http.ResponseWriter,e error){
  respond(w,n,nil,msg)
 }
 func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
+ if r.URL.Path=="/admin/v1/file.upload"{g.uploadFile(w,r);return}
+ if r.URL.Path=="/admin/v1/file.download"{g.downloadFile(w,r);return}
  if r.URL.Path=="/admin/v1/ledger.reconcile.case.upload" { g.uploadEvidence(w,r);return }
  if r.URL.Path=="/admin/v1/ledger.reconcile.case.download" { g.downloadEvidence(w,r);return }
  if r.URL.Path=="/health/live"&&r.Method==http.MethodGet{respond(w,200,map[string]string{"service":"admin-api","status":"alive"},"ok");return}
