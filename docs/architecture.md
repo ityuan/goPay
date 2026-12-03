@@ -1,27 +1,78 @@
-# V1.0 实施基线
+# GoPay 系统架构与当前实现基线
 
-以会话中 Word 方案和后续原型为依据。冲突时以业务规则为准，而非生成图中的额外功能。静态编译插件，Schema 只读定义；不允许运行时上传执行插件。固定通道、顺序轮询、权重随机（权重正整数，不要求和为 100）。通道组与授权交集才可使用。
+本文描述当前 main 的实际服务边界和执行链路。项目总体完成度以 `docs/PROJECT_STATUS.md` 为准；本文件不再使用历史 P0–P6 阶段状态覆盖最新实现。
 
-## 服务边界
-admin-api / merchant-api / payment-api → system-rpc / merchant-rpc / channel-rpc / trade-rpc / ledger-rpc + worker。
-RPC 及 Worker 只可写自己域的 Schema。系统配置入库，.env 仅 MySQL/Redis 连接；基础设施绑定地址由部署管理。根密钥独立挂载。数据库独立服务账号、Redis 认证及 TLS 是生产部署前置条件。
+## 1. 技术栈与服务边界
 
-## 双层准入
-平台 channel_id + merchant_id=0；商户 channel_id + merchant_id。成功金额按业务日累计，pending 跨日。频率基于全部已准入支付尝试的滚动窗口，启停/退款/失败不返还。两层独立判断交易时段（外时段仍可交易），多段半开区间，跨午夜允许。默认建议业务时区 Asia/Shanghai，待产品确认；最大频率窗口暂定 1440 分钟，历史不得提前清除。
+- Go 1.26、MySQL 8.0.46、Node 24、Vue 3 + Naive UI。
+- HTTP API：admin-api、merchant/open API、payment-api。
+- RPC：system-rpc、merchant-rpc、channel-rpc、trade-rpc、ledger-rpc。
+- 后台任务：trade worker、refund worker、ledger SLA worker、ledger EOD worker、凭证存储监控器。
+- 各 RPC/Worker 只写所属业务 Schema；跨服务通过内部 RPC 和稳定业务标识协作。
+- 管理 API 通过 System RPC 验证管理员 JWT/会话，并在 Gateway 层执行 RBAC。Ledger 操作人和权限由可信 Gateway 注入，不能信任浏览器提交的 actor_id/permissions。
+- 内部 RPC 使用独立 HMAC 密钥；交易执行 RPC、Worker RPC、Ledger RPC 使用独立密钥边界。
 
-P1 事务必须先锁平台通道，再锁授权及额度行，复查 pay_no 幂等和参数，取同一业务时间，分别读取活跃窗口统计，双层预占和次数、reservation 同事务提交。确认/释放使用同一锁序及状态条件；未知结果不释放；迟到可信成功要补记事实，不重复扣款。Check 是纯规则预检，不等同原子准入。当前已增加 database/sql 事务实现；管理 RPC 已接入真实额度快照，支付执行 RPC 仍为禁用；尚未验证 MySQL 8.0.46 并发与故障集成测试结果。所有其他通道写入者必须遵守同一锁序；禁止物理删除通道或授权历史。调用者负责可信上游证据校验及异常持久化。
+## 2. 双层额度与路由
 
-## 开放 API
-REST + JSON，HMAC-SHA256；method/path/query/timestamp/nonce/body SHA256/idempotency key 七行签名。防重放、规范化、密钥轮换、数据权限尚未实现；不开放真实 API。
-## 实施进度
-- P0: [代码已实现，待验收] 本地安装、独立 DB 账号、系统配置、JWT/RBAC、管理 HTTP 网关、四个 RPC 服务及 Vue 管理页。生产集群、MFA、Redis 热更新等仍未完成。
-- P1: [部分] 商户/凭证、支付方式/通道/通道组/授权/支付配置 CRUD、插件静态注册、额度事务和查询；待实现路由执行、正式支付准入 RPC 及目标环境验收。
-- P2: [起步] 业务单/支付单只读页面、支付状态机和支付宝/微信签名工具。真实创建/查单/回调、官方适配器、收银台待实现。
-- P3: 原生开放 API、通知、Outbox/Inbox。
-- P4: 复式记账、冻结、清算、对账。
-- P5: 退款、转账、异常恢复（转账默认关闭）。
-- P6: 全页面联调、部署、安全及压力测试。
-禁止真实交易直到资金正确性、上游授权及安全验收通过。
+- 平台层：channel_id + merchant_id=0；商户层：channel_id + merchant_id。
+- 每层独立检查每日成功金额、待处理预占、频率窗口和交易时段。
+- 成功金额按业务日统计；未知状态保留预占，不提前释放。
+- 路由支持 FIXED、ROUND_ROBIN、WEIGHTED_RANDOM；通道组成员必须同时满足支付方式、通道启用状态和商户授权。
+- 预占事务按固定顺序锁定物理通道、授权和额度记录，复查幂等 pay_no、路由成员、插件、配置版本和金额规则。
+- 同一通道被多个通道组引用时仍共享同一通道额度，不允许通过换组绕过限制。
+- `channel.stats` 返回按业务时区聚合的每日成功统计和独立的当前预占统计。
 
-## 第三阶段
-原生开放 API、三种路由、订单持久化、双层额度及独立执行 RPC、扫码适配器、Worker/Outbox/签名通知、响应式收银台已编写。真实支付继续锁定；详见 docs/payment-development.md。单通道首次尝试保守策略尚未接入明确拒绝后的自动换通道。所有服务仍为开发期 loopback 拓扑。
+## 3. 支付执行、可信事实与恢复
+
+- trade-rpc 的 Runtime 已将 Executor 连接到 route.select、独立 exec.reserve、exec.pay/query/callback/recover RPC。
+- Worker 负责扫描持久化交易计划；支付执行按 CREATED → RESERVED → DISPATCHING → PAYING/UNKNOWN 等状态推进。
+- 只有通道明确返回“预占前拒绝”才允许安全换通道；超时、内部错误、RPC 不可达、数据库提交结果未知或派发后的状态均不得盲目重新派发。
+- 每笔支付使用原 pay_no 作为稳定幂等标识。DISPATCHING 持久化后上游创建只调用一次；结果未知时查询原支付。
+- 通道插件负责平台验签、解密和规范化；trade RecordFact 再核对 pay_no、channel_id、金额、币种、上游流水号和支付时间。
+- 支付事实、订单状态、异常记录和 quota.confirm/release Outbox 在同一 trade 事务中提交。
+- 过期恢复同时核对通道额度预占和执行快照；两者均不存在才可证明未预占/未派发；不一致进入人工处理。
+- payment.enabled 与插件生产启用标志默认关闭。真实支付闭环验收留待后续本地运行时。
+
+## 4. 开放 API 与商户通知
+
+- 商户 REST + JSON API 使用 HMAC-SHA256；签名覆盖 method、path、canonical query、timestamp、nonce、body SHA-256 和 Idempotency-Key。
+- Merchant RPC 在同一事务中验证商户/凭证状态并写入 nonce 防重放记录。
+- 业务订单、支付尝试、退款订单均使用幂等键及业务唯一约束。
+- 支付和退款成功事实通过 Outbox 触发 Ledger 和商户通知；远程调用失败可安全重试。
+- 商户通知使用当前有效 API 凭证签名，并经受限 HTTP 客户端投递。状态包含 PENDING、SUCCESS、EXHAUSTED；EXHAUSTED 可由具备 trade:notify:retry 权限的管理员按 request_key 和原因人工重试，Migration 018 保存审计。
+- 收银台 token 由 HMAC 签名并绑定 merchant_id、order_no 和 expiry；收银台查询仍通过 Trade RPC 验证商户与订单归属。
+
+## 5. 退款、Ledger、清算与对账
+
+- 退款 Worker 使用租约 token；网络结果未知时查询原 refund_no，不创建新退款号。
+- 只有可信上游退款成功才进入 PROVIDER_SUCCESS 并调用 Ledger。
+- Ledger 使用 Journal/Entry 复式记账，借贷平衡、账户累计额更新和幂等记录在同一事务。
+- 清算/对账只接受 GoPay 标准化 JSON/CSV；金额使用整数最小货币单位，按外部流水号、金额、币种和可选 pay_no 匹配。
+- 不实现支付宝、微信或银行原始账单自动下载、解密、压缩包解析和专有字段适配。
+- 对账结果为不可变事实快照；差异通过独立案件、调查、Maker-Checker 审批和凭证流程处理。
+- 调账/冲正不允许改写原 Journal；经独立审批后在事务中生成新 Journal。
+- 已有账户余额、Journal 列表/详情、账户活动、清算批次、对账差异、日终试算平衡和调账审计查询。
+- 商户出款支持准备、确认和失败状态；实际银行转账执行留待本地运行时验收。
+
+## 6. 系统配置与密钥
+
+- 业务配置保存在 System Schema；.env 仅承载基础设施连接和启动所需秘密。
+- 支持受控配置更新：站点名称、支付过期时间、通知重试策略和 HTTPS callback base。
+- payment.enabled、transfer.enabled 和业务时区保持只读保护，避免普通管理操作意外开启资金操作或改变额度业务日口径。
+- 通道平台验签公钥支持 key_id、有效期、启停和每笔支付订单信任快照；商户 API 凭证支持新增和撤销。
+- 生产 Secret Manager、KMS、密钥轮换和审计仍属于部署/安全验收任务。
+
+## 7. Migration 与测试
+
+- 当前数据库迁移：002–018；历史迁移文件不可修改，结构变化必须新增 migration。
+- 本地迁移：`bash deploy/dev/migrate.sh`；迁移器校验已应用文件 SHA-256，支持干净安装、旧库接管和部分 Schema fail-closed。
+- CI 执行 Go build、Go race tests、MySQL migration runner 和 Vue build。
+- CI 通过证明代码及自动化测试覆盖范围内的行为，不代表真实支付、真实清算或生产安全验收。
+
+## 8. 明确的运行与验收边界
+
+1. 当前是开发/集成阶段，禁止生产收款。
+2. 真实支付宝/微信支付、查单、回调、退款和资金闭环留待后续本地运行时。
+3. 真实资金清算及银行出款执行留待后续本地运行时。
+4. 标准账单只使用 GoPay 标准化格式，不开发第三方原始账单下载/解密/字段适配。
+5. 生产 MySQL/Redis 高可用、异地 S3/KMS、告警接收端、渗透测试和灾备演练属于后续生产部署阶段。
