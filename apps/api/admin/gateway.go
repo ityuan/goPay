@@ -51,6 +51,8 @@ var routes=map[string]Route{
  "payorder.get":{"trade","trade:read",false},
  "refund.list":{"trade","trade:read",false},
  "notify.list":{"trade","trade:read",false},
+ "notify.retry.history":{"trade","trade:read",false},
+ "notify.retry":{"trade","trade:notify:retry",false},
  "ledger.reconcile.case.list":{"ledger","ledger:reconcile:read",false},
  "ledger.reconcile.case.get":{"ledger","ledger:reconcile:read",false},
  "ledger.reconcile.case.events":{"ledger","ledger:reconcile:read",false},
@@ -167,6 +169,13 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if action=="me"{respond(w,200,identity,"ok");return}
  if action=="logout"{if e=sys.Call(ctx,"logout",authBody,&out);e!=nil{fail(w,e);return};respond(w,200,out,"ok");return}
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
+ if route.Service=="trade" && action=="notify.retry" {
+  var payload map[string]json.RawMessage
+  if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
+  actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID))
+  payload["actor_id"]=actor
+  body,e=json.Marshal(payload);if e!=nil{respond(w,400,nil,"invalid request");return}
+ }
  if route.Service=="ledger" {
   var payload map[string]json.RawMessage
   if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
