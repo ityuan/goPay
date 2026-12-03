@@ -84,6 +84,7 @@ func(x Executor) Prepare(ctx context.Context,merchant uint64,biz string)(Attempt
  a=Attempt{PayNo:"P"+id,BizNo:biz,AttemptNo:nextAttempt,MerchantID:merchant,ChannelID:c.ChannelID,Amount:amount,Currency:currency,Version:c.ConfigVersion,PluginCode:c.PluginCode,Method:method,FeeBP:c.FeeBP,State:domain.Created,Subject:subject,ExpiresAt:expires}
  if _,e=tx.ExecContext(ctx,"INSERT INTO pay_order(pay_no,biz_no,attempt_no,merchant_id,channel_id,amount,currency,fee_bp,config_version,status) VALUES(?,?,?,?,?,?,?,?,?,'CREATED')",a.PayNo,biz,nextAttempt,merchant,c.ChannelID,amount,currency,c.FeeBP,c.ConfigVersion);e!=nil{return a,e}
  if _,e=tx.ExecContext(ctx,"INSERT INTO pay_attempt_runtime(pay_no,plugin_code) VALUES(?,?)",a.PayNo,c.PluginCode);e!=nil{return a,e}
+ if e=appendPayEvent(ctx,tx,a.PayNo,"","CREATED","created");e!=nil{return a,e}
  return a,tx.Commit()
 }
 // rejectReservation is called only for the explicit channel RPC contract
@@ -97,6 +98,7 @@ func(x Executor) rejectReservation(ctx context.Context,a Attempt)error{
  res,e:=tx.ExecContext(ctx,"UPDATE pay_order SET status='FAILED' WHERE pay_no=? AND status='CREATED'",a.PayNo);if e!=nil{return e}
  n,e:=res.RowsAffected();if e!=nil{return e};if n!=1{return errors.New("attempt no longer eligible for reroute")}
  if _,e=tx.ExecContext(ctx,"UPDATE pay_attempt_runtime SET reservation_rejected=1,presentation=NULL,presentation_type='' WHERE pay_no=?",a.PayNo);e!=nil{return e}
+ if e=appendPayEvent(ctx,tx,a.PayNo,"CREATED","FAILED","reservation_rejected");e!=nil{return e}
  return tx.Commit()
 }
 func safeReservationReject(err error)bool{
@@ -112,6 +114,7 @@ func(x Executor) advance(ctx context.Context,a Attempt,from,to domain.State)(boo
  n,e:=res.RowsAffected();if e!=nil||n!=1{return false,e}
  if _,e=tx.ExecContext(ctx,"UPDATE biz_order SET status=? WHERE biz_no=?",to,a.BizNo);e!=nil{return false,e}
  if _,e=tx.ExecContext(ctx,"UPDATE pay_attempt_runtime SET updated_at=UTC_TIMESTAMP(6) WHERE pay_no=?",a.PayNo);e!=nil{return false,e}
+ if e=appendPayEvent(ctx,tx,a.PayNo,string(from),string(to),"state_transition");e!=nil{return false,e}
  return true,tx.Commit()
 }
 // Dispatch never replays an upstream call once DISPATCHING has committed.
@@ -152,6 +155,7 @@ func(x Executor) Dispatch(ctx context.Context,biz string)error{
  n,e:=res.RowsAffected();if e!=nil||n!=1{return e}
  if _,e=tx.ExecContext(saveCtx,"UPDATE pay_attempt_runtime SET presentation_type=?,presentation=? WHERE pay_no=?",result.PresentationType,result.Presentation,a.PayNo);e!=nil{return e}
  if _,e=tx.ExecContext(saveCtx,"UPDATE biz_order SET status='PAYING' WHERE biz_no=?",biz);e!=nil{return e}
+ if e=appendPayEvent(saveCtx,tx,a.PayNo,"DISPATCHING","PAYING","provider_accepted");e!=nil{return e}
  return tx.Commit()
 }
 // VerifiedFact is constructed only after provider signature, identity,
@@ -195,6 +199,7 @@ func(x Executor) RecordFact(ctx context.Context,f VerifiedFact)error{
  if next.LateSuccess||bs=="SUCCESS"&&next.State==domain.Succeeded{
   if _,e=tx.ExecContext(ctx,"INSERT IGNORE INTO trade_exception(event_key,pay_no,reason) VALUES(?,?,'late_or_duplicate_success')",f.PayNo+":late",f.PayNo);e!=nil{return e}
  }
+ if e=appendPayEvent(ctx,tx,f.PayNo,string(a.State),string(next.State),string(f.Event));e!=nil{return e}
  // Durable event in the same transaction. The eventual quota consumer
  // must confirm/release by PayNo idempotently BEFORE notifying merchants.
  kind:="quota.release";if next.ConfirmQuota{kind="quota.confirm"}
@@ -215,5 +220,6 @@ func(x Executor) RecordNoReservation(ctx context.Context,a Attempt)error{
  if _,e=tx.ExecContext(ctx,"UPDATE pay_order SET status='CLOSED' WHERE pay_no=?",a.PayNo);e!=nil{return e}
  if _,e=tx.ExecContext(ctx,"UPDATE pay_attempt_runtime SET presentation=NULL,presentation_type='' WHERE pay_no=?",a.PayNo);e!=nil{return e}
  if _,e=tx.ExecContext(ctx,"UPDATE biz_order SET status='CLOSED' WHERE biz_no=? AND status='CREATED'",a.BizNo);e!=nil{return e}
+ if e=appendPayEvent(ctx,tx,a.PayNo,ps,"CLOSED","no_reservation_closed");e!=nil{return e}
  return tx.Commit()
 }
