@@ -236,11 +236,7 @@ func TestOutboxDeliveryRetryAndDeadLetterRecovery(t *testing.T) {
 		t.Fatal("dead letter list is empty")
 	}
 
-	var release QuotaEvent
-	if err := db.QueryRowContext(ctx, "SELECT payload FROM outbox_event WHERE event_id=?", poisonEvent).Scan(new(json.RawMessage)); err != nil {
-		t.Fatal(err)
-	}
-	release = QuotaEvent{
+	release := QuotaEvent{
 		PayNo: strings.TrimSuffix(poisonEvent, ":FAILED"), ChannelID: 90001,
 		OrderNo: "B" + fmt.Sprintf("%d", time.Now().UnixNano()), MerchantID: 90000,
 		Amount: 100, Currency: "CNY", State: "FAILED",
