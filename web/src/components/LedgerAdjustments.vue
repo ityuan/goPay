@@ -3,7 +3,8 @@ import {computed,h,onMounted,ref} from 'vue'
 import {NAlert,NButton,NCard,NDataTable,NInput,NInputNumber,NSelect,NSpace,NTag,NGrid,NGridItem,NStatistic,type DataTableColumns} from 'naive-ui'
 import {api,has,type Identity} from '../api'
 
-type Account={id:number;account_key:string;account_type:string;currency:string}\ntype Line={account_id:number;direction:'DEBIT'|'CREDIT';amount:number;currency:string;memo:string}
+type Account={id:number;account_key:string;account_type:string;currency:string}
+type Line={account_id:number;direction:'DEBIT'|'CREDIT';amount:number;currency:string;memo:string}
 type Adjustment={adjustment_no:string;adjustment_type:string;source_journal_no:string;case_no:string;currency:string;total_amount:number;reason:string;status:string;maker_id:string;checker_id:string;journal_no:string;version:number;created_at:string;lines:Line[]}
 const props=defineProps<{identity:Identity}>()
 type Report={total:number;draft:number;pending_approval:number;approved:number;rejected:number;posted:number;cancelled:number;posted_amount:number;posted_reversals:number;oldest_pending_minutes:number}
