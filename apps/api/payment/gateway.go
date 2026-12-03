@@ -16,7 +16,7 @@ import(
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
-type Gateway struct{Merchant,Trade,System rpcwire.Client}
+type Gateway struct{Merchant,Trade,System rpcwire.Client; CashierKey []byte}
 func write(w http.ResponseWriter,httpCode int,data any,message string){
  w.Header().Set("Content-Type","application/json; charset=utf-8");w.Header().Set("Cache-Control","no-store")
  w.Header().Set("X-Content-Type-Options","nosniff");w.WriteHeader(httpCode)
@@ -39,7 +39,8 @@ func(g Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if r.URL.Path=="/health/live"&&r.Method=="GET"{write(w,200,map[string]string{"service":"payment-api"},"success");return}
  path:=r.URL.Path
  if r.Method=="POST"&&strings.HasPrefix(path,"/callback/v1/")&&strings.Count(path,"/")==3&&openauth.ValidPath(path)&&r.URL.EscapedPath()==path&&r.URL.RawQuery==""{g.callback(w,r);return}
- create:r.Method=="POST"&&path=="/open/v1/payments"
+ if path=="/cashier/v1/payment"&&r.Method=="GET"&&r.URL.RawQuery==""{g.cashier(w,r);return}
+ create:=r.Method=="POST"&&path=="/open/v1/payments"
  query:=r.Method=="GET"&&strings.HasPrefix(path,"/open/v1/payments/")&&strings.Count(path,"/")==4
  if !create&&!query||!openauth.ValidPath(path)||r.URL.EscapedPath()!=path||r.URL.RawQuery!=""{write(w,404,nil,"not found");return}
  if create{ct,_,e:=mime.ParseMediaType(r.Header.Get("Content-Type"));if e!=nil||ct!="application/json"{write(w,415,nil,"JSON required");return}}
@@ -62,5 +63,12 @@ func(g Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   if !enabled{write(w,503,nil,"payment execution disabled");return}
   e=g.Trade.Call(ctx,"open.create",trade.CreateRequest{MerchantID:identity.MerchantID,IdempotencyKey:auth.IdempotencyKey,Payment:p},&out)
  }
- if e!=nil{fail(w,e);return};write(w,200,out,"success")
+ if e!=nil{fail(w,e);return}
+ var v trade.PaymentView
+ if e=json.Unmarshal(out,&v);e!=nil{fail(w,e);return}
+ result:=struct{trade.PaymentView; CashierURL string `json:"cashier_url,omitempty"`}{PaymentView:v}
+ if expiry:=v.ExpiresAt.Add(time.Hour);expiry.After(time.Now()){
+  tok,e:=IssueCashier(g.CashierKey,identity.MerchantID,v.OrderNo,expiry);if e!=nil{fail(w,e);return};result.CashierURL="/#/cashier/"+tok
+ }
+ write(w,200,result,"success")
 }

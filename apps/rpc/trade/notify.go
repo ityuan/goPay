@@ -1,9 +1,9 @@
 package trade
-import("context";"database/sql";"encoding/json";"net/http";"time";"github.com/ityuan/goPay/pkg/payment/notification")
+import("context";"database/sql";"encoding/json";"net/http";"time";"errors";"github".com/ityuan/goPay/pkg/payment/notification")
 func(rt *Runtime) workNotify(ctx context.Context)error{
  cfg,e:=rt.configs(ctx);if e!=nil{return e};var delays []int
- if e=json.Unmarshal(cfg["notify.retry_seconds"],&delays);e!=nil||len(delays)==0||len(delays)>12{return e}
- for _,d:=range delays{if d<1||d>86400{return nil}}
+ if e=json.Unmarshal(cfg["notify.retry_seconds"],&delays);e!=nil||len(delays)==0||len(delays)>12{return errors.New("invalid notification retry schedule")}
+ for _,d:=range delays{if d<1||d>86400{return errors.New("invalid notification retry interval")}}
  tx,e:=rt.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return e};defer tx.Rollback()
  var id,dest string;var mid uint64;var raw []byte;var attempts int
  e=tx.QueryRowContext(ctx,"SELECT event_id,merchant_id,notify_url,payload,attempts FROM merchant_notify_delivery WHERE state='PENDING' AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,event_id LIMIT 1 FOR UPDATE SKIP LOCKED").Scan(&id,&mid,&dest,&raw,&attempts)

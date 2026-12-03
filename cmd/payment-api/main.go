@@ -9,13 +9,15 @@ func main(){
  merchant:=flag.String("merchant","127.0.0.1:9102","merchant RPC")
  trade:=flag.String("trade","127.0.0.1:9104","trade RPC")
  system:=flag.String("system","127.0.0.1:9101","system RPC")
+ cashierPath:=flag.String("cashier-key","./secrets/cashier.key","cashier signing key file")
  keyPath:=flag.String("internal-key","./secrets/internal.key","RPC key file")
  flag.Parse()
  host,_,e:=net.SplitHostPort(*addr);if e!=nil||net.ParseIP(host)==nil||!net.ParseIP(host).IsLoopback(){log.Fatal("development API must bind to loopback")}
  key,e:=bootstrap.Key(*keyPath);if e!=nil{log.Fatal(e)}
+ ck,e:=bootstrap.Key(*cashierPath);if e!=nil{log.Fatal(e)}
  m,e:=rpcwire.Dial(*merchant,key);if e!=nil{log.Fatal(e)};defer m.Conn.Close()
  t,e:=rpcwire.Dial(*trade,key);if e!=nil{log.Fatal(e)};defer t.Conn.Close()
  s,e:=rpcwire.Dial(*system,key);if e!=nil{log.Fatal(e)};defer s.Conn.Close()
- srv:=http.Server{Addr:*addr,Handler:payment.Gateway{Merchant:m,Trade:t,System:s},ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:20*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16*1024}
+ srv:=http.Server{Addr:*addr,Handler:payment.Gateway{Merchant:m,Trade:t,System:s,CashierKey:ck},ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:20*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16*1024}
  log.Fatal(srv.ListenAndServe())
 }

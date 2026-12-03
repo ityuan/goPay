@@ -4,6 +4,8 @@ import {NConfigProvider,NLayout,NLayoutSider,NLayoutHeader,NLayoutContent,NMenu,
 import {api,has,setToken,type Identity} from './api'
 import {pages} from './pages'
 import AdminPage from './components/AdminPage.vue'
+import Cashier from './components/Cashier.vue'
+const cashierToken=window.location.hash.startsWith('#/cashier/')?window.location.hash.slice('#/cashier/'.length):''
 const identity=ref<Identity|null>(null),active=ref('dashboard'),username=ref(''),password=ref(''),error=ref(''),busy=ref(false)
 const groups=[{label:'商户管理',key:'merchant-menu',children:['merchants','paymentconfigs','authorizations','credentials']},{label:'支付中心',key:'payment-menu',children:['methods','plugins','channels','groups']},{label:'交易管理',key:'trade-menu',children:['bizorders','payorders']},{label:'系统管理',key:'system-menu',children:['configs','admins','roles']}]
 const menus=computed<MenuOption[]>(()=>[{label:'运营概览',key:'dashboard'},...groups.map(g=>({label:g.label,key:g.key,children:g.children.filter(k=>identity.value&&has(identity.value,pages[k].permission)).map(k=>({label:pages[k].title,key:k}))})).filter(g=>g.children.length>0)])
@@ -15,7 +17,8 @@ onMounted(()=>window.addEventListener('gopay-session-expired',expired));onUnmoun
 </script>
 <template>
 <n-config-provider :theme-overrides="{common:{primaryColor:'#18A058',primaryColorHover:'#36AD6A',borderRadius:'6px'}}">
-<div v-if="!identity" class="login"><n-card class="login-card" title="GoPay · 管理员登录"><p>全新分布式支付中台</p><n-alert v-if="error" type="error">{{error}}</n-alert><n-form label-placement="top" @submit.prevent="login"><n-form-item label="账号"><n-input v-model:value="username" placeholder="管理员账号"/></n-form-item><n-form-item label="密码"><n-input v-model:value="password" type="password" placeholder="密码" @keyup.enter="login"/></n-form-item><n-button type="primary" block :loading="busy" @click="login">登录</n-button></n-form><p class="muted">首次安装通过服务端 CLI 创建管理员。</p></n-card></div>
+<Cashier v-if="cashierToken" :token="cashierToken"/>
+<div v-else-if="!identity" class="login"><n-card class="login-card" title="GoPay · 管理员登录"><p>全新分布式支付中台</p><n-alert v-if="error" type="error">{{error}}</n-alert><n-form label-placement="top" @submit.prevent="login"><n-form-item label="账号"><n-input v-model:value="username" placeholder="管理员账号"/></n-form-item><n-form-item label="密码"><n-input v-model:value="password" type="password" placeholder="密码" @keyup.enter="login"/></n-form-item><n-button type="primary" block :loading="busy" @click="login">登录</n-button></n-form><p class="muted">首次安装通过服务端 CLI 创建管理员。</p></n-card></div>
 <n-layout v-else has-sider style="min-height:100vh">
 <n-layout-sider bordered :width="224" style="background:#142B27">
  <div class="brand">GoPay <n-tag size="small" type="success">开发</n-tag></div>

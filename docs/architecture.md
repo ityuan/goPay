@@ -22,3 +22,6 @@ REST + JSON，HMAC-SHA256；method/path/query/timestamp/nonce/body SHA256/idempo
 - P5: 退款、转账、异常恢复（转账默认关闭）。
 - P6: 全页面联调、部署、安全及压力测试。
 禁止真实交易直到资金正确性、上游授权及安全验收通过。
+
+## 第三阶段
+原生开放 API、三种路由、订单持久化、双层额度及独立执行 RPC、扫码适配器、Worker/Outbox/签名通知、响应式收银台已编写。真实支付继续锁定；详见 docs/payment-development.md。单通道首次尝试保守策略尚未接入明确拒绝后的自动换通道。所有服务仍为开发期 loopback 拓扑。

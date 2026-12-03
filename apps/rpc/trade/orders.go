@@ -41,6 +41,9 @@ type PaymentView struct{
  Method string `json:"payment_method"`
  Status string `json:"status"`
  ExpiresAt time.Time `json:"expires_at"`
+ PaymentNo string `json:"payment_no,omitempty"`
+ PresentationType string `json:"presentation_type,omitempty"`
+ Presentation string `json:"presentation,omitempty"`
 }
 var orderCode=regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 var idemCode=regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
@@ -56,8 +59,11 @@ func (r CreateRequest) validate()error{
 type queryer interface{QueryRowContext(context.Context,string,...any)*sql.Row}
 func view(ctx context.Context,q queryer,mid uint64,no string)(PaymentView,error){
  var v PaymentView
- e:=q.QueryRowContext(ctx,`SELECT b.biz_no,b.merchant_order_no,r.subject,b.amount,b.currency,r.payment_method,b.status,r.expires_at
- FROM biz_order b JOIN biz_order_request r ON r.biz_no=b.biz_no WHERE b.merchant_id=? AND b.biz_no=?`,mid,no).Scan(&v.OrderNo,&v.MerchantOrderNo,&v.Subject,&v.Amount,&v.Currency,&v.Method,&v.Status,&v.ExpiresAt)
+ e:=q.QueryRowContext(ctx,`SELECT b.biz_no,b.merchant_order_no,r.subject,b.amount,b.currency,r.payment_method,b.status,r.expires_at,COALESCE(p.pay_no,''),
+ CASE WHEN p.status='PAYING' AND r.expires_at>UTC_TIMESTAMP(6) THEN COALESCE(t.presentation_type,'') ELSE '' END,
+ CASE WHEN p.status='PAYING' AND r.expires_at>UTC_TIMESTAMP(6) THEN COALESCE(t.presentation,'') ELSE '' END
+ FROM biz_order b JOIN biz_order_request r ON r.biz_no=b.biz_no
+ LEFT JOIN pay_order p ON p.biz_no=b.biz_no AND p.attempt_no=1 LEFT JOIN pay_attempt_runtime t ON t.pay_no=p.pay_no WHERE b.merchant_id=? AND b.biz_no=?`,mid,no).Scan(&v.OrderNo,&v.MerchantOrderNo,&v.Subject,&v.Amount,&v.Currency,&v.Method,&v.Status,&v.ExpiresAt,&v.PaymentNo,&v.PresentationType,&v.Presentation)
  if errors.Is(e,sql.ErrNoRows){return v,status.Error(codes.NotFound,"payment not found")};return v,e
 }
 func(s Service) query(ctx context.Context,raw []byte)(any,error){
