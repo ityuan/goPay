@@ -197,9 +197,9 @@ func(s Service) balance(ctx context.Context,raw []byte)(any,error){
  out:=[]map[string]any{};for rows.Next(){var k,t,c string;var m,ch uint64;var d,cr,b int64;if e=rows.Scan(&k,&t,&c,&m,&ch,&d,&cr,&b);e!=nil{return nil,e};out=append(out,map[string]any{"account_key":k,"account_type":t,"currency":c,"merchant_id":m,"channel_id":ch,"debit_total":d,"credit_total":cr,"balance_minor":b})};return out,rows.Err()
 }
 func(s Service) journals(ctx context.Context,raw []byte)(any,error){
- var q struct{BizNo string `json:"biz_no"`;PayNo string `json:"pay_no"`}
+ var q struct{BizNo string `json:"biz_no"`;PayNo string `json:"pay_no"`;MerchantID uint64 `json:"merchant_id"`}
  if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e}
- rows,e:=s.DB.QueryContext(ctx,"SELECT journal_no,idempotency_key,event_type,biz_no,pay_no,merchant_id,provider_trade_no,channel_id,currency,amount,fee_amount,state,occurred_at,created_at FROM ledger_journal WHERE (?='' OR biz_no=?) AND (?='' OR pay_no=?) ORDER BY id DESC LIMIT 500",q.BizNo,q.BizNo,q.PayNo,q.PayNo);if e!=nil{return nil,e};defer rows.Close()
+ rows,e:=s.DB.QueryContext(ctx,"SELECT journal_no,idempotency_key,event_type,biz_no,pay_no,merchant_id,provider_trade_no,channel_id,currency,amount,fee_amount,state,occurred_at,created_at FROM ledger_journal WHERE (?='' OR biz_no=?) AND (?='' OR pay_no=?) AND (?=0 OR merchant_id=?) ORDER BY id DESC LIMIT 500",q.BizNo,q.BizNo,q.PayNo,q.PayNo,q.MerchantID,q.MerchantID);if e!=nil{return nil,e};defer rows.Close()
  type item struct{No,Idempotency,Type,Biz,Pay,Trade,Currency,State string;MerchantID uint64 `json:"merchant_id"`;Channel uint64;Amount,Fee int64;Occurred,Created time.Time}
  out:=[]item{};for rows.Next(){var v item;if e=rows.Scan(&v.No,&v.Idempotency,&v.Type,&v.Biz,&v.Pay,&v.MerchantID,&v.Trade,&v.Channel,&v.Currency,&v.Amount,&v.Fee,&v.State,&v.Occurred,&v.Created);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
 }
