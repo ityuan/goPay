@@ -41,14 +41,14 @@ func deliver(ctx context.Context,db *sql.DB,client *http.Client,url,secret strin
  err=tx.QueryRowContext(ctx,`SELECT id,alert_key,payload FROM ledger_reconciliation_alert_outbox
  WHERE status='PENDING' AND available_at<=UTC_TIMESTAMP(6) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id,&key,&payload)
  if err==sql.ErrNoRows{return nil};if err!=nil{return err}
- if _,err=tx.ExecContext(ctx,"UPDATE ledger_reconciliation_alert_outbox SET status='SENDING',locked_until=UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE,attempts=attempts+1 WHERE id=? AND status='SENDING'",id);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE ledger_reconciliation_alert_outbox SET status='SENDING',locked_until=UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE,attempts=attempts+1 WHERE id=? AND status='PENDING'",id);err!=nil{return err}
  if err=tx.Commit();err!=nil{return err}
  req,err:=http.NewRequestWithContext(ctx,http.MethodPost,url,bytes.NewReader(payload));if err!=nil{return err}
  req.Header.Set("Content-Type","application/json");req.Header.Set("Idempotency-Key",key)
  if secret!=""{req.Header.Set("X-GoPay-Signature","sha256="+signature(secret,payload))}
  resp,err:=client.Do(req)
  if err==nil{io.Copy(io.Discard,io.LimitReader(resp.Body,4096));resp.Body.Close();if resp.StatusCode<200||resp.StatusCode>=300{err=fmt.Errorf("alert webhook returned HTTP %d",resp.StatusCode)}}
- if err==nil{_,err=db.ExecContext(ctx,"UPDATE ledger_reconciliation_alert_outbox SET status='DELIVERED',delivered_at=UTC_TIMESTAMP(6),last_error='' WHERE id=? AND status='PENDING'",id);return err}
+ if err==nil{_,err=db.ExecContext(ctx,"UPDATE ledger_reconciliation_alert_outbox SET status='DELIVERED',delivered_at=UTC_TIMESTAMP(6),last_error='' WHERE id=? AND status='SENDING'",id);return err}
  msg:=err.Error();if len(msg)>512{msg=msg[:512]}
  _,updateErr:=db.ExecContext(ctx,`UPDATE ledger_reconciliation_alert_outbox SET
  status=IF(attempts>=10,'DEAD','PENDING'),locked_until=NULL,
