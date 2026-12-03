@@ -38,8 +38,11 @@ CREATE TABLE IF NOT EXISTS ledger_accounting_period (
 INSERT IGNORE INTO ledger_accounting_period(period_key,start_date,end_date,status)
 VALUES(DATE_FORMAT(CURDATE(),'%Y-%m'),DATE_FORMAT(CURDATE(),'%Y-%m-01'),LAST_DAY(CURDATE()),'OPEN');
 
-ALTER TABLE ledger_adjustment_request
- ADD COLUMN accounting_date DATE NULL AFTER posted_at;
+SET @has_accounting_date := (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_adjustment_request' AND column_name='accounting_date');
+SET @ddl := IF(@has_accounting_date=0,
+ "ALTER TABLE ledger_adjustment_request ADD COLUMN accounting_date DATE NULL AFTER posted_at",
+ "SELECT 1");
+PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
 
 CREATE TABLE IF NOT EXISTS ledger_accounting_period_event (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
