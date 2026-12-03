@@ -114,9 +114,9 @@ func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
 func(s Service) Execute(ctx context.Context,c rpcwire.Command)(any,error){
  if c.Action=="exec.reserve"{var r ExecRequest;if e:=rpcwire.Decode(c.Body,&r);e!=nil{return nil,e};return s.reserveExecution(ctx,r)}
  if c.Action=="exec.recover"{
-  var reservation,snapshot int
-  if e:=s.DB.QueryRowContext(ctx,"SELECT COUNT(*) FROM channel_quota_reservation WHERE pay_no=(SELECT pay_no FROM channel_quota_reservation WHERE pay_no=?)",func()string{var q struct{PayNo string `json:"pay_no"`};_ = rpcwire.Decode(c.Body,&q);return q.PayNo}()).Scan(&reservation);e!=nil{return nil,e}
   var q struct{PayNo string `json:"pay_no"`};if e:=rpcwire.Decode(c.Body,&q);e!=nil{return nil,e};if !execNo.MatchString(q.PayNo){return nil,rpcwire.Bad("invalid pay number")}
+  var reservation,snapshot int
+  if e:=s.DB.QueryRowContext(ctx,"SELECT COUNT(*) FROM channel_quota_reservation WHERE pay_no=?",q.PayNo).Scan(&reservation);e!=nil{return nil,e}
   if e:=s.DB.QueryRowContext(ctx,"SELECT COUNT(*) FROM channel_payment_execution WHERE pay_no=?",q.PayNo).Scan(&snapshot);e!=nil{return nil,e}
   if reservation==0&&snapshot==0{return map[string]string{"status":"NO_RESERVATION"},nil}
   if reservation!=1||snapshot!=1{return nil,status.Error(codes.Internal,"reservation snapshot invariant violated")}

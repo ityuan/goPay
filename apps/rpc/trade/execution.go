@@ -208,10 +208,10 @@ func(x Executor) RecordFact(ctx context.Context,f VerifiedFact)error{
 // snapshot are absent; therefore no quota outbox or provider close is needed.
 func(x Executor) RecordNoReservation(ctx context.Context,a Attempt)error{
  tx,e:=x.DB.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
- var bs,ps string
+ var bs,ps string;var rejected bool
  if e=tx.QueryRowContext(ctx,"SELECT status FROM biz_order WHERE biz_no=? FOR UPDATE",a.BizNo).Scan(&bs);e!=nil{return e}
- if e=tx.QueryRowContext(ctx,"SELECT status FROM pay_order WHERE pay_no=? FOR UPDATE",a.PayNo).Scan(&ps);e!=nil{return e}
- if bs!="CREATED"||ps!="CREATED"{return errors.New("no-reservation recovery state conflict")}
+ if e=tx.QueryRowContext(ctx,"SELECT p.status,t.reservation_rejected FROM pay_order p JOIN pay_attempt_runtime t ON t.pay_no=p.pay_no WHERE p.pay_no=? FOR UPDATE",a.PayNo).Scan(&ps,&rejected);e!=nil{return e}
+ if bs!="CREATED"||!(ps=="CREATED"||ps=="FAILED"&&rejected){return errors.New("no-reservation recovery state conflict")}
  if _,e=tx.ExecContext(ctx,"UPDATE pay_order SET status='CLOSED' WHERE pay_no=?",a.PayNo);e!=nil{return e}
  if _,e=tx.ExecContext(ctx,"UPDATE pay_attempt_runtime SET presentation=NULL,presentation_type='' WHERE pay_no=?",a.PayNo);e!=nil{return e}
  if _,e=tx.ExecContext(ctx,"UPDATE biz_order SET status='CLOSED' WHERE biz_no=? AND status='CREATED'",a.BizNo);e!=nil{return e}

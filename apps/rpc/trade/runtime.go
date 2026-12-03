@@ -113,7 +113,8 @@ func(rt *Runtime) processOrder(ctx context.Context,biz string,mid uint64,expires
   a,e=rt.Executor.Prepare(ctx,mid,biz)
  }
  if e!=nil{return e}
- if a.State==domain.Failed&&a.ReservationRejected&&!expired{
+ if a.State==domain.Failed&&a.ReservationRejected{
+  if expired{return rt.Executor.RecordNoReservation(ctx,a)}
   a,e=rt.Executor.Prepare(ctx,mid,biz);if e!=nil{return e}
  }
  if a.State==domain.Succeeded||a.State==domain.Closed||a.State==domain.Failed{return nil}
