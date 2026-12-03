@@ -27,12 +27,13 @@ func TestFinancialControlsAndPostingFaultInjectionMySQL(t *testing.T){
  defer db.ExecContext(context.Background(),"UPDATE ledger_adjustment_control_policy SET high_value_threshold=? WHERE id=1",oldThreshold)
  if _,err=db.ExecContext(ctx,"UPDATE ledger_adjustment_control_policy SET high_value_threshold=1 WHERE id=1");err!=nil{t.Fatal(err)}
  suffix:=fmt.Sprint(time.Now().UnixNano())
- addAccount:=func(label,kind string)uint64{
-  t.Helper();res,e:=db.ExecContext(ctx,"INSERT INTO ledger_account(account_key,account_type,currency,status) VALUES(?,?, 'CNY',1)","financial-control:"+label+":"+suffix,kind);if e!=nil{t.Fatal(e)}
+ addAccount:=func(label,kind,currency string)uint64{
+  t.Helper();res,e:=db.ExecContext(ctx,"INSERT INTO ledger_account(account_key,account_type,currency,status) VALUES(?,?,?,1)","financial-control:"+label+":"+suffix,kind,currency);if e!=nil{t.Fatal(e)}
   id,e:=res.LastInsertId();if e!=nil{t.Fatal(e)};return uint64(id)
  }
- debitAccount:=addAccount("asset","ASSET")
- creditAccount:=addAccount("revenue","REVENUE")
+ debitAccount:=addAccount("asset","ASSET","CNY")
+ creditAccount:=addAccount("revenue","REVENUE","CNY")
+ _=addAccount("snapshot-usd","ASSET","USD")
  call:=func(action,actor string,permissions []string,body map[string]any)(any,error){
   body["actor_id"]=actor;body["permissions"]=permissions
   raw,e:=json.Marshal(body);if e!=nil{return nil,e}
@@ -64,14 +65,14 @@ func TestFinancialControlsAndPostingFaultInjectionMySQL(t *testing.T){
  journal=posted.(map[string]any)["journal_no"].(string)
  retry,err:=call("ledger.adjustment.post","poster_"+suffix,makerPerms,map[string]any{"adjustment_no":no,"request_key":"post_ok_"+suffix,"expected_version":uint64(3)});if err!=nil{t.Fatal("retry after simulated lost response",err)}
  if retry.(map[string]any)["journal_no"]!=journal{t.Fatal("lost-response retry returned a different journal")}
- snapshot,err:=call("ledger.trial-balance.snapshot","eod_"+suffix,[]string{"ledger.trial_balance.snapshot"},map[string]any{"request_key":"snapshot_"+suffix,"currency":"CNY"});if err!=nil{t.Fatal("trial balance snapshot",err)}
+ snapshot,err:=call("ledger.trial-balance.snapshot","eod_"+suffix,[]string{"ledger.trial_balance.snapshot"},map[string]any{"request_key":"snapshot_"+suffix,"currency":"USD"});if err!=nil{t.Fatal("trial balance snapshot",err)}
  if snapshot.(map[string]any)["status"]!="COMPLETED"{t.Fatalf("trial balance failed: %#v",snapshot)}
  var period string
  if err=db.QueryRowContext(ctx,"SELECT DATE_FORMAT(CURDATE(),'%Y-%m')").Scan(&period);err!=nil{t.Fatal(err)}
  closeBody:=map[string]any{"request_key":"close_"+suffix,"period_key":period,"reason":"close/reopen integration test"}
  if _,err=call("ledger.accounting-period.close","finance_"+suffix,[]string{"ledger.accounting.period.close"},cloneMap(closeBody));err!=nil{t.Fatal("close period",err)}
  if _,err=call("ledger.accounting-period.reopen","finance_"+suffix,[]string{"ledger.accounting.period.reopen"},map[string]any{"request_key":"reopen_"+suffix,"period_key":period,"reason":"restore open period after test"});err!=nil{t.Fatal("reopen period",err)}
- today:=time.Now().Format("2006-01-02")
+ var today string;if err=db.QueryRowContext(ctx,"SELECT CAST(CURDATE() AS CHAR)").Scan(&today);err!=nil{t.Fatal(err)}
  exported,err:=call("ledger.adjustment.audit-export","auditor_"+suffix,[]string{"ledger.adjustment.audit_export"},map[string]any{"from_date":today,"to_date":today});if err!=nil{t.Fatal("audit export",err)}
  if exported.(map[string]any)["rows"].(int)<1{t.Fatal("audit export omitted adjustment events")}
 }
