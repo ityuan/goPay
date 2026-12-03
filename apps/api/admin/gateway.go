@@ -62,6 +62,7 @@ var routes=map[string]Route{
  "ledger.reconcile.case.reject":{"ledger","ledger:reconcile:approve",false},
  "ledger.reconcile.case.add-evidence":{"ledger","ledger:reconcile:evidence",false},
  "ledger.adjustment.list":{"ledger","ledger:adjustment:read",false},
+ "ledger.adjustment.report":{"ledger","ledger:adjustment:read",false},
  "ledger.adjustment.get":{"ledger","ledger:adjustment:read",false},
  "ledger.adjustment.create":{"ledger","ledger:adjustment:create",false},
  "ledger.adjustment.update":{"ledger","ledger:adjustment:create",false},
