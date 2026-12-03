@@ -10,6 +10,7 @@ import (
 )
 
 const MaxWindowMinutes = 1440
+var ErrLimit = errors.New("trade limit exceeded")
 
 type DailyLimit struct {
  Enabled bool `json:"enabled"`
@@ -83,15 +84,15 @@ type Usage struct {
 func Check(c Config,u Usage,amount int64,now time.Time) error {
  if amount<=0 || u.SuccessAmount<0 || u.PendingAmount<0 || u.WindowCount<0 {return errors.New("invalid amount or usage")}
  r,err:=c.ActiveRule(now);if err!=nil{return err}
- if c.Single.Enabled && (amount<c.Single.MinAmount || amount>c.Single.MaxAmount) {return errors.New("single_limit")}
+ if c.Single.Enabled && (amount<c.Single.MinAmount || amount>c.Single.MaxAmount) {return fmt.Errorf("%w: single_limit",ErrLimit)}
  // Subtraction avoids int64 overflow.
  if c.Daily.Enabled {
   left:=c.Daily.MaxAmount
-  if u.SuccessAmount>left{return errors.New("daily_limit")}
+  if u.SuccessAmount>left{return fmt.Errorf("%w: daily_limit",ErrLimit)}
   left-=u.SuccessAmount
   if u.PendingAmount>left || amount>left-u.PendingAmount{return errors.New("daily_limit")}
  }
- if r.Enabled && u.WindowCount>=r.MaxOrders{return errors.New("frequency_limit")}
+ if r.Enabled && u.WindowCount>=r.MaxOrders{return fmt.Errorf("%w: frequency_limit",ErrLimit)}
  return nil
 }
 // Each usage.WindowCount must be independently loaded using ActiveRule.

@@ -28,6 +28,11 @@ func NewRuntime(db *sql.DB,channel,execution,system,merchant rpcwire.Client)*Run
   e:=channel.Call(ctx,"route.select",map[string]any{"merchant_id":mid,"payment_method":method,"amount":amount},&v)
   return v,e
  },
+ SelectExcluding:func(ctx context.Context,mid uint64,method string,amount int64,exclude []uint64)(routing.Candidate,error){
+  var v routing.Candidate
+  e:=channel.Call(ctx,"route.select",map[string]any{"merchant_id":mid,"payment_method":method,"amount":amount,"exclude":exclude},&v)
+  return v,e
+ },
  Reserve:func(ctx context.Context,a Attempt)error{
   var out map[string]string
   e:=execution.Call(ctx,"exec.reserve",map[string]any{"pay_no":a.PayNo,"merchant_id":a.MerchantID,"channel_id":a.ChannelID,"amount":a.Amount,"currency":a.Currency,"version":a.Version,"plugin_code":a.PluginCode,"method":a.Method,"fee_bp":a.FeeBP,"subject":a.Subject,"expires_at":a.ExpiresAt},&out)
@@ -108,9 +113,13 @@ func(rt *Runtime) processOrder(ctx context.Context,biz string,mid uint64,expires
   a,e=rt.Executor.Prepare(ctx,mid,biz)
  }
  if e!=nil{return e}
+ if a.State==domain.Failed&&a.ReservationRejected&&!expired{
+  a,e=rt.Executor.Prepare(ctx,mid,biz);if e!=nil{return e}
+ }
  if a.State==domain.Succeeded||a.State==domain.Closed||a.State==domain.Failed{return nil}
  if expired{
-  r,e:=rt.provider(ctx,"exec.close",a.PayNo,nil,nil);if e!=nil{return e}
+  r,e:=rt.provider(ctx,"exec.recover",a.PayNo,nil,nil);if e!=nil{return e}
+  if string(r.Status)=="NO_RESERVATION"{return rt.Executor.RecordNoReservation(ctx,a)}
   return rt.record(ctx,a,r)
  }
  if a.State==domain.Created||a.State==domain.Reserved{

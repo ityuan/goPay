@@ -63,7 +63,7 @@ func view(ctx context.Context,q queryer,mid uint64,no string)(PaymentView,error)
  CASE WHEN p.status='PAYING' AND r.expires_at>UTC_TIMESTAMP(6) THEN COALESCE(t.presentation_type,'') ELSE '' END,
  CASE WHEN p.status='PAYING' AND r.expires_at>UTC_TIMESTAMP(6) THEN COALESCE(t.presentation,'') ELSE '' END
  FROM biz_order b JOIN biz_order_request r ON r.biz_no=b.biz_no
- LEFT JOIN pay_order p ON p.biz_no=b.biz_no AND p.attempt_no=1 LEFT JOIN pay_attempt_runtime t ON t.pay_no=p.pay_no WHERE b.merchant_id=? AND b.biz_no=?`,mid,no).Scan(&v.OrderNo,&v.MerchantOrderNo,&v.Subject,&v.Amount,&v.Currency,&v.Method,&v.Status,&v.ExpiresAt,&v.PaymentNo,&v.PresentationType,&v.Presentation)
+ LEFT JOIN pay_order p ON p.biz_no=b.biz_no AND p.attempt_no=(SELECT MAX(px.attempt_no) FROM pay_order px WHERE px.biz_no=b.biz_no) LEFT JOIN pay_attempt_runtime t ON t.pay_no=p.pay_no WHERE b.merchant_id=? AND b.biz_no=?`,mid,no).Scan(&v.OrderNo,&v.MerchantOrderNo,&v.Subject,&v.Amount,&v.Currency,&v.Method,&v.Status,&v.ExpiresAt,&v.PaymentNo,&v.PresentationType,&v.Presentation)
  if errors.Is(e,sql.ErrNoRows){return v,status.Error(codes.NotFound,"payment not found")};return v,e
 }
 func(s Service) query(ctx context.Context,raw []byte)(any,error){

@@ -12,6 +12,7 @@ import(
  "time"
 
  "github.com/ityuan/goPay/apps/rpc/channel/internal/repository"
+ "github.com/ityuan/goPay/apps/rpc/channel/internal/domain/tradelimit"
  "github.com/ityuan/goPay/pkg/payment/contract"
  "github.com/ityuan/goPay/pkg/payment/plugins/alipay"
  "github.com/ityuan/goPay/pkg/payment/plugins/wechat"
@@ -69,15 +70,18 @@ func(s Service) reserveExecution(ctx context.Context,r ExecRequest)(any,error){
   JOIN channel_group g ON g.id=mc.channel_group_id AND g.status=1 AND g.payment_method_id=pm.id
   JOIN channel_group_item i ON i.group_id=g.id AND i.channel_id=c.id
   WHERE c.id=? FOR SHARE`,r.MerchantID,r.ChannelID).Scan(&code,&plugin,&version,&method,&fee,&strategy,&fixed,&cipher)
-  if e!=nil{return e}
+  if errors.Is(e,sql.ErrNoRows){return status.Error(codes.Aborted,"reservation rejected before hold")};if e!=nil{return e}
   p,ok:=pluginByCode(plugin)
-  if !ok||!p.Implemented||plugin!=r.PluginCode||version!=r.Version||method!=r.Method||fee!=r.FeeBP||strategy=="FIXED"&&(!fixed.Valid||uint64(fixed.Int64)!=r.ChannelID){return status.Error(codes.FailedPrecondition,"route changed or plugin disabled")}
+  if !ok||!p.Implemented||plugin!=r.PluginCode||version!=r.Version||method!=r.Method||fee!=r.FeeBP||strategy=="FIXED"&&(!fixed.Valid||uint64(fixed.Int64)!=r.ChannelID){return status.Error(codes.Aborted,"reservation rejected before hold")}
   snap:=executionSnapshot{Order:o,Code:code,Plugin:plugin,Cipher:cipher,Callback:base+"/callback/v1/"+r.PayNo}
-  if _,e=s.adapter(snap);e!=nil{return status.Error(codes.FailedPrecondition,"invalid provider configuration")}
+  if _,e=s.adapter(snap);e!=nil{return status.Error(codes.Aborted,"reservation rejected before hold")}
   _,e=tx.ExecContext(ctx,"INSERT INTO channel_payment_execution(pay_no,channel_id,merchant_id,amount,currency,channel_code,plugin_code,config_version,config_cipher,subject,expires_at,callback_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",r.PayNo,r.ChannelID,r.MerchantID,r.Amount,r.Currency,code,plugin,version,cipher,r.Subject,r.ExpiresAt.UTC().Truncate(time.Microsecond),snap.Callback)
   return e
  })
- if e!=nil{return nil,e}
+ if e!=nil{
+  if errors.Is(e,repository.ErrUnavailable)||errors.Is(e,tradelimit.ErrLimit){return nil,status.Error(codes.Aborted,"reservation rejected before hold")}
+  return nil,e
+ }
  if result.Status!=repository.Reserved{return nil,status.Error(codes.FailedPrecondition,"reservation is terminal")}
  var mid,cid,ver uint64;var amt int64;var currency,plugin,subject string;var expires time.Time
  if e=s.DB.QueryRowContext(ctx,"SELECT merchant_id,channel_id,config_version,amount,currency,plugin_code,subject,expires_at FROM channel_payment_execution WHERE pay_no=?",r.PayNo).Scan(&mid,&cid,&ver,&amt,&currency,&plugin,&subject,&expires);e!=nil{return nil,e}
@@ -109,6 +113,15 @@ func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
 // The management listener never dispatches these commands.
 func(s Service) Execute(ctx context.Context,c rpcwire.Command)(any,error){
  if c.Action=="exec.reserve"{var r ExecRequest;if e:=rpcwire.Decode(c.Body,&r);e!=nil{return nil,e};return s.reserveExecution(ctx,r)}
+ if c.Action=="exec.recover"{
+  var reservation,snapshot int
+  if e:=s.DB.QueryRowContext(ctx,"SELECT COUNT(*) FROM channel_quota_reservation WHERE pay_no=(SELECT pay_no FROM channel_quota_reservation WHERE pay_no=?)",func()string{var q struct{PayNo string `json:"pay_no"`};_ = rpcwire.Decode(c.Body,&q);return q.PayNo}()).Scan(&reservation);e!=nil{return nil,e}
+  var q struct{PayNo string `json:"pay_no"`};if e:=rpcwire.Decode(c.Body,&q);e!=nil{return nil,e};if !execNo.MatchString(q.PayNo){return nil,rpcwire.Bad("invalid pay number")}
+  if e:=s.DB.QueryRowContext(ctx,"SELECT COUNT(*) FROM channel_payment_execution WHERE pay_no=?",q.PayNo).Scan(&snapshot);e!=nil{return nil,e}
+  if reservation==0&&snapshot==0{return map[string]string{"status":"NO_RESERVATION"},nil}
+  if reservation!=1||snapshot!=1{return nil,status.Error(codes.Internal,"reservation snapshot invariant violated")}
+  c.Action="exec.close"
+ }
  var r struct{PayNo string `json:"pay_no"`;Headers http.Header `json:"headers,omitempty"`;Body []byte `json:"body,omitempty"`;PaidAt time.Time `json:"paid_at,omitempty"`;Reason string `json:"reason,omitempty"`}
  if e:=rpcwire.Decode(c.Body,&r);e!=nil{return nil,e}
  if !execNo.MatchString(r.PayNo){return nil,rpcwire.Bad("invalid pay number")}

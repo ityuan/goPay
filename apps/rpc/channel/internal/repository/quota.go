@@ -15,6 +15,7 @@ import (
 )
 
 var (
+ ErrLimit = tradelimit.ErrLimit
  ErrUnavailable = errors.New("channel or merchant authorization unavailable")
  ErrConflict = errors.New("reservation conflict")
  ErrNotFound = errors.New("reservation not found")
