@@ -65,6 +65,18 @@ type adjustmentView struct {
  Lines []adjustmentLine `json:"lines"`
 }
 func adjustmentPermission(q adjustmentCommand,p string) error { return q.require(p) }
+func hasPermission(permissions []string,want string)bool{for _,p:=range permissions{if p==want{return true}};return false}
+func validateAdjustmentAccountPolicy(ctx context.Context,tx *sql.Tx,lines []adjustmentLineInput,permissions []string)error{
+ ids:=make([]uint64,0,len(lines));seen:=map[uint64]bool{};for _,l:=range lines{if !seen[l.AccountID]{seen[l.AccountID]=true;ids=append(ids,l.AccountID)}};sort.Slice(ids,func(i,j int)bool{return ids[i]<ids[j]})
+ for _,id:=range ids{var kind,required string;var enabled int
+  err:=tx.QueryRowContext(ctx,"SELECT a.account_type,p.required_permission,p.enabled FROM ledger_account a JOIN ledger_adjustment_account_policy p ON p.account_type=a.account_type WHERE a.id=? FOR UPDATE",id).Scan(&kind,&required,&enabled)
+  if err==sql.ErrNoRows{return status.Error(codes.FailedPrecondition,"account type has no adjustment policy")};if err!=nil{return err}
+  if enabled!=1{return status.Error(codes.PermissionDenied,"adjustments are disabled for this account type")}
+  if required!=""&&!hasPermission(permissions,required){return status.Error(codes.PermissionDenied,"operator lacks permission for account type "+kind)}
+ }
+ return nil
+}
+
 func validAdjustmentLines(lines []adjustmentLineInput,currency string,total int64) error {
  if len(lines)<2||len(lines)>100||!regexpCurrency.MatchString(currency)||total<=0{return rpcwire.Bad("invalid adjustment lines, currency or total")}
  var debit,credit int64
@@ -146,6 +158,7 @@ func (s Service) createAdjustment(ctx context.Context,q adjustmentCommand)(any,e
   q.Currency=currency;q.TotalAmount=amount
   if err=validAdjustmentLines(lines,q.Currency,q.TotalAmount);err!=nil{return nil,status.Error(codes.FailedPrecondition,"source journal entries are not a valid full balanced reversal")}
  }
+ if err=validateAdjustmentAccountPolicy(ctx,tx,lines,q.Permissions);err!=nil{return nil,err}
  no,err:=randomNo("ADJ");if err!=nil{return nil,err}
  _,err=tx.ExecContext(ctx,`INSERT INTO ledger_adjustment_request(adjustment_no,request_key,adjustment_type,source_journal_no,case_no,currency,total_amount,reason,maker_id) VALUES(?,?,?,?,?,?,?,?,?)`,no,q.RequestKey,q.AdjustmentType,q.SourceJournalNo,q.CaseNo,q.Currency,q.TotalAmount,q.Reason,q.ActorID);if err!=nil{return nil,err}
  for i,l:=range lines{if _,err=tx.ExecContext(ctx,`INSERT INTO ledger_adjustment_line(adjustment_no,line_no,account_id,direction,amount,currency,memo) VALUES(?,?,?,?,?,?,?)`,no,i+1,l.AccountID,l.Direction,l.Amount,l.Currency,l.Memo);err!=nil{return nil,err}}
@@ -172,6 +185,7 @@ func (s Service) updateAdjustment(ctx context.Context,q adjustmentCommand)(any,e
  if state!="DRAFT"&&state!="REJECTED"{return nil,status.Error(codes.FailedPrecondition,"only draft or rejected adjustment may be edited")}
  if version!=q.ExpectedVersion{return nil,status.Error(codes.Aborted,"adjustment version conflict")}
  if q.Currency!=currency{return nil,status.Error(codes.FailedPrecondition,"currency cannot be changed after creation")}
+ if err=validateAdjustmentAccountPolicy(ctx,tx,q.Lines,q.Permissions);err!=nil{return nil,err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM ledger_adjustment_line WHERE adjustment_no=?",q.AdjustmentNo);err!=nil{return nil,err}
  for i,l:=range q.Lines{if _,err=tx.ExecContext(ctx,`INSERT INTO ledger_adjustment_line(adjustment_no,line_no,account_id,direction,amount,currency,memo) VALUES(?,?,?,?,?,?,?)`,q.AdjustmentNo,i+1,l.AccountID,l.Direction,l.Amount,l.Currency,l.Memo);err!=nil{return nil,err}}
  if _,err=tx.ExecContext(ctx,`UPDATE ledger_adjustment_request SET total_amount=?,reason=?,status='DRAFT',checker_id='',version=version+1 WHERE adjustment_no=? AND version=?`,q.TotalAmount,q.Reason,q.AdjustmentNo,version);err!=nil{return nil,err}
@@ -190,6 +204,7 @@ func (s Service) submitAdjustment(ctx context.Context,q adjustmentCommand)(any,e
  lines,err:=loadAdjustmentLines(ctx,tx,q.AdjustmentNo);if err!=nil{return nil,err}
  if err=validAdjustmentLines(lines,currency,total);err!=nil{return nil,err}
  if err=lockAdjustmentAccounts(ctx,tx,lines,currency);err!=nil{return nil,err}
+ if err=validateAdjustmentAccountPolicy(ctx,tx,lines,q.Permissions);err!=nil{return nil,err}
  if _,err=tx.ExecContext(ctx,"UPDATE ledger_adjustment_request SET status='PENDING_APPROVAL',version=version+1 WHERE adjustment_no=? AND version=?",q.AdjustmentNo,version);err!=nil{return nil,err}
  if _,err=tx.ExecContext(ctx,`INSERT INTO ledger_adjustment_approval(adjustment_no,request_version,submitted_by,submission_note) VALUES(?,?,?,?)`,q.AdjustmentNo,version+1,q.ActorID,q.Reason);err!=nil{return nil,err}
  if err=adjustmentEvent(ctx,tx,q.AdjustmentNo,"SUBMITTED",state,"PENDING_APPROVAL",q.ActorID,q.Reason,q.RequestKey,version+1);err!=nil{return nil,err}
@@ -209,11 +224,14 @@ func (s Service) decideAdjustment(ctx context.Context,q adjustmentCommand,action
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return nil,err};defer tx.Rollback()
  decisionAction:="APPROVED";if action=="ledger.adjustment.reject"{decisionAction="REJECTED"}
  if replay,found,e:=adjustmentReplay(ctx,tx,q.AdjustmentNo,q.RequestKey,q.ActorID,decisionAction);e!=nil{return nil,e}else if found{if e=tx.Commit();e!=nil{return nil,e};return replay,nil}
- var maker,state string;var version uint64
- err=tx.QueryRowContext(ctx,"SELECT maker_id,status,version FROM ledger_adjustment_request WHERE adjustment_no=? FOR UPDATE",q.AdjustmentNo).Scan(&maker,&state,&version)
+ var maker,state string;var version uint64;var amount int64
+ err=tx.QueryRowContext(ctx,"SELECT maker_id,status,version,total_amount FROM ledger_adjustment_request WHERE adjustment_no=? FOR UPDATE",q.AdjustmentNo).Scan(&maker,&state,&version,&amount)
  if err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"adjustment not found")};if err!=nil{return nil,err}
  if state!="PENDING_APPROVAL"||version!=q.ExpectedVersion{return nil,status.Error(codes.Aborted,"adjustment approval state or version conflict")}
  if maker==q.ActorID{return nil,status.Error(codes.PermissionDenied,"maker cannot approve own adjustment")}
+ var threshold uint64;var highPermission string;var policyEnabled int
+ if err=tx.QueryRowContext(ctx,"SELECT high_value_threshold,high_value_permission,enabled FROM ledger_adjustment_control_policy WHERE id=1").Scan(&threshold,&highPermission,&policyEnabled);err!=nil{return nil,err}
+ if policyEnabled==1&&uint64(amount)>=threshold&&!hasPermission(q.Permissions,highPermission){return nil,status.Error(codes.PermissionDenied,"high-value adjustment requires elevated approval permission")}
  var approvalID uint64;var submittedBy string
  err=tx.QueryRowContext(ctx,`SELECT id,submitted_by FROM ledger_adjustment_approval WHERE adjustment_no=? AND request_version=? AND decision='PENDING' FOR UPDATE`,q.AdjustmentNo,version).Scan(&approvalID,&submittedBy)
  if err==sql.ErrNoRows{return nil,status.Error(codes.FailedPrecondition,"pending approval not found")};if err!=nil{return nil,err}
@@ -254,6 +272,9 @@ func (s Service) postAdjustment(ctx context.Context,q adjustmentCommand)(any,err
   if sourceState!="POSTED"{return nil,status.Error(codes.FailedPrecondition,"source journal has already been reversed or is not postable")}
  }
  if err=lockAdjustmentAccounts(ctx,tx,lines,v.Currency);err!=nil{return nil,err}
+ if err=validateAdjustmentAccountPolicy(ctx,tx,lines,q.Permissions);err!=nil{return nil,err}
+ var periodKey string
+ if err=tx.QueryRowContext(ctx,"SELECT period_key FROM ledger_accounting_period WHERE start_date<=CURDATE() AND end_date>=CURDATE() AND status='OPEN' FOR UPDATE").Scan(&periodKey);err==sql.ErrNoRows{return nil,status.Error(codes.FailedPrecondition,"no open accounting period for posting date")}else if err!=nil{return nil,err}
  // Stable lock order above prevents adjustment-vs-adjustment account deadlocks.
  journalNo,err:=randomNo("J");if err!=nil{return nil,err}
  eventType:="ledger.adjustment";bizNo:=v.CaseNo;if bizNo==""{bizNo=v.AdjustmentNo}
@@ -270,7 +291,7 @@ func (s Service) postAdjustment(ctx context.Context,q adjustmentCommand)(any,err
  if v.AdjustmentType=="JOURNAL_REVERSAL"{
   res,err=tx.ExecContext(ctx,"UPDATE ledger_journal SET state='REVERSED' WHERE journal_no=? AND state='POSTED'",v.SourceJournalNo);if err!=nil{return nil,err};affected,err:=res.RowsAffected();if err!=nil{return nil,err};if affected!=1{return nil,status.Error(codes.Aborted,"source journal already reversed")}
  }
- res,err=tx.ExecContext(ctx,`UPDATE ledger_adjustment_request SET status='POSTED',journal_no=?,posted_at=UTC_TIMESTAMP(6),version=version+1 WHERE adjustment_no=? AND version=? AND status='APPROVED'`,journalNo,v.AdjustmentNo,v.Version);if err!=nil{return nil,err};affected,err:=res.RowsAffected();if err!=nil{return nil,err};if affected!=1{return nil,status.Error(codes.Aborted,"adjustment posting state changed concurrently")}
+ res,err=tx.ExecContext(ctx,`UPDATE ledger_adjustment_request SET status='POSTED',journal_no=?,posted_at=UTC_TIMESTAMP(6),accounting_date=CURDATE(),version=version+1 WHERE adjustment_no=? AND version=? AND status='APPROVED'`,journalNo,v.AdjustmentNo,v.Version);if err!=nil{return nil,err};affected,err:=res.RowsAffected();if err!=nil{return nil,err};if affected!=1{return nil,status.Error(codes.Aborted,"adjustment posting state changed concurrently")}
  if err=adjustmentEvent(ctx,tx,v.AdjustmentNo,"POSTED","APPROVED","POSTED",q.ActorID,"Ledger journal posted: "+journalNo,q.RequestKey,v.Version+1);err!=nil{return nil,err}
  if err=tx.Commit();err!=nil{return nil,err}
  return map[string]any{"adjustment_no":v.AdjustmentNo,"status":"POSTED","journal_no":journalNo},nil
