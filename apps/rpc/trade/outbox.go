@@ -107,11 +107,11 @@ func (rt *Runtime) workOutboxEvent(ctx context.Context, onlyEventID string) erro
 		LEFT JOIN outbox_retry r ON r.event_id=o.event_id
 		LEFT JOIN outbox_dead_letter d ON d.event_id=o.event_id
 		WHERE o.published_at IS NULL AND d.event_id IS NULL
-		  AND (r.next_at IS NULL OR r.next_at<=UTC_TIMESTAMP(6))
 		  AND (?='' OR o.event_id=?)
-		ORDER BY o.created_at,o.event_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
-		&id, &kind, &raw, &previousAttempts, onlyEventID, onlyEventID,
-	)
+		  AND (r.next_at IS NULL OR r.next_at<=UTC_TIMESTAMP(6))
+		ORDER BY o.created_at,o.event_id LIMIT 1 FOR UPDATE SKIP LOCKED`,
+		onlyEventID, onlyEventID,
+	).Scan(&id, &kind, &raw, &previousAttempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
