@@ -48,6 +48,12 @@ func refundErrorMessage(err error) string {
 }
 
 func (rt *Runtime) workRefund(ctx context.Context) error {
+	return rt.workRefundEvent(ctx, "")
+}
+
+// workRefundEvent shares the production worker path while allowing integration
+// tests to target one refund without consuming unrelated due work.
+func (rt *Runtime) workRefundEvent(ctx context.Context, onlyRefundNo string) error {
 	leaseToken, err := auth.Random(24)
 	if err != nil {
 		return err
@@ -63,18 +69,19 @@ func (rt *Runtime) workRefund(ctx context.Context) error {
 	var reason, currency, state, providerRefundNo string
 	var merchantID, channelID uint64
 	var amount int64
-	var attempts int
 	err = tx.QueryRowContext(ctx, `SELECT refund_no,biz_no,pay_no,merchant_id,channel_id,
-		merchant_refund_no,idempotency_key,amount,currency,reason,status,
-		provider_refund_no,attempts
+		merchant_refund_no,idempotency_key,amount,currency,reason,status,provider_refund_no
 		FROM refund_order
 		WHERE status IN ('CREATED','PROCESSING','UNKNOWN','PROVIDER_SUCCESS')
+		  AND (?='' OR refund_no=?)
 		  AND next_at<=UTC_TIMESTAMP(6)
 		ORDER BY next_at,refund_no
-		LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
+		LIMIT 1 FOR UPDATE SKIP LOCKED`,
+		onlyRefundNo, onlyRefundNo,
+	).Scan(
 		&refundNo, &bizNo, &payNo, &merchantID, &channelID,
 		&merchantRefundNo, &idempotencyKey, &amount, &currency, &reason, &state,
-		&providerRefundNo, &attempts,
+		&providerRefundNo,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -99,7 +106,6 @@ func (rt *Runtime) workRefund(ctx context.Context) error {
 	if claimed != 1 {
 		return errRefundLeaseLost
 	}
-	attempts++
 	if err = tx.Commit(); err != nil {
 		return err
 	}
