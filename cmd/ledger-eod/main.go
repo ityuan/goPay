@@ -27,8 +27,9 @@ func snapshotCurrencies(ctx context.Context,db *sql.DB,s ledger.Service)error{
  var currencies []string
  for rows.Next(){var currency string;if err=rows.Scan(&currency);err!=nil{rows.Close();return err};currencies=append(currencies,currency)}
  if err=rows.Err();err!=nil{rows.Close();return err};rows.Close()
+ var accountingDay string;if err=db.QueryRowContext(ctx,"SELECT CAST(CURDATE() AS CHAR)").Scan(&accountingDay);err!=nil{return err}
  for _,currency:=range currencies{
-  requestKey:="eod_"+strings.ReplaceAll(time.Now().Format("20060102"),"-","")+"_"+currency
+  requestKey:="eod_"+strings.ReplaceAll(accountingDay,"-","")+"_"+currency
   body,_:=json.Marshal(map[string]any{"actor_id":"system_ledger_eod","permissions":[]string{"ledger.trial_balance.snapshot"},"request_key":requestKey,"currency":currency})
   _,err=s.Handle(ctx,rpcwire.Command{Action:"ledger.trial-balance.snapshot",Body:body})
   if err!=nil{return fmt.Errorf("snapshot %s: %w",currency,err)}
