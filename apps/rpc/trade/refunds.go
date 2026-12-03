@@ -47,9 +47,12 @@ func(s Service) CreateRefund(ctx context.Context,r CreateRefundRequest)(RefundVi
  lockKeys:=[]string{"I:"+strings.ToLower(r.IdempotencyKey),"N:"+strings.ToLower(r.MerchantRefundNo),"O:"+strings.ToLower(r.MerchantOrderNo)}
  sort.Strings(lockKeys)
  for _,lockKey:=range lockKeys{
-  if _,e=tx.ExecContext(ctx,`INSERT IGNORE INTO refund_idempotency_lock(merchant_id,lock_key) VALUES(?,?)`,r.MerchantID,lockKey);e!=nil{return empty,e}
-  var lockedKey string
-  if e=tx.QueryRowContext(ctx,`SELECT lock_key FROM refund_idempotency_lock WHERE merchant_id=? AND lock_key=? FOR UPDATE`,r.MerchantID,lockKey).Scan(&lockedKey);e!=nil{return empty,e}
+  // ON DUPLICATE KEY UPDATE acquires the exclusive row lock directly. An
+  // INSERT IGNORE followed by SELECT FOR UPDATE can deadlock when concurrent
+  // duplicate inserts first acquire shared duplicate-check locks and then
+  // attempt to upgrade them to exclusive locks.
+  if _,e=tx.ExecContext(ctx,`INSERT INTO refund_idempotency_lock(merchant_id,lock_key) VALUES(?,?)
+   ON DUPLICATE KEY UPDATE lock_key=VALUES(lock_key)`,r.MerchantID,lockKey);e!=nil{return empty,e}
  }
 
  var oldNo string;var oldHash []byte
