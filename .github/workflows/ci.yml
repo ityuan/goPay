@@ -53,7 +53,6 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/014_reconciliation_exception_workflow.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/015_ledger_adjustment_workflow.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/016_reconciliation_sla_evidence_and_adjustment_integrity.sql
-          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/016_reconciliation_sla_evidence_and_adjustment_integrity.sql
           # Verify resumable migrations are safe to re-run.
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/008_ledger_identity_and_payout_reference.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/009_refund_idempotency.sql
@@ -63,6 +62,7 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/013_statement_reconciliation_reliability.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/014_reconciliation_exception_workflow.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/015_ledger_adjustment_workflow.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/016_reconciliation_sla_evidence_and_adjustment_integrity.sql
       - run: go mod tidy
       - run: go build ./...
       - run: go test -race ./...
