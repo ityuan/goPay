@@ -16,7 +16,7 @@ import(
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
-type Gateway struct{Merchant,Trade,System rpcwire.Client; CashierKey []byte}
+type Gateway struct{Merchant,Trade,System,Ledger rpcwire.Client; CashierKey []byte}
 func write(w http.ResponseWriter,httpCode int,data any,message string){
  w.Header().Set("Content-Type","application/json; charset=utf-8");w.Header().Set("Cache-Control","no-store")
  w.Header().Set("X-Content-Type-Options","nosniff");w.WriteHeader(httpCode)
@@ -40,6 +40,7 @@ func(g Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  path:=r.URL.Path
  if r.Method=="POST"&&strings.HasPrefix(path,"/callback/v1/")&&strings.Count(path,"/")==3&&openauth.ValidPath(path)&&r.URL.EscapedPath()==path&&r.URL.RawQuery==""{g.callback(w,r);return}
  if path=="/cashier/v1/payment"&&r.Method=="GET"&&r.URL.RawQuery==""{g.cashier(w,r);return}
+ if _,ok:=merchantReadRoutes[path];ok&&r.Method=="GET"{g.merchantRead(w,r);return}
  if strings.HasPrefix(path,"/open/v1/refunds"){g.refund(w,r);return}
  create:=r.Method=="POST"&&path=="/open/v1/payments"
  query:=r.Method=="GET"&&strings.HasPrefix(path,"/open/v1/payments/")&&strings.Count(path,"/")==4
