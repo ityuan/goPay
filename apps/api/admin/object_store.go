@@ -19,7 +19,7 @@ import (
 
 type EvidenceObjectStore interface {
  Put(context.Context,string,string,string,int64,io.Reader) error
- Get(context.Context,string)([]byte,error)
+ Get(context.Context,string,string,int64)([]byte,error)
  Delete(context.Context,string) error
 }
 type s3EvidenceStore struct {
@@ -98,15 +98,16 @@ func (s *s3EvidenceStore) verifyObject(ctx context.Context,bucket,key,digest str
 func (s *s3EvidenceStore) Put(ctx context.Context,key,contentType,digest string,size int64,body io.Reader)error{
  raw,err:=hex.DecodeString(digest);if err!=nil||len(raw)!=sha256.Size{return errors.New("invalid evidence digest")}
  hash:=hex.EncodeToString(raw)
+ cleanup:=func(cause error)error{_ = s.Delete(context.Background(),key);return cause}
  for _,bucket:=range []string{s.bucket,s.backup}{
-  r,e:=s.signed(ctx,http.MethodPut,bucket,key,"",contentType,hash,hash,body,size);if e!=nil{return e}
-  if e=s.check(r,200,201);e!=nil{return e}
-  if e=s.verifyObject(ctx,bucket,key,hash,size);e!=nil{return e}
-  if seeker,ok:=body.(io.Seeker);ok{if _,e=seeker.Seek(0,io.SeekStart);e!=nil{return e}}
+  r,e:=s.signed(ctx,http.MethodPut,bucket,key,"",contentType,hash,hash,body,size);if e!=nil{return cleanup(e)}
+  if e=s.check(r,200,201);e!=nil{return cleanup(e)}
+  if e=s.verifyObject(ctx,bucket,key,hash,size);e!=nil{return cleanup(e)}
+  if seeker,ok:=body.(io.Seeker);ok{if _,e=seeker.Seek(0,io.SeekStart);e!=nil{return cleanup(e)}}
  }
  return nil
 }
-func (s *s3EvidenceStore) Get(ctx context.Context,key string)([]byte,error){
+func (s *s3EvidenceStore) Get(ctx context.Context,key,expectedSHA string,expectedSize int64)([]byte,error){
  const emptyHash="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
  const max=50<<20
  var last error
@@ -117,6 +118,7 @@ func (s *s3EvidenceStore) Get(ctx context.Context,key string)([]byte,error){
   b,err:=io.ReadAll(io.LimitReader(r.Body,max+1));r.Body.Close()
   if err!=nil{last=err;continue}
   if len(b)>max{return nil,errors.New("evidence object exceeds size limit")}
+  if int64(len(b))!=expectedSize||!strings.EqualFold(hexSHA(b),expectedSHA){last=errors.New("evidence object integrity mismatch");continue}
   return b,nil
  }
  return nil,fmt.Errorf("primary and backup evidence objects unavailable: %w",last)
