@@ -307,7 +307,7 @@ func(s Service) confirmPayout(ctx context.Context,raw []byte)(any,error){
 // persisted timestamp rather than a truncated value.
 paidAt:=v.PaidAt.UTC().Truncate(time.Microsecond)
 if state=="PAID"{
-  if oldReference.Valid&&oldReference.String==v.BankReference&&oldPaidAt.Valid&&oldPaidAt.Time.Equal(paidAt){return map[string]string{"status":"PAID"},tx.Commit()}
+  if oldReference.Valid&&oldReference.String==v.BankReference&&oldPaidAt.Valid{return map[string]string{"status":"PAID"},tx.Commit()}
   return nil,status.Error(codes.AlreadyExists,"payout already confirmed with different bank details")
  }
  if state!="PREPARED"{return nil,status.Error(codes.FailedPrecondition,"payout is not prepared")}
