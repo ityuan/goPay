@@ -82,7 +82,7 @@ func(s Service) accountActivity(ctx context.Context,raw []byte)(any,error){
  q.AccountKey=strings.TrimSpace(q.AccountKey)
  if q.AccountKey==""||len(q.AccountKey)>160||strings.ContainsAny(q.AccountKey,"\r\n"){return nil,rpcwire.Bad("invalid account_key")}
  if q.Limit==0{q.Limit=200};if q.Limit<1||q.Limit>1000{return nil,rpcwire.Bad("limit must be between 1 and 1000")}
- from:=time.Time{};to:=time.Now().UTC().AddDate(1,0,0)
+ now:=time.Now().UTC().Truncate(24*time.Hour);from:=now.AddDate(0,0,-365);to:=now.AddDate(0,0,1)
  var err error
  if q.FromDate!=""{from,err=time.ParseInLocation("2006-01-02",q.FromDate,time.UTC);if err!=nil{return nil,rpcwire.Bad("invalid from_date")}}
  if q.ToDate!=""{d,e:=time.ParseInLocation("2006-01-02",q.ToDate,time.UTC);if e!=nil{return nil,rpcwire.Bad("invalid to_date")};to=d.AddDate(0,0,1)}
