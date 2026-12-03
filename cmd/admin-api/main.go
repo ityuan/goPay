@@ -12,6 +12,7 @@ func main(){
  trade:=flag.String("trade","127.0.0.1:9104","trade RPC")
  ledger:=flag.String("ledger","127.0.0.1:9105","ledger RPC")
  ledgerKeyPath:=flag.String("ledger-key","./secrets/ledger.key","private ledger RPC key")
+ evidenceDir:=flag.String("evidence-dir","./var/evidence","private evidence object directory")
  internal:=flag.String("internal-key","./secrets/internal.key","private RPC key")
  flag.Parse()
  host,_,e:=net.SplitHostPort(*addr);if e!=nil||net.ParseIP(host)==nil||!net.ParseIP(host).IsLoopback(){log.Fatal("development API must bind to loopback")}
@@ -23,6 +24,6 @@ func main(){
  ledgerKey,e:=bootstrap.Key(*ledgerKeyPath);if e!=nil{log.Fatal(e)}
  ledgerClient,e:=rpcwire.Dial(*ledger,ledgerKey);if e!=nil{log.Fatal(e)};defer ledgerClient.Conn.Close();clients["ledger"]=ledgerClient
  // Explicit HTTP limits and no request-body logging (credentials).
- s:=http.Server{Addr:*addr,Handler:&admin.Gateway{Clients:clients},ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:20*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16*1024}
+ s:=http.Server{Addr:*addr,Handler:&admin.Gateway{Clients:clients,EvidenceRoot:*evidenceDir},ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:20*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16*1024}
  log.Fatal(s.ListenAndServe())
 }
