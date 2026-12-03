@@ -132,3 +132,12 @@
 - 并发测试覆盖双请求重复过账、Journal 平衡、账户累计额、全额冲正镜像和重复冲正拒绝。
 
 当前仍需会计科目与关账规则评审、真实生产 S3/KMS、备份恢复演练、病毒库监控和高并发故障注入后，才能考虑生产启用。
+
+
+## 日终财务控制
+
+- Migration 017 引入金额阈值审批、科目级权限、月度会计期间、日终试算平衡快照和调账审计导出。
+- 过账要求当前日期存在 OPEN 会计期间；关账前须处理所有 APPROVED 未过账调账。
+- cmd/ledger-eod 按币种生成日终快照；cmd/evidence-storage-monitor 验证 S3 主备写读、KMS 授权及 ClamAV 数据库新鲜度。
+- 两个 worker 均提供 loopback 默认的 Prometheus 指标端点；生产应通过私网采集。
+- 生产配置、权限映射和灾备演练要求见 docs/production-controls.md。
