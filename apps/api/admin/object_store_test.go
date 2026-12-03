@@ -41,7 +41,8 @@ func TestS3EvidenceReplicationAndBackupFailover(t *testing.T){
   }
  }))
  defer server.Close()
- s:=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"primary",access:"test-access",secret:"test-secret",client:server.Client()}\n s.backupStore=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"backup",access:"test-access",secret:"test-secret",client:server.Client()}
+ s:=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"primary",access:"test-access",secret:"test-secret",client:server.Client()}
+ s.backupStore=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"backup",access:"test-access",secret:"test-secret",client:server.Client()}
  if err:=s.Put(context.Background(),"reconciliation/CASE1/object","application/pdf",digest,int64(len(data)),bytes.NewReader(data));err!=nil{t.Fatal(err)}
  mu.Lock();if !bytes.Equal(objects["primary/reconciliation/CASE1/object"],data)||!bytes.Equal(objects["backup/reconciliation/CASE1/object"],data){t.Fatal("evidence was not synchronously replicated")};mu.Unlock()
  failPrimaryGet=true
