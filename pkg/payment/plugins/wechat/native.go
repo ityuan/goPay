@@ -1,0 +1,104 @@
+package wechat
+
+import(
+ "bytes"
+ "context"
+ "crypto/aes"
+ "crypto/cipher"
+ "crypto/rsa"
+ "encoding/base64"
+ "encoding/json"
+ "errors"
+ "net/http"
+ "net/url"
+ "strings"
+ "time"
+
+ "github.com/ityuan/goPay/pkg/auth"
+ "github.com/ityuan/goPay/pkg/payment/contract"
+ "github.com/ityuan/goPay/pkg/payment/provider"
+)
+const gateway="https://api.mch.weixin.qq.com"
+type Native struct{
+ AppID,MchID,MerchantSerial,PlatformKeyID,NotifyURL string
+ PrivateKey *rsa.PrivateKey
+ PlatformKey *rsa.PublicKey
+ APIv3Key []byte
+ Transport http.RoundTripper // test seam; never user-supplied network destination
+}
+var _ contract.ScanAdapter=Native{}
+func header(h http.Header,k string)string{v:=h.Values(k);if len(v)!=1{return ""};return v[0]}
+func(n Native) verify(h http.Header,body []byte)error{
+ if n.PlatformKeyID==""||header(h,"Wechatpay-Serial")!=n.PlatformKeyID{return errors.New("untrusted WeChat public key ID")}
+ return VerifyMessage(n.PlatformKey,header(h,"Wechatpay-Timestamp"),header(h,"Wechatpay-Nonce"),header(h,"Wechatpay-Signature"),body,time.Now())
+}
+func(n Native) request(ctx context.Context,method,path string,input any)(int,[]byte,error){
+ var body []byte;var e error
+ if input!=nil{body,e=json.Marshal(input);if e!=nil{return 0,nil,e}}
+ nonce,e:=auth.Random(18);if e!=nil{return 0,nil,e}
+ sig,e:=SignRequest(n.PrivateKey,n.MchID,n.MerchantSerial,method,path,nonce,time.Now(),body);if e!=nil{return 0,nil,e}
+ h:=http.Header{"Authorization":[]string{sig},"Accept":[]string{"application/json"},"Content-Type":[]string{"application/json"}}
+ status,headers,b,e:=provider.Do(ctx,n.Transport,method,gateway+path,h,bytes.NewReader(body));if e!=nil{return 0,nil,e}
+ // A close response may be empty. Never release quota based on its status
+ // alone: the caller must follow with a signed query confirming CLOSED.
+ if status==204&&len(b)==0{return status,b,nil}
+ if e=n.verify(headers,b);e!=nil{return 0,nil,e}
+ return status,b,nil
+}
+func(n Native) Precreate(ctx context.Context,o contract.ScanOrder)(contract.Result,error){
+ if !provider.ValidOrder(o)||o.Subject==""||!o.ExpiresAt.After(time.Now())||!strings.HasPrefix(n.NotifyURL,"https://")||n.AppID==""||n.MchID==""{return contract.Result{},errors.New("invalid native order")}
+ body:=map[string]any{"appid":n.AppID,"mchid":n.MchID,"description":o.Subject,"out_trade_no":o.PayNo,"time_expire":o.ExpiresAt.Format(time.RFC3339),"notify_url":n.NotifyURL,"amount":map[string]any{"total":o.Amount,"currency":"CNY"}}
+ code,b,e:=n.request(ctx,"POST","/v3/pay/transactions/native",body);if e!=nil{return contract.Result{},e}
+ var v struct{CodeURL string `json:"code_url"`}
+ if code!=200||json.Unmarshal(b,&v)!=nil||!strings.HasPrefix(v.CodeURL,"weixin://")||len(v.CodeURL)>4096{return contract.Result{},errors.New("native creation not confirmed")}
+ return contract.Result{Status:contract.Paying,Amount:o.Amount,Currency:o.Currency,PresentationType:"qr",Presentation:v.CodeURL},nil
+}
+func(n Native) QueryOrder(ctx context.Context,o contract.ScanOrder)(contract.Result,error){
+ if !provider.ValidOrder(o){return contract.Result{},errors.New("invalid order")}
+ path:="/v3/pay/transactions/out-trade-no/"+o.PayNo+"?mchid="+url.QueryEscape(n.MchID)
+ code,b,e:=n.request(ctx,"GET",path,nil);if e!=nil{return contract.Result{},e};if code!=200{return contract.Result{},errors.New("query not confirmed")}
+ return n.fact(o,b)
+}
+func(n Native) CloseOrder(ctx context.Context,o contract.ScanOrder)error{
+ if !provider.ValidOrder(o){return errors.New("invalid order")}
+ code,_,e:=n.request(ctx,"POST","/v3/pay/transactions/out-trade-no/"+o.PayNo+"/close",map[string]string{"mchid":n.MchID})
+ if e!=nil{return e};if code!=204{return errors.New("close not acknowledged")};return nil
+}
+type resource struct{
+ Algorithm string `json:"algorithm"`
+ Ciphertext string `json:"ciphertext"`
+ Nonce string `json:"nonce"`
+ AAD string `json:"associated_data"`
+}
+func decrypt(key []byte,r resource)([]byte,error){
+ if len(key)!=32||r.Algorithm!="AEAD_AES_256_GCM"{return nil,errors.New("invalid resource algorithm/key")}
+ b,e:=base64.StdEncoding.DecodeString(r.Ciphertext);if e!=nil{return nil,e}
+ block,e:=aes.NewCipher(key);if e!=nil{return nil,e};g,e:=cipher.NewGCM(block);if e!=nil{return nil,e}
+ if len(r.Nonce)!=g.NonceSize(){return nil,errors.New("invalid resource nonce")}
+ return g.Open(nil,[]byte(r.Nonce),b,[]byte(r.AAD))
+}
+func(n Native) Callback(o contract.ScanOrder,h http.Header,b []byte)(contract.Result,error){
+ if len(b)>1<<20{return contract.Result{},errors.New("notification too large")}
+ if e:=n.verify(h,b);e!=nil{return contract.Result{},e}
+ var v struct{Event string `json:"event_type"`;Resource resource `json:"resource"`}
+ if e:=json.Unmarshal(b,&v);e!=nil{return contract.Result{},e};if v.Event!="TRANSACTION.SUCCESS"{return contract.Result{},errors.New("unsupported event")}
+ plain,e:=decrypt(n.APIv3Key,v.Resource);if e!=nil{return contract.Result{},e}
+ result,e:=n.fact(o,plain);if e!=nil{return result,e};if result.Status!=contract.Success{return contract.Result{},errors.New("non-success notification")};return result,nil
+}
+func(n Native) fact(o contract.ScanOrder,b []byte)(contract.Result,error){
+ var v struct{
+  AppID string `json:"appid"`;MchID string `json:"mchid"`;PayNo string `json:"out_trade_no"`;TradeNo string `json:"transaction_id"`;State string `json:"trade_state"`;TradeType string `json:"trade_type"`;PaidAt string `json:"success_time"`
+  Amount struct{Total int64 `json:"total"`;Currency string `json:"currency"`} `json:"amount"`
+ }
+ if e:=json.Unmarshal(b,&v);e!=nil{return contract.Result{},e}
+ if !provider.ValidOrder(o)||v.AppID!=n.AppID||v.MchID!=n.MchID||v.PayNo!=o.PayNo||v.Amount.Total!=o.Amount||v.Amount.Currency!=o.Currency{return contract.Result{},errors.New("WeChat fact does not match local order")}
+ result:=contract.Result{Amount:o.Amount,Currency:o.Currency,ChannelTradeNo:v.TradeNo}
+ switch v.State{
+ case "SUCCESS":
+  paid,e:=time.Parse(time.RFC3339,v.PaidAt);if e!=nil||v.TradeNo==""||v.TradeType!="NATIVE"{return contract.Result{},errors.New("invalid success evidence")};result.Status=contract.Success;result.PaidAt=paid
+ case "NOTPAY","USERPAYING":result.Status=contract.Paying
+ case "CLOSED":result.Status=contract.Closed
+ default:result.Status=contract.Unknown
+ }
+ return result,nil
+}
