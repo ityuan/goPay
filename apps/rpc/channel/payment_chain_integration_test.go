@@ -58,7 +58,7 @@ func TestPaymentChainMySQL(t *testing.T){
  }
  md:=clone("merchant",[]string{"merchant","merchant_api_credential","merchant_api_nonce"})
  cd:=clone("channel",[]string{"payment_method","payment_channel","channel_group","channel_group_item","merchant_payment_config","merchant_payment_channel","channel_daily_quota","channel_pending_quota","channel_quota_reservation","channel_payment_execution","channel_payment_trust_snapshot","channel_provider_trust_key","channel_route_cursor"})
- td:=clone("trade",[]string{"biz_order","biz_order_request","open_idempotency","pay_order","pay_attempt_runtime","outbox_event","outbox_retry","trade_exception","trade_work_schedule","merchant_notify_delivery","refund_order","refund_idempotency"})
+ td:=clone("trade",[]string{"biz_order","biz_order_request","open_idempotency","pay_order","pay_attempt_runtime","outbox_event","outbox_retry","trade_exception","trade_work_schedule","merchant_notify_delivery","refund_order","refund_idempotency","refund_idempotency_lock"})
  key:=[]byte("0123456789abcdef0123456789abcdef")
  start:=func(h rpcwire.Handler)rpcwire.Client{
   t.Helper();l,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{t.Fatal(e)}
