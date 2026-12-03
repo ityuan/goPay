@@ -35,3 +35,13 @@ func TestLedgerOperationalRoutesArePermissionGated(t *testing.T) {
  if permitted(reader, routes["ledger.merchant-payout.confirm"]) { t.Fatal("read-only operator may confirm payout") }
  if permitted(reader, routes["ledger.merchant-payout.prepare"]) { t.Fatal("read-only operator may prepare payout") }
 }
+
+func TestTradeOperationalRoutesAreReadProtected(t *testing.T) {
+ reader:=system.Identity{Permissions:[]string{"trade:read"}}
+ for _,action:=range []string{"bizorder.list","bizorder.get","payorder.list","payorder.get","trade.stats.overview","refund.list","notify.list"} {
+  route,ok:=routes[action]
+  if !ok {t.Fatalf("missing trade route %s",action)}
+  if !permitted(reader,route){t.Fatalf("trade reader denied %s",action)}
+ }
+ if permitted(system.Identity{Permissions:[]string{"merchant:read"}},routes["trade.stats.overview"]){t.Fatal("merchant reader may read trade operations")}
+}
