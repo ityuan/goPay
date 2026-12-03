@@ -52,7 +52,7 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  conflictingRaw,e:=json.Marshal(conflicting);if e!=nil{t.Fatal(e)}
  if _,e=s.confirmPayout(ctx,conflictingRaw);status.Code(e)!=codes.AlreadyExists{t.Fatal("conflicting bank reference accepted",e)}
  rec.Lines=append(rec.Lines,ReconciliationLine{EventType:"PAYOUT",ExternalRef:conf.BankReference,Amount:500,Currency:"CNY"})
- rv,e:=s.reconcile(ctx,rec);if e!=nil{t.Fatal(e)};if rv.(map[string]any)["status"]!="MISMATCH"||rv.(map[string]any)["matched_lines"]!=2{t.Fatal(rv)}
+ rv,e:=s.reconcile(ctx,rec);if e!=nil{t.Fatal(e)};if rv.(map[string]any)["status"]!="MISMATCH"||rv.(map[string]any)["matched_lines"]!=uint32(2){t.Fatal(rv)}
  replayRun,e:=s.reconcile(ctx,rec);if e!=nil||replayRun.(map[string]any)["idempotent"]!=true{t.Fatal("same reconciliation run must be idempotent",replayRun,e)}
  conflictingRun:=rec;conflictingRun.Lines=append([]ReconciliationLine(nil),rec.Lines...);conflictingRun.Lines[0].Amount++
  if _,e=s.reconcile(ctx,conflictingRun);status.Code(e)!=codes.AlreadyExists{t.Fatal("reconciliation content conflict accepted",e)}
