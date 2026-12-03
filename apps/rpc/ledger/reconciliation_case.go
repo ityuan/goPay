@@ -229,7 +229,7 @@ func caseEventReplay(ctx context.Context, tx *sql.Tx, caseNo, requestKey, actorI
 	if oldActor != actorID || oldAction != expectedAction {
 		return nil,false,status.Error(codes.AlreadyExists,"request key already used for a different operation")
 	}
-	return map[string]any{"case_no":caseNo,"status":oldStatus,"version":oldVersion,"idempotent":true},true,nil
+	return map[string]any{"case_no":caseNo,"status":oldStatus,"version":oldVersion,"reason":oldReason,"idempotent":true},true,nil
 }
 
 func (s Service) mutateReconciliationCase(ctx context.Context, raw []byte, action string) (any, error) {
@@ -354,10 +354,10 @@ func (s Service) addReconciliationEvidence(ctx context.Context, raw []byte) (any
 	replay, found, replayErr := caseEventReplay(ctx,tx,q.CaseNo,q.RequestKey,q.ActorID,"EVIDENCE_ADDED")
 	if replayErr != nil { return nil,replayErr }
 	if found {
-		var oldHash string
-		if err=tx.QueryRowContext(ctx,`SELECT LOWER(HEX(sha256)) FROM ledger_reconciliation_case_evidence
-			WHERE case_no=? AND uploaded_by=? ORDER BY id DESC LIMIT 1`,q.CaseNo,q.ActorID).Scan(&oldHash);err!=nil{return nil,err}
-		if !strings.EqualFold(oldHash,q.SHA256){return nil,status.Error(codes.AlreadyExists,"request key already used for different evidence")}
+		expectedReason := "Evidence metadata registered: "+q.Filename+":"+strings.ToLower(q.SHA256)
+		if replay.(map[string]any)["reason"] != expectedReason {
+			return nil,status.Error(codes.AlreadyExists,"request key already used for different evidence")
+		}
 		return replay,tx.Commit()
 	}
 	var state string
