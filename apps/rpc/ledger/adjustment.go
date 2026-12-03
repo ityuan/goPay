@@ -6,6 +6,7 @@ import (
  "errors"
  "fmt"
  "math"
+ "regexp"
  "sort"
  "strings"
  "time"
@@ -27,6 +28,7 @@ type adjustmentCommand struct {
  RequestKey string `json:"request_key"`
  AdjustmentNo string `json:"adjustment_no"`
  ExpectedVersion uint64 `json:"expected_version"`
+ Status string `json:"status"`
  AdjustmentType string `json:"adjustment_type"`
  SourceJournalNo string `json:"source_journal_no"`
  CaseNo string `json:"case_no"`
@@ -94,7 +96,8 @@ func adjustmentEvent(ctx context.Context,tx *sql.Tx,no,action,from,to,actor,reas
  _,err:=tx.ExecContext(ctx,`INSERT INTO ledger_adjustment_event(adjustment_no,action,from_status,to_status,actor_id,reason,request_key,request_version) VALUES(?,?,?,?,?,?,?,?)`,no,action,from,to,actor,reason,key,version)
  return err
 }
-func scanAdjustment(ctx context.Context,tx *sql.Tx,no string,withLines bool)(adjustmentView,error){
+type adjustmentQueryer interface { QueryRowContext(context.Context,string,...any)*sql.Row; QueryContext(context.Context,string,...any)(*sql.Rows,error) }
+func scanAdjustment(ctx context.Context,tx adjustmentQueryer,no string,withLines bool)(adjustmentView,error){
  var v adjustmentView
  err:=tx.QueryRowContext(ctx,`SELECT adjustment_no,adjustment_type,source_journal_no,case_no,currency,total_amount,reason,status,maker_id,checker_id,journal_no,version,created_at,updated_at,approved_at,posted_at FROM ledger_adjustment_request WHERE adjustment_no=?`,no).Scan(&v.AdjustmentNo,&v.AdjustmentType,&v.SourceJournalNo,&v.CaseNo,&v.Currency,&v.TotalAmount,&v.Reason,&v.Status,&v.MakerID,&v.CheckerID,&v.JournalNo,&v.Version,&v.CreatedAt,&v.UpdatedAt,&v.ApprovedAt,&v.PostedAt)
  if err!=nil{return v,err}
@@ -116,7 +119,7 @@ func (s Service) createAdjustment(ctx context.Context,q adjustmentCommand)(any,e
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return nil,err};defer tx.Rollback()
  var old string
  err=tx.QueryRowContext(ctx,"SELECT adjustment_no FROM ledger_adjustment_request WHERE request_key=? FOR UPDATE",q.RequestKey).Scan(&old)
- if err==nil { v,e:=scanAdjustment(ctx,tx,old,true);if e!=nil{return nil,e};if v.MakerID!=q.ActorID||v.AdjustmentType!=q.AdjustmentType||v.SourceJournalNo!=q.SourceJournalNo||v.CaseNo!=q.CaseNo||v.Currency!=q.Currency||v.TotalAmount!=q.TotalAmount||v.Reason!=q.Reason{return nil,status.Error(codes.AlreadyExists,"request key already used for different adjustment")};if e=tx.Commit();e!=nil{return nil,e};return v,nil }
+ if err==nil { v,e:=scanAdjustment(ctx,tx,old,true);if e!=nil{return nil,e};if v.MakerID!=q.ActorID||v.AdjustmentType!=q.AdjustmentType||v.SourceJournalNo!=q.SourceJournalNo||v.CaseNo!=q.CaseNo||v.Reason!=q.Reason||(q.AdjustmentType=="MANUAL_ADJUSTMENT"&&(v.Currency!=q.Currency||v.TotalAmount!=q.TotalAmount)){return nil,status.Error(codes.AlreadyExists,"request key already used for different adjustment")};if e=tx.Commit();e!=nil{return nil,e};return v,nil }
  if err!=sql.ErrNoRows{return nil,err}
  lines:=q.Lines
  if q.AdjustmentType=="JOURNAL_REVERSAL"{
@@ -137,15 +140,12 @@ func (s Service) createAdjustment(ctx context.Context,q adjustmentCommand)(any,e
  v,err:=scanAdjustment(ctx,tx,no,true);if err!=nil{return nil,err};if err=tx.Commit();err!=nil{return nil,err};return v,nil
 }
 func (s Service) listAdjustments(ctx context.Context,q adjustmentCommand)(any,error){
- rows,err:=s.DB.QueryContext(ctx,`SELECT adjustment_no FROM ledger_adjustment_request WHERE (?='' OR status=?) AND (?='' OR adjustment_type=?) ORDER BY created_at DESC LIMIT 200`,q.Reason,q.Reason,q.AdjustmentType,q.AdjustmentType);if err!=nil{return nil,err};defer rows.Close()
- out:=[]adjustmentView{};for rows.Next(){var no string;if err=rows.Scan(&no);err!=nil{return nil,err};v,e:=scanAdjustment(ctx,nilSafeTx{s.DB},no,true);if e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
+ rows,err:=s.DB.QueryContext(ctx,`SELECT adjustment_no FROM ledger_adjustment_request WHERE (?='' OR status=?) AND (?='' OR adjustment_type=?) ORDER BY created_at DESC LIMIT 200`,q.Status,q.Status,q.AdjustmentType,q.AdjustmentType);if err!=nil{return nil,err};defer rows.Close()
+ out:=[]adjustmentView{};for rows.Next(){var no string;if err=rows.Scan(&no);err!=nil{return nil,err};v,e:=scanAdjustment(ctx,s.DB,no,true);if e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
 }
-type nilSafeTx struct{db *sql.DB}
-func(t nilSafeTx) QueryRowContext(ctx context.Context,q string,args ...any)*sql.Row{return t.db.QueryRowContext(ctx,q,args...)}
-func(t nilSafeTx) QueryContext(ctx context.Context,q string,args ...any)(*sql.Rows,error){return t.db.QueryContext(ctx,q,args...)}
 func (s Service) getAdjustment(ctx context.Context,q adjustmentCommand)(any,error){
  if !code.MatchString(q.AdjustmentNo){return nil,rpcwire.Bad("invalid adjustment number")}
- v,err:=scanAdjustment(ctx,nilSafeTx{s.DB},q.AdjustmentNo,true);if err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"adjustment not found")};return v,err
+ v,err:=scanAdjustment(ctx,s.DB,q.AdjustmentNo,true);if err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"adjustment not found")};return v,err
 }
 func (s Service) updateAdjustment(ctx context.Context,q adjustmentCommand)(any,error){
  if !code.MatchString(q.AdjustmentNo)||!validRequestKey(q.RequestKey)||q.ExpectedVersion==0||strings.TrimSpace(q.Reason)==""{return nil,rpcwire.Bad("invalid update request")}
@@ -252,7 +252,7 @@ func (s Service) postAdjustment(ctx context.Context,q adjustmentCommand)(any,err
  if v.AdjustmentType=="JOURNAL_REVERSAL"{
   res,err=tx.ExecContext(ctx,"UPDATE ledger_journal SET state='REVERSED' WHERE journal_no=? AND state='POSTED'",v.SourceJournalNo);if err!=nil{return nil,err};affected,err:=res.RowsAffected();if err!=nil{return nil,err};if affected!=1{return nil,status.Error(codes.Aborted,"source journal already reversed")}
  }
- if _,err=tx.ExecContext(ctx,`UPDATE ledger_adjustment_request SET status='POSTED',journal_no=?,posted_at=UTC_TIMESTAMP(6),version=version+1 WHERE adjustment_no=? AND version=? AND status='APPROVED'`,journalNo,v.AdjustmentNo,v.Version);err!=nil{return nil,err}
+ res,err=tx.ExecContext(ctx,`UPDATE ledger_adjustment_request SET status='POSTED',journal_no=?,posted_at=UTC_TIMESTAMP(6),version=version+1 WHERE adjustment_no=? AND version=? AND status='APPROVED'`,journalNo,v.AdjustmentNo,v.Version);if err!=nil{return nil,err};affected,err:=res.RowsAffected();if err!=nil{return nil,err};if affected!=1{return nil,status.Error(codes.Aborted,"adjustment posting state changed concurrently")}
  if err=adjustmentEvent(ctx,tx,v.AdjustmentNo,"POSTED","APPROVED","POSTED",q.ActorID,"Ledger journal posted: "+journalNo,q.RequestKey,v.Version+1);err!=nil{return nil,err}
  if err=tx.Commit();err!=nil{return nil,err}
  return map[string]any{"adjustment_no":v.AdjustmentNo,"status":"POSTED","journal_no":journalNo},nil
