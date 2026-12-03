@@ -2,9 +2,29 @@
 -- 100% has no merchant payable entry, so identity must not be inferred from
 -- an optional ledger_entry row.
 USE mpay_ledger;
-ALTER TABLE ledger_journal
- ADD COLUMN merchant_id BIGINT UNSIGNED NOT NULL DEFAULT 0 AFTER pay_no,
- ADD KEY idx_ledger_journal_merchant_pay(merchant_id,pay_no,event_type);
+
+-- Make the DDL safe to resume if the migration process is interrupted.
+SET @has_merchant_id := (
+ SELECT COUNT(*) FROM information_schema.columns
+ WHERE table_schema='mpay_ledger' AND table_name='ledger_journal' AND column_name='merchant_id'
+);
+SET @ddl := IF(@has_merchant_id=0,
+ 'ALTER TABLE ledger_journal ADD COLUMN merchant_id BIGINT UNSIGNED NOT NULL DEFAULT 0 AFTER pay_no',
+ 'SELECT 1');
+PREPARE migration_stmt FROM @ddl;
+EXECUTE migration_stmt;
+DEALLOCATE PREPARE migration_stmt;
+
+SET @has_merchant_index := (
+ SELECT COUNT(*) FROM information_schema.statistics
+ WHERE table_schema='mpay_ledger' AND table_name='ledger_journal' AND index_name='idx_ledger_journal_merchant_pay'
+);
+SET @ddl := IF(@has_merchant_index=0,
+ 'ALTER TABLE ledger_journal ADD KEY idx_ledger_journal_merchant_pay(merchant_id,pay_no,event_type)',
+ 'SELECT 1');
+PREPARE migration_stmt FROM @ddl;
+EXECUTE migration_stmt;
+DEALLOCATE PREPARE migration_stmt;
 
 -- Best-effort backfill for historical journals that contain a merchant
 -- liability entry. Journals without one remain 0 and are not guessed.
