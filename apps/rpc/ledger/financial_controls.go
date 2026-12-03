@@ -103,7 +103,7 @@ func (s Service) createTrialBalanceSnapshot(ctx context.Context,q financialContr
   if _,err=tx.ExecContext(ctx,"UPDATE ledger_trial_balance_snapshot SET status='RUNNING',account_count=0,debit_total=0,credit_total=0,created_by=?,completed_at=NULL WHERE id=?",q.ActorID,id);err!=nil{return nil,err}
  }else if err==sql.ErrNoRows{
   res,e:=tx.ExecContext(ctx,"INSERT INTO ledger_trial_balance_snapshot(snapshot_date,currency,status,created_by) VALUES(?,?,'RUNNING',?)",day,q.Currency,q.ActorID);if e!=nil{return nil,e}
-  id,e=res.LastInsertId();if e!=nil{return nil,e}
+  lastID,e:=res.LastInsertId();if e!=nil{return nil,e};id=uint64(lastID)
  }else{return nil,err}
  rows,err:=tx.QueryContext(ctx,`SELECT id,account_key,account_type,currency,debit_total,credit_total FROM ledger_account WHERE currency=? ORDER BY id`,q.Currency);if err!=nil{return nil,err}
  type line struct{id uint64;key,kind,currency string;debit,credit int64}
