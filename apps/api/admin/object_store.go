@@ -24,24 +24,37 @@ type EvidenceObjectStore interface {
 }
 type s3EvidenceStore struct {
  endpoint *url.URL
- region,bucket,backup,access,secret string
+ region,bucket,access,secret string
+ backupStore *s3EvidenceStore
  client *http.Client
 }
 func envBool(k string)bool{return strings.EqualFold(os.Getenv(k),"true")||os.Getenv(k)=="1"}
+func parseS3Endpoint(raw string,tls bool)(*url.URL,error){
+ if raw==""{return nil,errors.New("S3 endpoint is required")}
+ if !strings.Contains(raw,"://"){if tls{raw="https://"+raw}else{raw="http://"+raw}}
+ u,err:=url.Parse(raw);if err!=nil||u.Host==""||(u.Scheme!="http"&&u.Scheme!="https"){return nil,errors.New("invalid S3 endpoint")}
+ return u,nil
+}
 func NewS3EvidenceStore(ctx context.Context)(*s3EvidenceStore,error){
  raw:=strings.TrimSpace(os.Getenv("GOPAY_S3_ENDPOINT"))
  region:=os.Getenv("GOPAY_S3_REGION");if region==""{region="us-east-1"}
- bucket,backup:=os.Getenv("GOPAY_S3_BUCKET"),os.Getenv("GOPAY_S3_BACKUP_BUCKET")
+ bucket,backupBucket:=os.Getenv("GOPAY_S3_BUCKET"),os.Getenv("GOPAY_S3_BACKUP_BUCKET")
  access,secret:=os.Getenv("GOPAY_S3_ACCESS_KEY"),os.Getenv("GOPAY_S3_SECRET_KEY")
- if raw==""||bucket==""||backup==""||bucket==backup||access==""||secret==""{return nil,errors.New("primary and backup S3 buckets, endpoint and credentials are required")}
- if !strings.Contains(raw,"://"){if envBool("GOPAY_S3_USE_TLS"){raw="https://"+raw}else{raw="http://"+raw}}
- endpoint,err:=url.Parse(raw);if err!=nil||endpoint.Host==""||(endpoint.Scheme!="http"&&endpoint.Scheme!="https"){return nil,errors.New("invalid S3 endpoint")}
- s:=&s3EvidenceStore{endpoint:endpoint,region:region,bucket:bucket,backup:backup,access:access,secret:secret,client:&http.Client{Timeout:90*time.Second}}
+ if bucket==""||backupBucket==""||bucket==backupBucket||access==""||secret==""{return nil,errors.New("primary and backup S3 buckets and credentials are required")}
+ tls:=envBool("GOPAY_S3_USE_TLS")
+ endpoint,err:=parseS3Endpoint(raw,tls);if err!=nil{return nil,err}
+ backupRaw:=strings.TrimSpace(os.Getenv("GOPAY_S3_BACKUP_ENDPOINT"));if backupRaw==""{backupRaw=raw}
+ backupEndpoint,err:=parseS3Endpoint(backupRaw,envBool("GOPAY_S3_BACKUP_USE_TLS")||tls);if err!=nil{return nil,err}
+ backupRegion:=os.Getenv("GOPAY_S3_BACKUP_REGION");if backupRegion==""{backupRegion=region}
+ backupAccess:=os.Getenv("GOPAY_S3_BACKUP_ACCESS_KEY");if backupAccess==""{backupAccess=access}
+ backupSecret:=os.Getenv("GOPAY_S3_BACKUP_SECRET_KEY");if backupSecret==""{backupSecret=secret}
+ client:=&http.Client{Timeout:90*time.Second}
+ s:=&s3EvidenceStore{endpoint:endpoint,region:region,bucket:bucket,access:access,secret:secret,client:client}
+ s.backupStore=&s3EvidenceStore{endpoint:backupEndpoint,region:backupRegion,bucket:backupBucket,access:backupAccess,secret:backupSecret,client:client}
  retention:=2555
  if v:=os.Getenv("GOPAY_EVIDENCE_RETENTION_DAYS");v!=""{n,e:=strconv.Atoi(v);if e!=nil||n<365||n>36500{return nil,errors.New("evidence retention must be 365..36500 days")};retention=n}
- for _,b:=range []string{bucket,backup}{
-  if err=s.ensureBucket(ctx,b,retention);err!=nil{return nil,fmt.Errorf("configure S3 bucket %s: %w",b,err)}
- }
+ if err=s.ensureBucket(ctx,bucket,retention);err!=nil{return nil,fmt.Errorf("configure primary S3 bucket: %w",err)}
+ if err=s.backupStore.ensureBucket(ctx,backupBucket,retention);err!=nil{return nil,fmt.Errorf("configure backup S3 bucket: %w",err)}
  return s,nil
 }
 func hmacSHA(key []byte,data string)[]byte{h:=hmac.New(sha256.New,key);h.Write([]byte(data));return h.Sum(nil)}
@@ -99,10 +112,10 @@ func (s *s3EvidenceStore) Put(ctx context.Context,key,contentType,digest string,
  raw,err:=hex.DecodeString(digest);if err!=nil||len(raw)!=sha256.Size{return errors.New("invalid evidence digest")}
  hash:=hex.EncodeToString(raw)
  cleanup:=func(cause error)error{_ = s.Delete(context.Background(),key);return cause}
- for _,bucket:=range []string{s.bucket,s.backup}{
-  r,e:=s.signed(ctx,http.MethodPut,bucket,key,"",contentType,hash,hash,body,size);if e!=nil{return cleanup(e)}
-  if e=s.check(r,200,201);e!=nil{return cleanup(e)}
-  if e=s.verifyObject(ctx,bucket,key,hash,size);e!=nil{return cleanup(e)}
+ for _,target:=range []*s3EvidenceStore{s,s.backupStore}{
+  r,e:=target.signed(ctx,http.MethodPut,target.bucket,key,"",contentType,hash,hash,body,size);if e!=nil{return cleanup(e)}
+  if e=target.check(r,200,201);e!=nil{return cleanup(e)}
+  if e=target.verifyObject(ctx,target.bucket,key,hash,size);e!=nil{return cleanup(e)}
   if seeker,ok:=body.(io.Seeker);ok{if _,e=seeker.Seek(0,io.SeekStart);e!=nil{return cleanup(e)}}
  }
  return nil
@@ -111,8 +124,8 @@ func (s *s3EvidenceStore) Get(ctx context.Context,key,expectedSHA string,expecte
  const emptyHash="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
  const max=50<<20
  var last error
- for _,bucket:=range []string{s.bucket,s.backup}{
-  r,err:=s.signed(ctx,http.MethodGet,bucket,key,"","",emptyHash,"",nil,0)
+ for _,target:=range []*s3EvidenceStore{s,s.backupStore}{
+  r,err:=target.signed(ctx,http.MethodGet,target.bucket,key,"","",emptyHash,"",nil,0)
   if err!=nil{last=err;continue}
   if r.StatusCode!=200{b,_:=io.ReadAll(io.LimitReader(r.Body,4096));r.Body.Close();last=fmt.Errorf("S3 get %s: %s",r.Status,strings.TrimSpace(string(b)));continue}
   b,err:=io.ReadAll(io.LimitReader(r.Body,max+1));r.Body.Close()
@@ -124,7 +137,7 @@ func (s *s3EvidenceStore) Get(ctx context.Context,key,expectedSHA string,expecte
  return nil,fmt.Errorf("primary and backup evidence objects unavailable: %w",last)
 }
 func (s *s3EvidenceStore) Delete(ctx context.Context,key string)error{
- for _,bucket:=range []string{s.bucket,s.backup}{r,err:=s.signed(ctx,http.MethodDelete,bucket,key,"","","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","",nil,0);if err!=nil{return err};if err=s.check(r,200,204,404);err!=nil{return err}}
+ for _,target:=range []*s3EvidenceStore{s,s.backupStore}{r,err:=target.signed(ctx,http.MethodDelete,target.bucket,key,"","","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","",nil,0);if err!=nil{return err};if err=target.check(r,200,204,404);err!=nil{return err}}
  return nil
 }
 func scanClamAV(ctx context.Context,address string,r io.Reader)error{
