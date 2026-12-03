@@ -91,7 +91,7 @@ func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "ledger.reconcile.run":var v ReconciliationRun;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.reconcile(ctx,v)
  case "ledger.reconcile.list":return s.reconciliationRuns(ctx,c.Body)
  case "ledger.reconcile.items":return s.reconciliationItems(ctx,c.Body)
- case "ledger.adjustment.create", "ledger.adjustment.list", "ledger.adjustment.report", "ledger.adjustment.get", "ledger.adjustment.update", "ledger.adjustment.submit", "ledger.adjustment.approve", "ledger.adjustment.reject", "ledger.adjustment.cancel", "ledger.adjustment.post": return s.handleAdjustment(ctx,c.Action,c.Body)
+ case "ledger.adjustment.create", "ledger.adjustment.list", "ledger.adjustment.report", "ledger.adjustment.accounts", "ledger.adjustment.get", "ledger.adjustment.update", "ledger.adjustment.submit", "ledger.adjustment.approve", "ledger.adjustment.reject", "ledger.adjustment.cancel", "ledger.adjustment.post": return s.handleAdjustment(ctx,c.Action,c.Body)
  case "ledger.reconcile.case.create-from-item", "ledger.reconcile.case.list", "ledger.reconcile.case.metrics", "ledger.reconcile.case.report", "ledger.reconcile.case.get", "ledger.reconcile.case.assign", "ledger.reconcile.case.add-note", "ledger.reconcile.case.submit-approval", "ledger.reconcile.case.approve", "ledger.reconcile.case.reject", "ledger.reconcile.case.resolve", "ledger.reconcile.case.reopen", "ledger.reconcile.case.add-evidence", "ledger.reconcile.case.events", "ledger.reconcile.case.evidence": return s.handleReconciliationCase(ctx,c.Action,c.Body)
  case "ledger.merchant-payout.prepare":return s.preparePayout(ctx,c.Body)
  case "ledger.merchant-payout.confirm":return s.confirmPayout(ctx,c.Body)
