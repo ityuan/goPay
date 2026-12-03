@@ -26,6 +26,13 @@ PREPARE migration_stmt FROM @ddl;
 EXECUTE migration_stmt;
 DEALLOCATE PREPARE migration_stmt;
 
+-- Backfill historical payment/refund journals from the authoritative trade
+-- attempt record, including payments whose merchant payable was exactly zero.
+UPDATE ledger_journal j
+JOIN mpay_trade.pay_order p ON p.pay_no=j.pay_no
+SET j.merchant_id=p.merchant_id
+WHERE j.merchant_id=0 AND j.pay_no<>'';
+
 -- Best-effort backfill for historical journals that contain a merchant
 -- liability entry. Journals without one remain 0 and are not guessed.
 UPDATE ledger_journal j
