@@ -83,6 +83,10 @@ func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "ledger.settlement.post":return s.postSettlement(ctx,c.Body)
  case "ledger.reconcile.run":var v ReconciliationRun;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.reconcile(ctx,v)
  case "ledger.reconcile.list":return s.reconciliationRuns(ctx,c.Body)
+ case "ledger.merchant-payout.prepare":return s.preparePayout(ctx,c.Body)
+ case "ledger.merchant-payout.confirm":return s.confirmPayout(ctx,c.Body)
+ case "ledger.merchant-payout.fail":return s.failPayout(ctx,c.Body)
+ case "ledger.merchant-payout.list":return s.listPayouts(ctx,c.Body)
  default:return nil,status.Error(codes.Unimplemented,"unknown ledger action")
  }
 }
@@ -250,4 +254,70 @@ func(s Service) reconciliationRuns(ctx context.Context,raw []byte)(any,error){
  rows,e:=s.DB.QueryContext(ctx,"SELECT run_no,source,statement_date,total_lines,matched_lines,mismatch_lines,state,created_at FROM ledger_reconciliation_run WHERE (?='' OR source=?) ORDER BY created_at DESC LIMIT 200",q.Source,q.Source);if e!=nil{return nil,e};defer rows.Close()
  type item struct{RunNo,Source,State string;Date time.Time;Total,Matched,Mismatch uint32;Created time.Time}
  out:=[]item{};for rows.Next(){var v item;if e=rows.Scan(&v.RunNo,&v.Source,&v.Date,&v.Total,&v.Matched,&v.Mismatch,&v.State,&v.Created);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
+}
+
+type PayoutPrepare struct{
+ BatchNo string `json:"batch_no"`
+ IdempotencyKey string `json:"idempotency_key"`
+ MerchantID uint64 `json:"merchant_id"`
+ Amount int64 `json:"amount"`
+ Currency string `json:"currency"`
+}
+type PayoutConfirm struct{
+ BatchNo string `json:"batch_no"`
+ BankReference string `json:"bank_reference"`
+ PaidAt time.Time `json:"paid_at"`
+}
+func(s Service) preparePayout(ctx context.Context,raw []byte)(any,error){
+ var v PayoutPrepare
+ if e:=rpcwire.Decode(raw,&v);e!=nil{return nil,e}
+ if !code.MatchString(v.BatchNo)||!code.MatchString(v.IdempotencyKey)||v.MerchantID==0||v.Amount<=0||v.Currency!="CNY"{return nil,rpcwire.Bad("invalid merchant payout")}
+ tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
+ var oldNo,oldCurrency,oldState string;var oldAmount int64
+ e=tx.QueryRow("SELECT batch_no,amount,currency,state FROM ledger_merchant_payout_batch WHERE merchant_id=? AND idempotency_key=? FOR UPDATE",v.MerchantID,v.IdempotencyKey).Scan(&oldNo,&oldAmount,&oldCurrency,&oldState)
+ if e==nil{if oldNo!=v.BatchNo||oldAmount!=v.Amount||oldCurrency!=v.Currency{return nil,status.Error(codes.AlreadyExists,"payout idempotency conflict")};return map[string]string{"status":oldState,"batch_no":oldNo},tx.Commit()}
+ if e!=sql.ErrNoRows{return nil,e}
+ accountKey:=fmt.Sprintf("merchant:payable:%d:%s",v.MerchantID,v.Currency)
+ var accountID uint64;var debit,credit int64
+ if e=tx.QueryRow("SELECT id,debit_total,credit_total FROM ledger_account WHERE account_key=? AND status=1 FOR UPDATE",accountKey).Scan(&accountID,&debit,&credit);e!=nil{return nil,status.Error(codes.FailedPrecondition,"merchant payable balance not available")}
+ var reserved int64
+ if e=tx.QueryRow("SELECT COALESCE(SUM(amount),0) FROM ledger_merchant_payout_batch WHERE merchant_id=? AND currency=? AND state='PREPARED'",v.MerchantID,v.Currency).Scan(&reserved);e!=nil{return nil,e}
+ available:=credit-debit
+ if available<0||reserved>available||v.Amount>available-reserved{return nil,status.Error(codes.FailedPrecondition,"insufficient merchant payable balance")}
+ if _,e=tx.Exec("INSERT INTO ledger_merchant_payout_batch(batch_no,idempotency_key,merchant_id,amount,currency,state) VALUES(?,?,?,?,?,'PREPARED')",v.BatchNo,v.IdempotencyKey,v.MerchantID,v.Amount,v.Currency);e!=nil{return nil,e}
+ return map[string]string{"status":"PREPARED","batch_no":v.BatchNo},tx.Commit()
+}
+func(s Service) confirmPayout(ctx context.Context,raw []byte)(any,error){
+ var v PayoutConfirm
+ if e:=rpcwire.Decode(raw,&v);e!=nil{return nil,e}
+ if !code.MatchString(v.BatchNo)||!code.MatchString(v.BankReference)||v.PaidAt.IsZero(){return nil,rpcwire.Bad("invalid payout confirmation")}
+ tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
+ var mid uint64;var amount int64;var currency,state string
+ if e=tx.QueryRow("SELECT merchant_id,amount,currency,state FROM ledger_merchant_payout_batch WHERE batch_no=? FOR UPDATE",v.BatchNo).Scan(&mid,&amount,&currency,&state);e!=nil{return nil,e}
+ if state=="PAID"{return map[string]string{"status":"PAID"},tx.Commit()}
+ if state!="PREPARED"{return nil,status.Error(codes.FailedPrecondition,"payout is not prepared")}
+ merchant,e:=s.account(tx,fmt.Sprintf("merchant:payable:%d:%s",mid,currency),"LIABILITY",currency,mid,0);if e!=nil{return nil,e}
+ bank,e:=s.account(tx,"platform:bank-cash:"+currency,"ASSET",currency,0,0);if e!=nil{return nil,e}
+ idem:="merchant-payout:"+v.BatchNo
+ exists,e:=s.existing(tx,idem,"merchant.payout",v.BatchNo,"",v.BankReference,currency,0,amount,0);if e!=nil{return nil,e}
+ if !exists{if _,e=s.journal(tx,idem,"merchant.payout",v.BatchNo,"",v.BankReference,currency,0,amount,0,v.PaidAt,[]entry{{merchant,"DEBIT",amount},{bank,"CREDIT",amount}});e!=nil{return nil,e}}
+ if _,e=tx.Exec("UPDATE ledger_merchant_payout_batch SET state='PAID',bank_reference=?,paid_at=? WHERE batch_no=? AND state='PREPARED'",v.BankReference,v.PaidAt,v.BatchNo);e!=nil{return nil,e}
+ return map[string]string{"status":"PAID"},tx.Commit()
+}
+func(s Service) failPayout(ctx context.Context,raw []byte)(any,error){
+ var v struct{BatchNo string `json:"batch_no"`;Reason string `json:"reason"`}
+ if e:=rpcwire.Decode(raw,&v);e!=nil{return nil,e}
+ if !code.MatchString(v.BatchNo)||len(v.Reason)>256{return nil,rpcwire.Bad("invalid payout failure")}
+ res,e:=s.DB.ExecContext(ctx,"UPDATE ledger_merchant_payout_batch SET state='FAILED',last_error=? WHERE batch_no=? AND state='PREPARED'",v.Reason,v.BatchNo);if e!=nil{return nil,e}
+ n,e:=res.RowsAffected();if e!=nil{return nil,e};if n!=1{return nil,status.Error(codes.FailedPrecondition,"payout is not prepared")}
+ return map[string]string{"status":"FAILED"},nil
+}
+func(s Service) listPayouts(ctx context.Context,raw []byte)(any,error){
+ var q struct{MerchantID uint64 `json:"merchant_id"`}
+ if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};if q.MerchantID==0{return nil,rpcwire.Bad("merchant required")}
+ rows,e:=s.DB.QueryContext(ctx,"SELECT batch_no,idempotency_key,merchant_id,amount,currency,state,bank_reference,created_at,paid_at FROM ledger_merchant_payout_batch WHERE merchant_id=? ORDER BY created_at DESC LIMIT 200",q.MerchantID);if e!=nil{return nil,e};defer rows.Close()
+ type item struct{BatchNo,IdempotencyKey,Currency,State,BankReference string;MerchantID uint64;Amount int64;CreatedAt time.Time;PaidAt sql.NullTime}
+ out:=[]item{}
+ for rows.Next(){var v item;if e=rows.Scan(&v.BatchNo,&v.IdempotencyKey,&v.MerchantID,&v.Amount,&v.Currency,&v.State,&v.BankReference,&v.CreatedAt,&v.PaidAt);e!=nil{return nil,e};out=append(out,v)}
+ return out,rows.Err()
 }
