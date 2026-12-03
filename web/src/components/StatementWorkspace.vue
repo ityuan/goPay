@@ -7,13 +7,13 @@ const emit=defineEmits<{changed:[]}>()
 type Mode='import'|'reconcile'
 const mode=ref<Mode>('import'),batch=ref(''),source=ref(''),channel=ref(''),date=ref(''),content=ref(''),error=ref(''),result=ref<unknown>(null),busy=ref(false),show=ref(false),confirm=ref(false)
 const prepared=ref<{action:string;body:Record<string,unknown>}|null>(null)
-let disposed=false
+let disposed=false,fileGeneration=0
 const canImport=computed(()=>has(props.identity,'ledger:settlement:write')),canReconcile=computed(()=>has(props.identity,'ledger:reconcile:run'))
 const enabled=computed(()=>mode.value==='import'?canImport.value:canReconcile.value)
 const code=/^[A-Za-z0-9_-]{1,64}$/
-function open(value:Mode){if(busy.value)return;mode.value=value;content.value='';error.value='';result.value=null;prepared.value=null;batch.value='';source.value='';channel.value='';date.value='';confirm.value=false;show.value=true}
-async function readFile(event:Event){const el=event.target as HTMLInputElement;const file=el.files?.[0];if(!file)return;try{if(file.size>240*1024)throw Error('文件超过管理网关请求限制，请使用符合限制的完整账单。');const body=await file.text();if(!disposed){content.value=body;error.value=''}}catch(e){error.value=(e as Error).message}finally{el.value=''}}
-function prepare(){if(!enabled.value||busy.value)return;error.value='';try{
+function open(value:Mode){if(busy.value)return;fileGeneration++;mode.value=value;content.value='';error.value='';result.value=null;prepared.value=null;batch.value='';source.value='';channel.value='';date.value='';confirm.value=false;show.value=true}
+async function readFile(event:Event){const el=event.target as HTMLInputElement;const file=el.files?.[0];if(!file)return;const id=++fileGeneration;try{if(file.size>240*1024)throw Error('文件超过管理网关请求限制，请使用符合限制的完整账单。');const body=await file.text();if(!disposed&&id===fileGeneration&&show.value&&!confirm.value){content.value=body;error.value=''}}catch(e){if(!disposed&&id===fileGeneration&&show.value)error.value=(e as Error).message}finally{el.value=''}}
+function prepare(){if(!enabled.value||busy.value)return;fileGeneration++;error.value='';try{
  if(!code.test(batch.value.trim()))throw Error('请输入有效批次编号')
  if(!/^\d+$/.test(channel.value)||!Number.isSafeInteger(Number(channel.value))||Number(channel.value)<(mode.value==='import'?1:0))throw Error('请输入有效通道 ID')
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date.value)||!Number.isFinite(Date.parse(date.value)))throw Error('请选择账单日期')

@@ -7,7 +7,7 @@ import TradeLimitForm from './TradeLimitForm.vue'
 const props=defineProps<{pageKey:string;identity:Identity}>()
 const page=computed(()=>pages[props.pageKey])
 const viewportWidth=()=>window.innerWidth
-const groupPreview=computed(()=>{const members=Array.isArray(detailRow.value.members)?detailRow.value.members as Row[]:[];const sorted=[...members].sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)||Number(a.channel_id)-Number(b.channel_id));const total=sorted.reduce((sum,m)=>sum+Number(m.weight),0);return sorted.map(m=>({...m,channelName:options.value.channels?.find(x=>x.id===m.channel_id)?.name??'通道 '+m.channel_id,share:total>0?(100*Number(m.weight)/total).toFixed(2)+'%':'—'}))})
+const groupPreview=computed<Row[]>(()=>{const members=Array.isArray(detailRow.value.members)?detailRow.value.members as Row[]:[];const sorted=[...members].sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)||Number(a.channel_id)-Number(b.channel_id));const total=sorted.reduce((sum,m)=>sum+Number(m.weight),0);return sorted.map(m=>({...m,channelName:options.value.channels?.find(x=>x.id===m.channel_id)?.name??'通道 '+m.channel_id,share:total>0?(100*Number(m.weight)/total).toFixed(2)+'%':'—'}))})
 const rows=ref<Row[]>([]), options=ref<Record<string,Row[]>>({})
 const merchantId=ref<number|null>(null),search=ref(''),loading=ref(false),busy=ref(false),error=ref(''),formError=ref('')
 const editing=ref(false),drawer=ref(false),detail=ref(false),detailRow=ref<Row>({}),confirmation=ref(false),confirmText=ref(''),secretModal=ref(false),issued=ref<Row>({}),quotaModal=ref(false),quota=ref<Row>({})
