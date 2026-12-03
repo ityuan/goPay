@@ -60,6 +60,16 @@ var routes=map[string]Route{
  "ledger.reconcile.case.approve":{"ledger","ledger:reconcile:approve",false},
  "ledger.reconcile.case.reject":{"ledger","ledger:reconcile:approve",false},
  "ledger.reconcile.case.add-evidence":{"ledger","ledger:reconcile:evidence",false},
+ "ledger.adjustment.list":{"ledger","ledger:adjustment:read",false},
+ "ledger.adjustment.get":{"ledger","ledger:adjustment:read",false},
+ "ledger.adjustment.create":{"ledger","ledger:adjustment:create",false},
+ "ledger.adjustment.update":{"ledger","ledger:adjustment:create",false},
+ "ledger.adjustment.submit":{"ledger","ledger:adjustment:create",false},
+ "ledger.adjustment.cancel":{"ledger","ledger:adjustment:create",false},
+ "ledger.adjustment.approve":{"ledger","ledger:adjustment:approve",false},
+ "ledger.adjustment.reject":{"ledger","ledger:adjustment:approve",false},
+ "ledger.adjustment.post":{"ledger","ledger:adjustment:post",false},
+ 
 }
 type Gateway struct{
  Clients map[string]rpcwire.Client
@@ -139,7 +149,11 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
     case "ledger:reconcile:create": perms=append(perms,"ledger.reconcile.case.create")
     case "ledger:reconcile:manage": perms=append(perms,"ledger.reconcile.case.manage")
     case "ledger:reconcile:approve": perms=append(perms,"ledger.reconcile.case.approve")
-    case "ledger:reconcile:evidence": perms=append(perms,"ledger.reconcile.case.evidence")
+    case "ledger:reconcile:evidence": perms=append(perms,"ledger.reconcile.case.evidence");
+    case "ledger:adjustment:read": perms=append(perms,"ledger.adjustment.read")
+    case "ledger:adjustment:create": perms=append(perms,"ledger.adjustment.create")
+    case "ledger:adjustment:approve": perms=append(perms,"ledger.adjustment.approve")
+    case "ledger:adjustment:post": perms=append(perms,"ledger.adjustment.post")
     }
    }
   }
