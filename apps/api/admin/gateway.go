@@ -72,6 +72,11 @@ var routes=map[string]Route{
  "ledger.adjustment.approve":{"ledger","ledger:adjustment:approve",false},
  "ledger.adjustment.reject":{"ledger","ledger:adjustment:approve",false},
  "ledger.adjustment.post":{"ledger","ledger:adjustment:post",false},
+ "ledger.accounting-period.close":{"ledger","ledger:accounting:period:close",false},
+ "ledger.accounting-period.reopen":{"ledger","ledger:accounting:period:reopen",false},
+ "ledger.trial-balance.snapshot":{"ledger","ledger:trial-balance:snapshot",false},
+ "ledger.trial-balance.report":{"ledger","ledger:trial-balance:read",false},
+ "ledger.adjustment.audit-export":{"ledger","ledger:adjustment:audit-export",false},
  
 }
 type Gateway struct{
@@ -158,6 +163,15 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
     case "ledger:adjustment:create": perms=append(perms,"ledger.adjustment.create")
     case "ledger:adjustment:approve": perms=append(perms,"ledger.adjustment.approve")
     case "ledger:adjustment:post": perms=append(perms,"ledger.adjustment.post")
+    case "ledger:adjustment:approve:high-value": perms=append(perms,"ledger.adjustment.approve.high_value")
+    case "ledger:adjustment:account:equity": perms=append(perms,"ledger.adjustment.account.equity")
+    case "ledger:adjustment:account:revenue": perms=append(perms,"ledger.adjustment.account.revenue")
+    case "ledger:adjustment:account:expense": perms=append(perms,"ledger.adjustment.account.expense")
+    case "ledger:accounting:period:close": perms=append(perms,"ledger.accounting.period.close")
+    case "ledger:accounting:period:reopen": perms=append(perms,"ledger.accounting.period.reopen")
+    case "ledger:trial-balance:snapshot": perms=append(perms,"ledger.trial_balance.snapshot")
+    case "ledger:trial-balance:read": perms=append(perms,"ledger.trial_balance.read")
+    case "ledger:adjustment:audit-export": perms=append(perms,"ledger.adjustment.audit_export")
     }
    }
   }
