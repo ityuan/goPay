@@ -6,7 +6,8 @@ import { api,has,uploadEvidence,downloadEvidence,type Identity } from '../api'
 type CaseRow={case_no:string;run_no:string;reconciliation_item_id:number;channel_id:number;statement_date:string;event_type:string;external_ref:string;pay_no:string;expected_amount:number;actual_amount:number;currency:string;source_state:string;status:string;assignee_id:string;resolution_type:string;resolution_note:string;version:number;created_at:string;updated_at:string}
 type EventRow={action:string;from_status:string;to_status:string;actor_id:string;reason:string;request_key:string;case_version:number;created_at:string}
 type Evidence={id:number;filename:string;mime_type:string;byte_size:number;sha256:string;uploaded_by:string;created_at:string}
-type DailyReport={date:string;created:number;resolved:number;pending_approval:number;overdue:number;avg_resolution_seconds:number}\ntype Metrics={total:number;open:number;investigating:number;pending_approval:number;approved:number;resolved:number;overdue_1h:number;overdue_24h:number;oldest_open_minutes:number}
+type DailyReport={date:string;created:number;resolved:number;pending_approval:number;overdue:number;avg_resolution_seconds:number}
+type Metrics={total:number;open:number;investigating:number;pending_approval:number;approved:number;resolved:number;overdue_1h:number;overdue_24h:number;oldest_open_minutes:number}
 const props=defineProps<{identity:Identity}>()
 const rows=ref<CaseRow[]>([]),metrics=ref<Metrics|null>(null),daily=ref<DailyReport[]>([]),loading=ref(false),busy=ref(false),error=ref(''),evidence=ref<Evidence[]>([])
 const search=ref(''),status=ref<string|null>(null),selected=ref<CaseRow|null>(null),events=ref<EventRow[]>([])
@@ -67,7 +68,8 @@ const evidenceColumns:DataTableColumns<Evidence>=[
  {title:'SHA-256',key:'sha256',ellipsis:{tooltip:true}},{title:'上传者',key:'uploaded_by'},
  {title:'操作',key:'action',render:r=>h(NButton,{text:true,type:'primary',onClick:()=>downloadFile(r)},()=> '校验并下载')}
 ]
-const reportColumns:DataTableColumns<DailyReport>=[{title:'日期',key:'date'},{title:'新增案件',key:'created'},{title:'已解决',key:'resolved'},{title:'待审批',key:'pending_approval'},{title:'超时案件',key:'overdue'},{title:'平均解决时长（秒）',key:'avg_resolution_seconds'}]\nconst eventColumns:DataTableColumns<EventRow>=[{title:'动作',key:'action'},{title:'操作者',key:'actor_id'},{title:'状态变化',key:'state',render:r=>r.from_status+' → '+r.to_status},{title:'原因',key:'reason'},{title:'时间',key:'created_at'}]
+const reportColumns:DataTableColumns<DailyReport>=[{title:'日期',key:'date'},{title:'新增案件',key:'created'},{title:'已解决',key:'resolved'},{title:'待审批',key:'pending_approval'},{title:'超时案件',key:'overdue'},{title:'平均解决时长（秒）',key:'avg_resolution_seconds'}]
+const eventColumns:DataTableColumns<EventRow>=[{title:'动作',key:'action'},{title:'操作者',key:'actor_id'},{title:'状态变化',key:'state',render:r=>r.from_status+' → '+r.to_status},{title:'原因',key:'reason'},{title:'时间',key:'created_at'}]
 const columns:DataTableColumns<CaseRow>=[
  {title:'案件号',key:'case_no',width:210,ellipsis:{tooltip:true}},
  {title:'来源对账',key:'run_no',width:150,ellipsis:{tooltip:true}},
