@@ -69,6 +69,8 @@ func (s Service) handleReconciliationCase(ctx context.Context, action string, ra
 		return s.createReconciliationCase(ctx, raw)
 	case "ledger.reconcile.case.list":
 		return s.listReconciliationCases(ctx, raw)
+	case "ledger.reconcile.case.metrics":
+		return s.reconciliationCaseMetrics(ctx, raw)
 	case "ledger.reconcile.case.get":
 		return s.getReconciliationCase(ctx, raw)
 	case "ledger.reconcile.case.assign":
@@ -406,3 +408,33 @@ func (s Service) listReconciliationEvidence(ctx context.Context, raw []byte) (an
 	return out,rows.Err()
 }
 
+
+func (s Service) reconciliationCaseMetrics(ctx context.Context, raw []byte) (any,error) {
+	var q caseActor
+	if err:=rpcwire.Decode(raw,&q);err!=nil{return nil,err}
+	if err:=q.require("ledger.reconcile.case.read");err!=nil{return nil,err}
+	type metrics struct {
+		Total int64 `json:"total"`
+		Open int64 `json:"open"`
+		Investigating int64 `json:"investigating"`
+		PendingApproval int64 `json:"pending_approval"`
+		Approved int64 `json:"approved"`
+		Resolved int64 `json:"resolved"`
+		Overdue1h int64 `json:"overdue_1h"`
+		Overdue24h int64 `json:"overdue_24h"`
+		OldestOpenMinutes int64 `json:"oldest_open_minutes"`
+	}
+	var m metrics
+	err:=s.DB.QueryRowContext(ctx,`SELECT
+		COUNT(*),
+		COALESCE(SUM(status='OPEN'),0),
+		COALESCE(SUM(status IN ('INVESTIGATING','REOPENED')),0),
+		COALESCE(SUM(status='PENDING_APPROVAL'),0),
+		COALESCE(SUM(status='APPROVED'),0),
+		COALESCE(SUM(status='RESOLVED'),0),
+		COALESCE(SUM(status<>'RESOLVED' AND created_at<UTC_TIMESTAMP(6)-INTERVAL 1 HOUR),0),
+		COALESCE(SUM(status<>'RESOLVED' AND created_at<UTC_TIMESTAMP(6)-INTERVAL 24 HOUR),0),
+		COALESCE(MAX(IF(status<>'RESOLVED',TIMESTAMPDIFF(MINUTE,created_at,UTC_TIMESTAMP(6)),0)),0)
+		FROM ledger_reconciliation_case`).Scan(&m.Total,&m.Open,&m.Investigating,&m.PendingApproval,&m.Approved,&m.Resolved,&m.Overdue1h,&m.Overdue24h,&m.OldestOpenMinutes)
+	return m,err
+}
