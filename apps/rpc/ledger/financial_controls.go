@@ -74,7 +74,7 @@ var regexpPeriod=regexp.MustCompile(`^20[0-9]{2}-(0[1-9]|1[0-2])$`)
 
 func (s Service) createTrialBalanceSnapshot(ctx context.Context,q financialControlCommand)(any,error){
  if !validRequestKey(q.RequestKey)||!regexpCurrency.MatchString(q.Currency){return nil,rpcwire.Bad("request key and three-letter currency are required")}
- day:=time.Now().UTC().Format("2006-01-02")
+ var day string;if err:=s.DB.QueryRowContext(ctx,"SELECT CAST(CURDATE() AS CHAR)").Scan(&day);err!=nil{return nil,err}
  if q.SnapshotDate!=""&&q.SnapshotDate!=day{return nil,status.Error(codes.InvalidArgument,"only a current-day snapshot can be generated from live account balances")}
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelRepeatableRead,ReadOnly:false});if err!=nil{return nil,err};defer tx.Rollback()
  var existing uint64
@@ -104,7 +104,7 @@ func (s Service) createTrialBalanceSnapshot(ctx context.Context,q financialContr
 }
 
 func (s Service) readTrialBalance(ctx context.Context,q financialControlCommand)(any,error){
- if q.SnapshotDate==""{q.SnapshotDate=time.Now().UTC().Format("2006-01-02")};if !regexpCurrency.MatchString(q.Currency){return nil,rpcwire.Bad("currency is required")}
+ if q.SnapshotDate==""{if err:=s.DB.QueryRowContext(ctx,"SELECT CAST(CURDATE() AS CHAR)").Scan(&q.SnapshotDate);err!=nil{return nil,err}};if !regexpCurrency.MatchString(q.Currency){return nil,rpcwire.Bad("currency is required")}
  var id uint64;var state string;var count int;var debit,credit string
  if err:=s.DB.QueryRowContext(ctx,"SELECT id,status,account_count,debit_total,credit_total FROM ledger_trial_balance_snapshot WHERE snapshot_date=? AND currency=?",q.SnapshotDate).Scan(&id,&state,&count,&debit,&credit);err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"trial balance snapshot not found")}else if err!=nil{return nil,err}
  rows,err:=s.DB.QueryContext(ctx,"SELECT account_id,account_key,account_type,currency,debit_total,credit_total,net_debit,net_credit FROM ledger_trial_balance_snapshot_line WHERE snapshot_id=? ORDER BY account_id",id);if err!=nil{return nil,err};defer rows.Close()
