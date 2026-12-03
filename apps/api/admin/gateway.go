@@ -146,6 +146,7 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   permissionBytes,_:=json.Marshal(perms)
   payload["actor_id"]=actor
   payload["permissions"]=permissionBytes
+  if action=="ledger.reconcile.case.assign" { payload["assignee_id"]=actor }
   body,e=json.Marshal(payload);if e!=nil{respond(w,400,nil,"invalid request");return}
  }
  if e=g.Clients[route.Service].Call(ctx,action,body,&out);e!=nil{fail(w,e);return}
