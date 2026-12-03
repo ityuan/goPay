@@ -114,7 +114,9 @@ func (rt *Runtime) workRefundEvent(ctx context.Context, onlyRefundNo string) err
 		return rt.retryRefund(ctx, refundNo, leaseToken, nextState, cause)
 	}
 	updateClaimed := func(query string, args ...any) error {
-		res, updateErr := rt.DB.ExecContext(ctx, query, args...)
+		persistCtx, cancelPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancelPersist()
+		res, updateErr := rt.DB.ExecContext(persistCtx, query, args...)
 		if updateErr != nil {
 			return updateErr
 		}
@@ -174,13 +176,17 @@ func (rt *Runtime) workRefundEvent(ctx context.Context, onlyRefundNo string) err
 		case contract.RefundUnknown:
 			return retry("UNKNOWN", nil)
 		case contract.RefundFailed:
-			return updateClaimed(`UPDATE refund_order
+			updateErr := updateClaimed(`UPDATE refund_order
 				SET status='FAILED',last_error='provider reported refund closed',
 				    next_at=UTC_TIMESTAMP(6),lease_token=''
 				WHERE refund_no=? AND lease_token=?
 				  AND status IN ('CREATED','PROCESSING','UNKNOWN')`,
 				refundNo, leaseToken,
 			)
+			if updateErr != nil && !errors.Is(updateErr, errRefundLeaseLost) {
+				return retry("UNKNOWN", updateErr)
+			}
+			return updateErr
 		case contract.RefundSuccess:
 			if providerResult.SuccessAt.IsZero() || providerResult.ProviderRefundNo == "" {
 				return retry("UNKNOWN", errors.New("provider success evidence incomplete"))
@@ -195,7 +201,10 @@ func (rt *Runtime) workRefundEvent(ctx context.Context, onlyRefundNo string) err
 				providerRefundNo, successAt, refundWorkerLeaseSeconds, refundNo, leaseToken,
 			)
 			if err != nil {
-				return err
+				if errors.Is(err, errRefundLeaseLost) {
+					return err
+				}
+				return retry("UNKNOWN", err)
 			}
 		default:
 			return retry("UNKNOWN", fmt.Errorf("unrecognized provider refund status %q", providerResult.Status))
