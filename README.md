@@ -8,6 +8,7 @@
 **开发阶段，禁止生产使用。** 支付系统开关和插件生产启用标志继续关闭；没有实际商户沙箱联调及资金闭环验收。不是完整可运营的支付平台。
 
 ## 本地开发
+- [项目总体完成度与剩余开发任务清单](docs/PROJECT_STATUS.md)：当前唯一项目进度基线及后续迭代顺序
 - [运行手册](docs/admin-development.md)：数据库、独立账号、密钥、服务启动
 - [支付开发与 API](docs/payment-development.md)
 - [架构](docs/architecture.md)
