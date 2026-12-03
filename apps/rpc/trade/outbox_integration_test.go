@@ -190,6 +190,9 @@ func TestOutboxDeliveryRetryAndDeadLetterRecovery(t *testing.T) {
 	if !published.Valid {
 		t.Fatal("outbox event was not marked published")
 	}
+	if _, err := rt.requeueOutboxDeadLetter(ctx, confirmEvent); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("published event was allowed to requeue: %v", err)
+	}
 	for _, table := range []string{"outbox_retry", "outbox_retry_detail"} {
 		var count int
 		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table+" WHERE event_id=?", confirmEvent).Scan(&count); err != nil {
