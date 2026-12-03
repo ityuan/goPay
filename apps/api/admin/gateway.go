@@ -19,6 +19,7 @@ type Route struct{Service,Permission string;Root bool}
 var routes=map[string]Route{
  "config.list":{"system","system:config:read",false},
  "config.update":{"system","system:config:write",false},
+ "config.update-batch":{"system","system:config:write",false},
  "role.list":{"system","system:role:read",false},
  // Root only: delegated administrators cannot grant themselves permissions.
  "role.save":{"system","system:role:write",true},

@@ -3,6 +3,7 @@ import {computed,onMounted,onUnmounted,ref} from 'vue'
 import {NAlert,NButton,NCard,NForm,NFormItem,NInput,NModal,NSpace,NSwitch,NTabs,NTabPane} from 'naive-ui'
 import {api,has,type Identity} from '../api'
 import AdminPage from './AdminPage.vue'
+import FundsOverview from './FundsOverview.vue'
 type Merchant={id:number;code:string;name:string;status:number}
 const props=defineProps<{merchantId:number;identity:Identity}>()
 const emit=defineEmits<{navigate:[page:string]}>()
@@ -19,6 +20,7 @@ onMounted(load);onUnmounted(()=>{disposed=true})
 <n-alert v-if="error" type="error" class="page-notice">{{error}}</n-alert><n-alert v-if="notice" type="success" class="page-notice">{{notice}}</n-alert><n-card v-if="form" :title="form.code+' · '+form.name" class="management-card">
 <n-tabs v-model:value="tab" type="line">
 <n-tab-pane name="base" tab="基本信息"><n-form label-placement="top" class="long-form-grid"><n-form-item label="商户编号"><n-input :value="form.code" disabled/></n-form-item><n-form-item label="商户名称" required><n-input v-model:value="form.name" :disabled="!writable||busy"/></n-form-item><n-form-item label="启用状态"><n-switch :value="form.status===1" :disabled="!writable||busy" @update:value="v=>{if(form)form.status=v?1:0}"/></n-form-item></n-form><n-alert type="info">商户编号不可更改；停用只禁止新增交易，存量订单仍由服务端处理。联系人等扩展资料尚无数据模型。</n-alert><n-space justify="end" style="margin-top:16px"><n-button v-if="writable" type="primary" :loading="busy" @click="requestSave">保存基本信息</n-button></n-space></n-tab-pane>
+<n-tab-pane name="funds" tab="资金资料"><FundsOverview v-if="has(identity,'ledger:account:read')" :merchant-id="merchantId"/><n-alert v-else type="warning">没有资金账户读取权限</n-alert><n-alert type="info">结算周期及商户级资金策略尚无独立配置接口；不将账面余额当作可出款金额。</n-alert></n-tab-pane>
 <n-tab-pane name="payment" tab="支付方式与费率"><AdminPage v-if="channelRead" page-key="paymentconfigs" :identity="identity" :initial-merchant-id="merchantId"/><n-alert v-else type="warning">没有通道读取权限</n-alert></n-tab-pane>
 <n-tab-pane name="authorization" tab="支付通道"><AdminPage v-if="channelRead" page-key="authorizations" :identity="identity" :initial-merchant-id="merchantId"/><n-alert v-else type="warning">没有通道读取权限</n-alert></n-tab-pane>
 <n-tab-pane name="credentials" tab="API 凭证"><AdminPage v-if="credentialRead" page-key="credentials" :identity="identity" :initial-merchant-id="merchantId"/><n-alert v-else type="warning">没有凭证管理权限</n-alert></n-tab-pane>
