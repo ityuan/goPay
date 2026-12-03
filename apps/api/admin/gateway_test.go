@@ -76,3 +76,5 @@ func TestPrototypeReadRoutesAndLedgerEnvelope(t *testing.T){
  for _,a:=range []string{"ledger.balance","ledger.journal.detail","ledger.settlement.import-csv","ledger.settlement.list","ledger.settlement.get","ledger.settlement.lines","ledger.merchant-payout.list","ledger.reconcile.run"}{if ledgerOperatorAction(a){t.Fatal("unexpected envelope",a)}}
  for _,a:=range []string{"ledger.reconcile.case.assign","ledger.adjustment.get","ledger.accounting-period.create","ledger.trial-balance.report"}{if !ledgerOperatorAction(a){t.Fatal("missing trusted envelope",a)}}
 }
+
+func TestTradeAuditReadPermissions(t *testing.T){for _,a:=range []string{"payorder.events","callback.list","notify.attempts","exception.list"}{r,ok:=routes[a];if !ok||!permitted(system.Identity{Permissions:[]string{"trade:read"}},r)||permitted(system.Identity{Permissions:[]string{"merchant:read"}},r){t.Fatal("incorrect audit permission",a)}}}
