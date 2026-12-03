@@ -7,6 +7,7 @@ import TradeLimitForm from './TradeLimitForm.vue'
 const props=defineProps<{pageKey:string;identity:Identity}>()
 const page=computed(()=>pages[props.pageKey])
 const viewportWidth=()=>window.innerWidth
+const groupPreview=computed(()=>{const members=Array.isArray(detailRow.value.members)?detailRow.value.members as Row[]:[];const sorted=[...members].sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)||Number(a.channel_id)-Number(b.channel_id));const total=sorted.reduce((sum,m)=>sum+Number(m.weight),0);return sorted.map(m=>({...m,channelName:options.value.channels?.find(x=>x.id===m.channel_id)?.name??'通道 '+m.channel_id,share:total>0?(100*Number(m.weight)/total).toFixed(2)+'%':'—'}))})
 const rows=ref<Row[]>([]), options=ref<Record<string,Row[]>>({})
 const merchantId=ref<number|null>(null),search=ref(''),loading=ref(false),busy=ref(false),error=ref(''),formError=ref('')
 const editing=ref(false),drawer=ref(false),detail=ref(false),detailRow=ref<Row>({}),confirmation=ref(false),confirmText=ref(''),secretModal=ref(false),issued=ref<Row>({}),quotaModal=ref(false),quota=ref<Row>({})
@@ -171,8 +172,8 @@ function clearSecret(){secretModal.value=false;issued.value={}}
   <template #footer><n-space justify="end"><n-button :disabled="busy" @click="closeEdit">取消</n-button><n-button type="primary" :disabled="isLimit&&!limitValue" :loading="busy" @click="requestSave">保存配置</n-button></n-space></template>
  </n-drawer-content>
 </n-drawer>
-<n-drawer v-model:show="detail" :width="Math.min(600,viewportWidth())"><n-drawer-content title="详情" closable><pre class="detail">{{JSON.stringify(detailRow,null,2)}}</pre></n-drawer-content></n-drawer>
-<n-modal v-model:show="confirmation" preset="card" title="操作确认" style="width:420px" :mask-closable="false">
+<n-drawer v-model:show="detail" :width="Math.min(600,viewportWidth())"><n-drawer-content  :title="pageKey==='groups'?'通道组配置预览':page.title+' · 详情'" closable><section class="detail-summary"><h3>基本信息</h3><dl class="detail-grid"><template v-for="col in page.columns" :key="col.key"><dt>{{col.label}}</dt><dd>{{col.key==='status'?(detailRow[col.key]===1?'启用':'停用'):col.key==='api_key'?detailRow.api_key:typeof detailRow[col.key]==='object'?JSON.stringify(detailRow[col.key]):detailRow[col.key]??'—'}}</dd></template></dl></section><template v-if="pageKey==='groups'"><n-alert type="info" class="page-notice">仅预览已保存配置，未评估商户授权、额度、时间窗或频率，不调用路由选择、不推进轮询游标、不预占额度。权重比例仅为静态配置比例。</n-alert><section class="detail-summary"><h3>成员排序与权重</h3><div class="preview-table-wrap"><table class="preview-table"><thead><tr><th>排序</th><th>通道</th><th>权重</th><th>配置占比</th><th>固定</th></tr></thead><tbody><tr v-for="m in groupPreview" :key="m.channel_id"><td>{{m.sort_order}}</td><td>{{m.channelName}}</td><td>{{m.weight}}</td><td>{{detailRow.strategy==='WEIGHTED_RANDOM'?m.share:'—'}}</td><td>{{detailRow.fixed_channel_id===m.channel_id?'是':'—'}}</td></tr></tbody></table></div><n-empty v-if="!groupPreview.length" description="无成员"/></section></template><template v-else><h3>服务端返回字段</h3><pre class="detail">{{JSON.stringify(detailRow,null,2)}}</pre></template></n-drawer-content></n-drawer>
+<n-modal v-model:show="confirmation" preset="card" title="操作确认" style="width:min(420px,94vw)" :mask-closable="false">
  {{confirmText}}
  <template #footer><n-space justify="end"><n-button :disabled="busy" @click="confirmation=false">取消</n-button><n-button type="primary" :loading="busy" @click="pendingConfirm?.()">确认</n-button></n-space></template>
 </n-modal>
