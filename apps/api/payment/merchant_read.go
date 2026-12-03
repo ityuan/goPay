@@ -3,6 +3,7 @@ package payment
 import (
  "context"
  "encoding/json"
+ "errors"
  "io"
  "net/url"
  "strconv"
@@ -27,25 +28,32 @@ var merchantReadRoutes=map[string]merchantReadRoute{
  "/open/v1/journals":{action:"ledger.journal.list",service:"ledger",allowed:map[string]bool{"biz_no":true,"pay_no":true}},
  "/open/v1/payouts":{action:"ledger.merchant-payout.list",service:"ledger",allowed:map[string]bool{}},
 }
+
+func parseMerchantReadArgs(raw string,route merchantReadRoute)(map[string]any,error){
+ values,err:=url.ParseQuery(raw);if err!=nil{return nil,err}
+ args:=map[string]any{}
+ for key,list:=range values{
+  if !route.allowed[key]||len(list)!=1{return nil,errors.New("unsupported or repeated query parameter")}
+  value:=list[0]
+  switch key{
+  case "limit":
+   n,e:=strconv.Atoi(value);if e!=nil||n<1||n>500{return nil,errors.New("invalid limit")};args[key]=n
+  case "channel_id":
+   n,e:=strconv.ParseUint(value,10,64);if e!=nil||n==0{return nil,errors.New("invalid channel_id")};args[key]=n
+  default:args[key]=value
+  }
+ }
+ return args,nil
+}
+
 func(g Gateway) merchantRead(w http.ResponseWriter,r *http.Request){
  route,ok:=merchantReadRoutes[r.URL.Path]
  if !ok||r.Method!="GET"||!openauth.ValidPath(r.URL.Path)||r.URL.EscapedPath()!=r.URL.Path{write(w,404,nil,"not found");return}
  body,err:=io.ReadAll(http.MaxBytesReader(w,r.Body,1024));if err!=nil||len(body)!=0{write(w,400,nil,"GET body must be empty");return}
  auth:=openauth.Request{APIKey:header(r,"X-Api-Key"),Timestamp:header(r,"X-Timestamp"),Nonce:header(r,"X-Nonce"),Signature:header(r,"X-Signature"),Method:r.Method,Path:r.URL.Path,Query:r.URL.RawQuery,Body:body}
  if err=auth.Validate(time.Now());err!=nil{write(w,401,nil,"invalid API authentication");return}
- values,err:=url.ParseQuery(r.URL.RawQuery);if err!=nil{write(w,400,nil,"invalid query");return}
- args:=map[string]any{}
- for key,list:=range values{
-  if !route.allowed[key]||len(list)!=1{write(w,400,nil,"unsupported or repeated query parameter");return}
-  value:=list[0]
-  switch key{
-  case "limit":
-   n,e:=strconv.Atoi(value);if e!=nil||n<1||n>500{write(w,400,nil,"invalid limit");return};args[key]=n
-  case "channel_id":
-   n,e:=strconv.ParseUint(value,10,64);if e!=nil||n==0{write(w,400,nil,"invalid channel_id");return};args[key]=n
-  default:args[key]=value
-  }
- }
+ args,err:=parseMerchantReadArgs(r.URL.RawQuery,route)
+ if err!=nil{write(w,400,nil,err.Error());return}
  ctx,cancel:=context.WithTimeout(r.Context(),12*time.Second);defer cancel()
  var identity struct{MerchantID uint64 `json:"merchant_id"`}
  if err=g.Merchant.Call(ctx,"open.authenticate",auth,&identity);err!=nil{fail(w,err);return}
