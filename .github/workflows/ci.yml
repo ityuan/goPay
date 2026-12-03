@@ -64,6 +64,7 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/014_reconciliation_exception_workflow.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/015_ledger_adjustment_workflow.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/016_reconciliation_sla_evidence_and_adjustment_integrity.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/017_production_financial_controls.sql
       - run: go mod tidy
       - run: go build ./...
       - run: go test -race ./...
@@ -132,8 +133,8 @@ jobs:
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_reconciliation_sla_policy','ledger_reconciliation_alert_outbox')")" = "2"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_reconciliation_case_evidence' AND column_name IN ('scan_status','scanned_at','retention_until')")" = "3"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='mpay_ledger' AND table_name='ledger_adjustment_request' AND index_name IN ('uk_adjustment_source_reversal','uk_adjustment_posted_journal')")" = "2"
-          test "$(query gopay-clean \"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_adjustment_control_policy','ledger_adjustment_account_policy','ledger_accounting_period','ledger_accounting_period_event','ledger_trial_balance_snapshot','ledger_trial_balance_snapshot_line','ledger_financial_control_event')\")" = "7"
-          test "$(query gopay-clean \"SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_adjustment_request' AND column_name='accounting_date'\")" = "1"
+          test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_adjustment_control_policy','ledger_adjustment_account_policy','ledger_accounting_period','ledger_accounting_period_event','ledger_trial_balance_snapshot','ledger_trial_balance_snapshot_line','ledger_financial_control_event')")" = "7"
+          test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_adjustment_request' AND column_name='accounting_date'")" = "1"
 
           # A database created by the old one-shot migration flow must be
           # adopted, not migrated a second time.
