@@ -2,7 +2,7 @@
 
 > 本文是 GoPay 项目当前唯一的总体进度基线。后续每轮开发、测试和复盘均应更新本文，不再以历史阶段文档中的旧状态作为当前事实。
 >
-> 基线分支：`main`；基线提交：`d82c9e49f44b2c1f5ed9f473f28d7e974646013d`；基线日期：2026-12-03；数据库迁移：Migration 018。
+> 基线分支：`main`；基线提交：`42c4156aac6137d769f235553fb0bfe60141977f`；基线日期：2026-12-03；数据库迁移：Migration 018。
 
 ## 1. 项目范围与明确决策
 
@@ -242,11 +242,12 @@ main 已包含管理后台、商户/通道配置、支付订单与执行相关�
 
 ## 8. 当前基线与 CI 证据
 
-- 本文以 main 分支提交 `d82c9e49f44b2c1f5ed9f473f28d7e974646013d` 为起点。
+- 当前 main 基线提交：`42c4156aac6137d769f235553fb0bfe60141977f`。
 - PR #7 已合并至 main；合并提交为上述 SHA。
 - PR #7 的开发头提交 `e819ed1f6520556226edbc3da356b1ebc9f0d0c5` 对应 GoPay CI #69，结果为 success，覆盖 Go build、Go race tests、MySQL Migration 002–017 和 Vue build。
 - CI #69 是合并提交内容对应的开发头提交验证；本文提交后仍应对最新 main 运行一次 CI，不能把历史运行误标为本文提交的 CI。
-- CI 记录：https://github.com/ityuan/goPay/actions/runs/47096637931
+- 历史 CI #69 记录：https://github.com/ityuan/goPay/actions/runs/47096637931
+- 本轮最终 CI #75：Success，https://github.com/ityuan/goPay/actions/runs/47105739066
 - PR 记录：https://github.com/ityuan/goPay/pull/7
 
 ## 9. 每轮开发的强制工作方式
@@ -274,7 +275,7 @@ main 已包含管理后台、商户/通道配置、支付订单与执行相关�
 - payment-execution 文档已按当前实际 RPC/Worker 接线情况重写，避免旧文档误报 Executor 未接入。
 
 ### 验收边界
-- CI #72（Run 47104129703）通过 Go build、Go race tests、Migration Runner、Vue build；该 Run 对应提交 83b66cf。
-- CI #72 不包含后续账户报表、通知人工重试、Migration 018 和文档更新，不能作为最新 main 的验收结果。
-- 最新代码必须再执行一次完整 CI；CI 通过后再将本轮新增能力标记为 CI 已验证。
+- CI #75（Run 47105739066）通过 Go build、Go race tests、Migration Runner、Vue build；该 Run 对应当前 main 提交 `42c4156aac6137d769f235553fb0bfe60141977f`。Migration 018 干净安装、重复执行、旧库接管和部分 Schema 拒绝测试均通过。
+- CI #73（Run 47105110045）曾因 CI 工作流仍断言迁移数量为 16 而失败；已修正工作流，补齐 Migration 018 的初始化及重放测试。
+- CI #74 因同一 concurrency group 的更新运行被取消；CI #75 为最终有效运行并全部通过。
 - 真实支付/退款、银行出款及真实资金清算闭环仍留待本地运行时验收。
