@@ -6,7 +6,7 @@
 - 独立 RPC：`127.0.0.1:9105`
 - 启动：`go run ./cmd/ledger-rpc`
 - 私有密钥：`secrets/ledger.key`，由 trade-rpc 使用
-- 运行 migration 004–011 后再启动。
+- 运行 migration 004–012 后再启动。
 
 所有金额均为 CNY 整数分。Ledger RPC 不接受浏览器或商户直接调用，只允许内网服务通过 RPC HMAC 密钥访问。
 
@@ -53,6 +53,16 @@
 
 退款只能针对可信支付成功的原订单；同一原支付的处理中、未知和成功退款金额合计不得超过已支付金额。Worker 对相同退款号重试，网络结果未知时查询原退款号，不生成新退款号。只有上游 SUCCESS 事实被确认后，才执行 Ledger 退款分录及商户通知。
 
+## 退款 Worker 可靠性
+
+- Worker 使用 `FOR UPDATE SKIP LOCKED` 原子领取到期退款，并在事务内写入 90 秒租约及随机 `lease_token`。
+- 所有提供方状态、Ledger 重试和终态写入都必须携带当前租约 token；旧 Worker 即使在长暂停后恢复，也不能覆盖新 Worker 已推进的退款状态。
+- 提供方创建退款使用稳定的内部 `refund_no`；网络结果未知时只查询原退款号，不创建新的退款号。
+- 上游确认成功后先持久化 `PROVIDER_SUCCESS`，再调用 Ledger。Ledger 成功但 RPC 响应丢失时，使用稳定退款幂等键重复投递，Ledger 返回原过账结果。
+- 退款状态变为 `SUCCESS`、商户通知 Outbox/Delivery 写入和租约释放在同一交易数据库事务中完成。
+- 重试使用 30 秒起步指数退避，最长 1 小时；Worker 取消或进程重启时，使用独立短超时上下文持久化重试状态，租约到期后仍可恢复。
+- migration 012 为退款单增加 `lease_token`，不改动已有退款业务数据。
+
 ## 可靠 Outbox 消费
 
 - 交易事实与 `outbox_event` 在同一 MySQL 事务提交，避免业务状态已变化但事件未落库。
@@ -84,3 +94,6 @@
 
 
 退款幂等：migration 009 新增 `refund_idempotency` 并回填已有退款幂等记录；migration 010 新增 `refund_idempotency_lock`，按幂等键、商户退款单号和原商户订单号建立业务键锁，并按固定顺序加锁，只串行化存在冲突可能的退款请求。退款幂等记录与退款单在同一事务内写入；重复请求返回原退款结果，参数不一致或退款单号冲突返回业务冲突。migration 011 新增 Outbox 最近错误记录及死信表。
+
+
+退款 Worker 租约及重试：migration 012 增加 `refund_order.lease_token`，每次领取生成新的 token；所有后续状态写入均校验 token，避免过期 Worker 覆盖新 Worker 的状态。失败重试按尝试次数指数退避，30 秒起步、最长 1 小时。
