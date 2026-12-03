@@ -176,8 +176,8 @@ func ClamAVVersion(ctx context.Context,address string)(string,time.Time,error){
  if address==""{return "",time.Time{},errors.New("ClamAV scanner is required")}
  d:=net.Dialer{Timeout:5*time.Second};conn,err:=d.DialContext(ctx,"tcp",address);if err!=nil{return "",time.Time{},err};defer conn.Close()
  if err=conn.SetDeadline(time.Now().Add(5*time.Second));err!=nil{return "",time.Time{},err}
- if _,err=io.WriteString(conn,"zVERSION\\x00");err!=nil{return "",time.Time{},err}
- line,err:=bufio.NewReader(conn).ReadString('\\n');if err!=nil{return "",time.Time{},err}
+ if _,err=io.WriteString(conn,"zVERSION\x00");err!=nil{return "",time.Time{},err}
+ line,err:=bufio.NewReader(conn).ReadString('\n');if err!=nil{return "",time.Time{},err}
  value:=strings.TrimSpace(line);parts:=strings.SplitN(value,"/",3);if len(parts)!=3{return value,time.Time{},fmt.Errorf("unexpected ClamAV VERSION response: %s",value)}
  updated,err:=time.Parse("Mon Jan _2 15:04:05 2006",strings.TrimSpace(parts[2]));if err!=nil{return value,time.Time{},fmt.Errorf("cannot parse ClamAV database timestamp: %w",err)}
  return value,updated,nil
