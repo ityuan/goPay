@@ -104,3 +104,14 @@
 退款 Worker 租约及重试：migration 012 增加 `refund_order.lease_token`，每次领取生成新的 token；所有后续状态写入均校验 token，避免过期 Worker 覆盖新 Worker 的状态。失败重试按尝试次数指数退避，30 秒起步、最长 1 小时。
 
 账单可靠性：migration 013 增加批次/对账请求内容指纹、支付/退款明细类型、净额汇总和差异明细字段，并为通道账单查询增加索引。migration 013 可重复执行。
+
+## 对账差异案件（Migration 014 与 Ledger RPC 已实现）
+
+当前 `ledger.reconcile.run/list/items` 负责生成不可变的对账结果快照。下一阶段在其上建立独立的差异案件流程，不修改原始对账明细或 Journal。设计见 `docs/reconciliation-exception-workflow.md`。
+
+- Migration 014 创建差异案件、追加式审计事件、maker-checker 审批及凭证元数据表；CI 验证干净安装、重复执行及迁移器重跑。
+- 案件以 `run_no + reconciliation_item_id` 唯一关联来源差异；重复创建应返回同一案件。
+- 案件处理状态与原始对账状态分离；人工调查、审批和解决不能直接修改账户余额或原始分录。
+- 凭证表仅保存对象存储引用和 SHA-256 等元数据，文件内容不直接存入 Ledger 数据库。
+- 已实现案件创建/查询/认领/备注/审批/驳回/解决/重开、凭证元数据登记及审计查询 RPC，并通过 MySQL 集成测试覆盖并发审批、版本冲突、maker-checker、重复请求和来源快照不变性。\n- `actor_id` 与 `permissions` 仅允许由已完成后台用户认证的可信网关注入；不得透传浏览器或商户请求体。HMAC 仅验证服务间调用身份。
+\n\nCI #55（workflow_dispatch）已通过：Go build、Go race tests、Migration Runner、Vue build。
