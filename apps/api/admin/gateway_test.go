@@ -59,3 +59,12 @@ func TestLedgerAccountActivityRoutesAreReadProtected(t *testing.T) {
  }
  if permitted(system.Identity{Permissions:[]string{"ledger:reconcile:read"}},routes["ledger.account.activity"]){t.Fatal("reconciliation reader may read account activity without account permission")}
 }
+
+func TestNotificationRetryRequiresDedicatedPermission(t *testing.T) {
+ reader:=system.Identity{Permissions:[]string{"trade:read"}}
+ if !permitted(reader,routes["notify.list"]) {t.Fatal("trade reader denied notification list")}
+ if !permitted(reader,routes["notify.retry.history"]) {t.Fatal("trade reader denied retry history")}
+ if permitted(reader,routes["notify.retry"]) {t.Fatal("trade reader can retry exhausted notifications")}
+ operator:=system.Identity{Permissions:[]string{"trade:notify:retry"}}
+ if !permitted(operator,routes["notify.retry"]) {t.Fatal("dedicated notification operator denied retry")}
+}
