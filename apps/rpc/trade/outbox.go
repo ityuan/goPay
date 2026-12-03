@@ -213,6 +213,10 @@ func (rt *Runtime) workOutbox(ctx context.Context) error {
 		return rt.retryOutbox(ctx, id, claimedAttempts, err)
 	}
 	defer finishTx.Rollback()
+	failFinish := func(cause error) error {
+		_ = finishTx.Rollback()
+		return rt.retryOutbox(ctx, id, claimedAttempts, cause)
+	}
 
 	if kind == "quota.confirm" {
 		eventID := event.OrderNo + ":paid"
@@ -224,7 +228,7 @@ func (rt *Runtime) workOutbox(ctx context.Context) error {
 			},
 		})
 		if marshalErr != nil {
-			return rt.retryOutbox(ctx, id, claimedAttempts, marshalErr)
+			return failFinish(marshalErr)
 		}
 		if _, err = finishTx.ExecContext(finishCtx, `INSERT INTO merchant_notify_delivery
 			(event_id,merchant_id,biz_no,notify_url,payload,next_at)
@@ -232,21 +236,22 @@ func (rt *Runtime) workOutbox(ctx context.Context) error {
 			ON DUPLICATE KEY UPDATE event_id=event_id`,
 			eventID, event.MerchantID, event.OrderNo, notifyURL, string(payload),
 		); err != nil {
-			return rt.retryOutbox(ctx, id, claimedAttempts, err)
+			return failFinish(err)
 		}
 	}
 	if _, err = finishTx.ExecContext(finishCtx,
 		"UPDATE outbox_event SET published_at=UTC_TIMESTAMP(6) WHERE event_id=? AND published_at IS NULL", id,
 	); err != nil {
-		return rt.retryOutbox(ctx, id, claimedAttempts, err)
+		return failFinish(err)
 	}
 	if _, err = finishTx.ExecContext(finishCtx, "DELETE FROM outbox_retry_detail WHERE event_id=?", id); err != nil {
-		return rt.retryOutbox(ctx, id, claimedAttempts, err)
+		return failFinish(err)
 	}
 	if _, err = finishTx.ExecContext(finishCtx, "DELETE FROM outbox_retry WHERE event_id=?", id); err != nil {
-		return rt.retryOutbox(ctx, id, claimedAttempts, err)
+		return failFinish(err)
 	}
 	if err = finishTx.Commit(); err != nil {
+		_ = finishTx.Rollback()
 		return rt.retryOutbox(ctx, id, claimedAttempts, err)
 	}
 	return nil
