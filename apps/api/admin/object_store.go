@@ -83,9 +83,9 @@ func (s *s3EvidenceStore) ensureBucket(ctx context.Context,bucket string,retenti
  r,err:=s.signed(ctx,http.MethodPut,bucket,"","","",hash,"",strings.NewReader(""),0);if err!=nil{return err}
  if err=s.check(r,200,201,204,409);err!=nil{return err}
  versionXML:=[]byte("<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>")
- vh:=hexSHA(versionXML);r,err=s.signed(ctx,http.MethodPut,bucket,"","versioning","application/xml",vh,"",strings.NewReader(string(versionXML)),int64(len(versionXML)));if err!=nil{return err};if err=s.check(r,200,204);err!=nil{return err}
+ vh:=hexSHA(versionXML);r,err=s.signed(ctx,http.MethodPut,bucket,"","versioning=","application/xml",vh,"",strings.NewReader(string(versionXML)),int64(len(versionXML)));if err!=nil{return err};if err=s.check(r,200,204);err!=nil{return err}
  life:=fmt.Sprintf("<LifecycleConfiguration><Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration></Rule></LifecycleConfiguration>",retention)
- lb:=[]byte(life);r,err=s.signed(ctx,http.MethodPut,bucket,"","lifecycle","application/xml",hexSHA(lb),"",strings.NewReader(life),int64(len(lb)));if err!=nil{return err};return s.check(r,200,204)
+ lb:=[]byte(life);r,err=s.signed(ctx,http.MethodPut,bucket,"","lifecycle=","application/xml",hexSHA(lb),"",strings.NewReader(life),int64(len(lb)));if err!=nil{return err};return s.check(r,200,204)
 }
 func (s *s3EvidenceStore) Put(ctx context.Context,key,contentType,digest string,size int64,body io.Reader)error{
  raw,err:=hex.DecodeString(digest);if err!=nil||len(raw)!=sha256.Size{return errors.New("invalid evidence digest")}
@@ -98,10 +98,19 @@ func (s *s3EvidenceStore) Put(ctx context.Context,key,contentType,digest string,
  return nil
 }
 func (s *s3EvidenceStore) Get(ctx context.Context,key string)([]byte,error){
- r,err:=s.signed(ctx,http.MethodGet,s.bucket,key,"","","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","",nil,0);if err!=nil{return nil,err}
- defer r.Body.Close();if r.StatusCode!=200{b,_:=io.ReadAll(io.LimitReader(r.Body,4096));return nil,fmt.Errorf("S3 get %s: %s",r.Status,strings.TrimSpace(string(b)))}
+ const emptyHash="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
  const max=50<<20
- b,err:=io.ReadAll(io.LimitReader(r.Body,max+1));if err!=nil{return nil,err};if len(b)>max{return nil,errors.New("evidence object exceeds size limit")};return b,nil
+ var last error
+ for _,bucket:=range []string{s.bucket,s.backup}{
+  r,err:=s.signed(ctx,http.MethodGet,bucket,key,"","",emptyHash,"",nil,0)
+  if err!=nil{last=err;continue}
+  if r.StatusCode!=200{b,_:=io.ReadAll(io.LimitReader(r.Body,4096));r.Body.Close();last=fmt.Errorf("S3 get %s: %s",r.Status,strings.TrimSpace(string(b)));continue}
+  b,err:=io.ReadAll(io.LimitReader(r.Body,max+1));r.Body.Close()
+  if err!=nil{last=err;continue}
+  if len(b)>max{return nil,errors.New("evidence object exceeds size limit")}
+  return b,nil
+ }
+ return nil,fmt.Errorf("primary and backup evidence objects unavailable: %w",last)
 }
 func (s *s3EvidenceStore) Delete(ctx context.Context,key string)error{
  for _,bucket:=range []string{s.bucket,s.backup}{r,err:=s.signed(ctx,http.MethodDelete,bucket,key,"","","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","",nil,0);if err!=nil{return err};if err=s.check(r,200,204,404);err!=nil{return err}}
