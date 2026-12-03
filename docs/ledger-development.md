@@ -6,7 +6,7 @@
 - 独立 RPC：`127.0.0.1:9105`
 - 启动：`go run ./cmd/ledger-rpc`
 - 私有密钥：`secrets/ledger.key`，由 trade-rpc 使用
-- 运行 migration 004–010 后再启动。
+- 运行 migration 004–011 后再启动。
 
 所有金额均为 CNY 整数分。Ledger RPC 不接受浏览器或商户直接调用，只允许内网服务通过 RPC HMAC 密钥访问。
 
@@ -53,6 +53,16 @@
 
 退款只能针对可信支付成功的原订单；同一原支付的处理中、未知和成功退款金额合计不得超过已支付金额。Worker 对相同退款号重试，网络结果未知时查询原退款号，不生成新退款号。只有上游 SUCCESS 事实被确认后，才执行 Ledger 退款分录及商户通知。
 
+## 可靠 Outbox 消费
+
+- 交易事实与 `outbox_event` 在同一 MySQL 事务提交，避免业务状态已变化但事件未落库。
+- Worker 先通过 `FOR UPDATE SKIP LOCKED` 获取事件，并提交 90 秒租约；之后才调用 Ledger RPC 和通道执行 RPC，避免长时间持有 outbox 行锁。
+- 远程调用均使用稳定业务标识幂等；Worker 在外部副作用成功后才原子写入 `published_at`、创建商户通知并清理重试状态。
+- 临时失败按 30 秒起步指数退避，最长 1 小时；`outbox_retry_detail` 保存最近错误及尝试时间。
+- 不支持的事件类型、字段不合法或缺失关联业务订单的事件进入 `outbox_dead_letter`，不再阻塞后续事件。
+- 内部 Worker RPC 提供 `worker.outbox.dead-letter.list` 和 `worker.outbox.dead-letter.requeue`，修复事件数据后可重新入队。已发布事件不能重新入队。
+- 进程在租约期间崩溃时，事件在租约到期后重新消费；如果远程成功但本地最终提交失败，依靠 Ledger/通道端幂等键安全重试。
+
 ## 清算与对账约束
 
 当前结算导入接口接收结构化 JSON 明细，不包含支付宝/微信原始 CSV/压缩账单下载和解析。批次只有所有行均匹配且金额一致才允许过账。商户出款目前支持准备和银行确认入账，但不直接调用银行转账 API。
@@ -73,4 +83,4 @@
 开发环境使用 `deploy/dev/migrate.sh`。脚本会创建 `mpay_system.schema_migrations`，按文件名顺序执行 migration，并记录 SHA-256 校验值。已应用 migration 若内容发生变化会拒绝继续执行，应新增 migration 而不是修改历史文件。旧版一次性脚本创建的完整数据库会在检查关键表和字段后自动登记 002–007；检测到部分迁移的旧库会停止执行，要求先备份并人工修复。`migrations/init.sql` 仅负责可重复执行的基础结构。
 
 
-退款幂等：migration 009 新增 `refund_idempotency` 并回填已有退款幂等记录；migration 010 新增 `refund_idempotency_lock`，按幂等键、商户退款单号和原商户订单号建立业务键锁，并按固定顺序加锁，只串行化存在冲突可能的退款请求。退款幂等记录与退款单在同一事务内写入；重复请求返回原退款结果，参数不一致或退款单号冲突返回业务冲突。
+退款幂等：migration 009 新增 `refund_idempotency` 并回填已有退款幂等记录；migration 010 新增 `refund_idempotency_lock`，按幂等键、商户退款单号和原商户订单号建立业务键锁，并按固定顺序加锁，只串行化存在冲突可能的退款请求。退款幂等记录与退款单在同一事务内写入；重复请求返回原退款结果，参数不一致或退款单号冲突返回业务冲突。migration 011 新增 Outbox 最近错误记录及死信表。
