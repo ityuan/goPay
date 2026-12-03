@@ -19,6 +19,8 @@ import (
 	"github.com/ityuan/goPay/apps/rpc/system"
 	"github.com/ityuan/goPay/pkg/auth"
 	"github.com/ityuan/goPay/pkg/rpcwire"
+ "google.golang.org/grpc/codes"
+ "google.golang.org/grpc/status"
 )
 
 var evidenceCaseNo = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -26,11 +28,11 @@ const maxEvidenceBytes = 50 << 20
 
 func (g *Gateway) operator(r *http.Request, permission string) (system.Identity, error) {
 	token,ok:=strings.CutPrefix(r.Header.Get("Authorization"),"Bearer ")
-	if !ok||token==""||len(token)>4096{return system.Identity{},fmt.Errorf("authentication required")}
+	if !ok||token==""||len(token)>4096{return system.Identity{},status.Error(codes.Unauthenticated,"authentication required")}
 	ctx,cancel:=context.WithTimeout(r.Context(),8*time.Second);defer cancel()
 	var identity system.Identity
 	if err:=g.Clients["system"].Call(ctx,"authorize",map[string]string{"token":token},&identity);err!=nil{return system.Identity{},err}
-	if !permitted(identity,routes[permission]){return system.Identity{},fmt.Errorf("permission denied")}
+	if !permitted(identity,routes[permission]){return system.Identity{},status.Error(codes.PermissionDenied,"permission denied")}
 	return identity,nil
 }
 
@@ -56,7 +58,7 @@ func (g *Gateway) evidenceRoot() (string,error) {
 
 func (g *Gateway) uploadEvidence(w http.ResponseWriter,r *http.Request) {
 	if r.Method!=http.MethodPost { respond(w,405,nil,"method not allowed");return }
-	identity,err:=g.operator(r,"ledger.reconcile.case.add-evidence");if err!=nil{respond(w,403,nil,"permission denied");return}
+	identity,err:=g.operator(r,"ledger.reconcile.case.add-evidence");if err!=nil{fail(w,err);return}
 	r.Body=http.MaxBytesReader(w,r.Body,maxEvidenceBytes+(1<<20))
 	if err=r.ParseMultipartForm(1<<20);err!=nil{respond(w,400,nil,"invalid multipart upload");return}
 	caseNo:=r.FormValue("case_no")
@@ -101,7 +103,7 @@ func (g *Gateway) uploadEvidence(w http.ResponseWriter,r *http.Request) {
 
 func (g *Gateway) downloadEvidence(w http.ResponseWriter,r *http.Request) {
 	if r.Method!=http.MethodGet { respond(w,405,nil,"method not allowed");return }
-	identity,err:=g.operator(r,"ledger.reconcile.case.download");if err!=nil{respond(w,403,nil,"permission denied");return}
+	identity,err:=g.operator(r,"ledger.reconcile.case.download");if err!=nil{fail(w,err);return}
 	caseNo:=r.URL.Query().Get("case_no")
 	id,err:=strconv.ParseUint(r.URL.Query().Get("id"),10,64)
 	if !evidenceCaseNo.MatchString(caseNo)||err!=nil||id==0{respond(w,400,nil,"case number and evidence id required");return}
