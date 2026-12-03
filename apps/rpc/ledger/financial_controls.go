@@ -7,6 +7,7 @@ import (
  "errors"
  "fmt"
  "math"
+ "regexp"
  "strings"
  "time"
 
@@ -21,6 +22,7 @@ type financialControlCommand struct {
  Reason string `json:"reason"`
  PeriodKey string `json:"period_key"`
  SnapshotDate string `json:"snapshot_date"`
+ Currency string `json:"currency"`
  FromDate string `json:"from_date"`
  ToDate string `json:"to_date"`
 }
@@ -71,7 +73,7 @@ func (s Service) changeAccountingPeriod(ctx context.Context,q financialControlCo
 var regexpPeriod=regexp.MustCompile(`^20[0-9]{2}-(0[1-9]|1[0-2])$`)
 
 func (s Service) createTrialBalanceSnapshot(ctx context.Context,q financialControlCommand)(any,error){
- if !validRequestKey(q.RequestKey){return nil,rpcwire.Bad("request key required")}
+ if !validRequestKey(q.RequestKey)||!regexpCurrency.MatchString(q.Currency){return nil,rpcwire.Bad("request key and three-letter currency are required")}
  day:=time.Now().UTC().Format("2006-01-02")
  if q.SnapshotDate!=""&&q.SnapshotDate!=day{return nil,status.Error(codes.InvalidArgument,"only a current-day snapshot can be generated from live account balances")}
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelRepeatableRead,ReadOnly:false});if err!=nil{return nil,err};defer tx.Rollback()
@@ -102,9 +104,9 @@ func (s Service) createTrialBalanceSnapshot(ctx context.Context,q financialContr
 }
 
 func (s Service) readTrialBalance(ctx context.Context,q financialControlCommand)(any,error){
- if q.SnapshotDate==""{q.SnapshotDate=time.Now().UTC().Format("2006-01-02")}
+ if q.SnapshotDate==""{q.SnapshotDate=time.Now().UTC().Format("2006-01-02")};if !regexpCurrency.MatchString(q.Currency){return nil,rpcwire.Bad("currency is required")}
  var id uint64;var state string;var count int;var debit,credit string
- if err:=s.DB.QueryRowContext(ctx,"SELECT id,status,account_count,debit_total,credit_total FROM ledger_trial_balance_snapshot WHERE snapshot_date=?",q.SnapshotDate).Scan(&id,&state,&count,&debit,&credit);err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"trial balance snapshot not found")}else if err!=nil{return nil,err}
+ if err:=s.DB.QueryRowContext(ctx,"SELECT id,status,account_count,debit_total,credit_total FROM ledger_trial_balance_snapshot WHERE snapshot_date=? AND currency=?",q.SnapshotDate).Scan(&id,&state,&count,&debit,&credit);err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"trial balance snapshot not found")}else if err!=nil{return nil,err}
  rows,err:=s.DB.QueryContext(ctx,"SELECT account_id,account_key,account_type,currency,debit_total,credit_total,net_debit,net_credit FROM ledger_trial_balance_snapshot_line WHERE snapshot_id=? ORDER BY account_id",id);if err!=nil{return nil,err};defer rows.Close()
  type item struct{AccountID uint64 `json:"account_id"`;AccountKey string `json:"account_key"`;AccountType string `json:"account_type"`;Currency string `json:"currency"`;Debit int64 `json:"debit_total"`;Credit int64 `json:"credit_total"`;NetDebit int64 `json:"net_debit"`;NetCredit int64 `json:"net_credit"`}
  items:=[]item{};for rows.Next(){var v item;if err=rows.Scan(&v.AccountID,&v.AccountKey,&v.AccountType,&v.Currency,&v.Debit,&v.Credit,&v.NetDebit,&v.NetCredit);err!=nil{return nil,err};items=append(items,v)}
@@ -120,12 +122,11 @@ func (s Service) exportAdjustmentAudit(ctx context.Context,q financialControlCom
  var b strings.Builder;w:=csv.NewWriter(&b)
  if err=w.Write([]string{"created_at","adjustment_no","action","from_status","to_status","actor_id","reason","request_key","request_version","adjustment_type","currency","total_amount_minor","journal_no"});err!=nil{return nil,err}
  count:=0
- for rows.Next(){var ts time.Time;var fields [12]string
+ for rows.Next(){var ts time.Time;var fields [11]string
   var version uint64
   dest:=[]any{&ts,&fields[0],&fields[1],&fields[2],&fields[3],&fields[4],&fields[5],&fields[6],&version,&fields[7],&fields[8],&fields[9],&fields[10]}
   if err=rows.Scan(dest...);err!=nil{return nil,err}
-  fields[11]=fmt.Sprint(version)
-  record:=[]string{ts.UTC().Format(time.RFC3339Nano),fields[0],fields[1],fields[2],fields[3],fields[4],fields[5],fields[6],fields[11],fields[7],fields[8],fields[9],fields[10]}
+  record:=[]string{ts.UTC().Format(time.RFC3339Nano),fields[0],fields[1],fields[2],fields[3],fields[4],fields[5],fields[6],fmt.Sprint(version),fields[7],fields[8],fields[9],fields[10]}
   if err=w.Write(record);err!=nil{return nil,err};count++;if count>5000{return nil,status.Error(codes.ResourceExhausted,"audit export exceeds 5000 rows; narrow the date range")}
  }
  if err=rows.Err();err!=nil{return nil,err};w.Flush();if err=w.Error();err!=nil{return nil,err}
