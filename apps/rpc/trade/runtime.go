@@ -70,15 +70,25 @@ func(rt *Runtime) Callback(ctx context.Context,raw []byte)(any,error){
  return map[string]string{"plugin":a.PluginCode},nil
 }
 func(rt *Runtime) WorkerHandle(ctx context.Context,c rpcwire.Command)(any,error){
- if c.Action!="worker.tick"{return nil,status.Error(codes.Unimplemented,"unknown worker action")}
- // Each operation uses its own durable retry schedule. One failure must
- // not stop other categories of work; details are not exposed publicly.
- errs:=[]string{}
- if e:=rt.workOrder(ctx);e!=nil{errs=append(errs,"order")}
- if e:=rt.workRefund(ctx);e!=nil{errs=append(errs,"refund")}
- if e:=rt.workOutbox(ctx);e!=nil{errs=append(errs,"outbox")}
- if e:=rt.workNotify(ctx);e!=nil{errs=append(errs,"notify")}
- return map[string]any{"retry_categories":errs},nil
+ switch c.Action{
+ case "worker.outbox.dead-letter.list":
+  return rt.listOutboxDeadLetters(ctx)
+ case "worker.outbox.dead-letter.requeue":
+  var q struct{EventID string `json:"event_id"`}
+  if e:=rpcwire.Decode(c.Body,&q);e!=nil{return nil,e}
+  return rt.requeueOutboxDeadLetter(ctx,q.EventID)
+ case "worker.tick":
+  // Each operation uses its own durable retry schedule. One failure must
+  // not stop other categories of work; details are not exposed publicly.
+  errs:=[]string{}
+  if e:=rt.workOrder(ctx);e!=nil{errs=append(errs,"order")}
+  if e:=rt.workRefund(ctx);e!=nil{errs=append(errs,"refund")}
+  if e:=rt.workOutbox(ctx);e!=nil{errs=append(errs,"outbox")}
+  if e:=rt.workNotify(ctx);e!=nil{errs=append(errs,"notify")}
+  return map[string]any{"retry_categories":errs},nil
+ default:
+  return nil,status.Error(codes.Unimplemented,"unknown worker action")
+ }
 }
 func(rt *Runtime) workOrder(ctx context.Context)error{
  var biz string;var mid uint64;var expires time.Time
