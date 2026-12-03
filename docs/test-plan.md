@@ -30,3 +30,5 @@
 - CI #76 / Run 47106905176：Go build、go test -race、Migration Runner、Vue build 全部成功，覆盖最新订单列表筛选/游标分页实现。
 
 - 商户工作台 HMAC 只读 API：覆盖路由存在性、服务边界、拒绝 merchant_id 伪造、重复参数、未知参数、无效 limit/channel_id。
+
+- CI #78 / Run 47108787378：Go build、go test -race、Migration Runner、Vue build 全部成功，覆盖商户工作台 HMAC 查询 API 和 Ledger merchant_id 范围过滤。
