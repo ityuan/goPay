@@ -102,6 +102,7 @@ func(rt *Runtime) workOrder(ctx context.Context)error{
  e:=rt.DB.QueryRowContext(ctx,`SELECT b.biz_no,b.merchant_id,r.expires_at FROM biz_order b
  JOIN biz_order_request r ON r.biz_no=b.biz_no LEFT JOIN trade_work_schedule s ON s.biz_no=b.biz_no
  WHERE b.status IN ('CREATED','RESERVED','DISPATCHING','PAYING','UNKNOWN')
+ AND (r.payment_method<>'cashier' OR r.expires_at<=UTC_TIMESTAMP(6))
  AND (s.next_at IS NULL OR s.next_at<=UTC_TIMESTAMP(6)) ORDER BY COALESCE(s.next_at,b.created_at),b.biz_no LIMIT 1`).Scan(&biz,&mid,&expires)
  if e==sql.ErrNoRows{return nil};if e!=nil{return e}
  if _,e=rt.DB.ExecContext(ctx,"INSERT IGNORE INTO trade_work_schedule(biz_no,next_at) VALUES(?,UTC_TIMESTAMP(6))",biz);e!=nil{return e}

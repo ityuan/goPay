@@ -42,6 +42,7 @@ func(g Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if strings.HasPrefix(path,"/portal/v1/"){g.portal(w,r);return}
  if r.Method=="POST"&&strings.HasPrefix(path,"/callback/v1/")&&strings.Count(path,"/")==3&&openauth.ValidPath(path)&&r.URL.EscapedPath()==path&&r.URL.RawQuery==""{g.callback(w,r);return}
  if path=="/cashier/v1/payment"&&r.Method=="GET"&&r.URL.RawQuery==""{g.cashier(w,r);return}
+ if path=="/cashier/v1/methods"||path=="/cashier/v1/select"{g.cashierMethod(w,r);return}
  if _,ok:=merchantReadRoutes[path];ok&&r.Method=="GET"{g.merchantRead(w,r);return}
  if strings.HasPrefix(path,"/open/v1/refunds"){g.refund(w,r);return}
  create:=r.Method=="POST"&&path=="/open/v1/payments"

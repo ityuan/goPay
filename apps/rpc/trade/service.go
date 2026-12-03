@@ -11,6 +11,7 @@ func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
   if s.Runtime==nil{return nil,status.Error(codes.Unavailable,"execution unavailable")};return s.Runtime.Callback(ctx,c.Body)
  case "open.create":return s.create(ctx,c.Body)
  case "open.query":return s.query(ctx,c.Body)
+ case "cashier.select":return s.cashierSelect(ctx,c.Body)
  case "refund.create":return s.createRefund(ctx,c.Body)
  case "refund.query":return s.queryRefund(ctx,c.Body)
  case "bizorder.list":return s.businessOrderList(ctx,c.Body)

@@ -72,6 +72,7 @@ func(x Executor) Prepare(ctx context.Context,merchant uint64,biz string)(Attempt
   for rows.Next(){var id uint64;if xerr=rows.Scan(&id);xerr!=nil{rows.Close();return a,xerr};excluded=append(excluded,id)}
   if xerr=rows.Err();xerr!=nil{rows.Close();return a,xerr};rows.Close()
  }else if e!=sql.ErrNoRows{return a,e}
+ if method=="cashier"{return a,status.Error(codes.FailedPrecondition,"cashier method not selected")}
  if state!="CREATED"||!expires.After(time.Now().UTC()){return a,status.Error(codes.FailedPrecondition,"order not payable")}
  var c routing.Candidate
  if len(excluded)>0 {
