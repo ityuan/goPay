@@ -6,7 +6,7 @@
 - 独立 RPC：`127.0.0.1:9105`
 - 启动：`go run ./cmd/ledger-rpc`
 - 私有密钥：`secrets/ledger.key`，由 trade-rpc 使用
-- 运行 migration 004–012 后再启动。
+- 运行 migration 004–013 后再启动。
 
 所有金额均为 CNY 整数分。Ledger RPC 不接受浏览器或商户直接调用，只允许内网服务通过 RPC HMAC 密钥访问。
 
@@ -36,9 +36,10 @@
 - `ledger.post-refund`：只由退款 Worker 在上游退款成功后调用。
 - `ledger.balance`：查询科目借贷累计和借减贷余额。
 - `ledger.journal.list`：按业务单或支付单查询分录头。
-- `ledger.settlement.import`：导入结构化通道结算明细，按 provider_trade_no、pay_no、金额、币种和 channel 匹配。
-- `ledger.settlement.post`：仅允许全量匹配的批次借记银行存款、贷记通道应收款。
-- `ledger.reconcile.run/list`：保存外部支付/银行记录与内部账务的匹配、缺失、重复及金额差异。
+- `ledger.settlement.import`：导入结构化支付/退款明细，按通道、外部交易号、可选 pay_no、金额和币种匹配。
+- `ledger.settlement.import-csv`：导入 GoPay 标准 CSV，支持 PAYMENT/REFUND 两类行；金额必须是整数分。
+- `ledger.settlement.post`：仅允许所有明细行均匹配的批次过账；正净额借记银行、贷记通道应收，负净额借记通道应收、贷记银行，零净额只关闭批次。
+- `ledger.reconcile.run/list/items`：按渠道和账单日期核对支付、退款；同时补出账单中遗漏的内部交易，并提供差异明细查询。PAYOUT 类型可用于银行出款引用核对。
 - `ledger.merchant-payout.prepare`：锁定商户可用应付款，避免重复准备超额出款。
 - `ledger.merchant-payout.confirm`：收到银行付款确认后，借记商户应付款、贷记银行存款。
 - `ledger.merchant-payout.fail`：取消未支付的出款准备，释放可用余额。
@@ -75,9 +76,13 @@
 
 ## 清算与对账约束
 
-当前结算导入接口接收结构化 JSON 明细，不包含支付宝/微信原始 CSV/压缩账单下载和解析。批次只有所有行均匹配且金额一致才允许过账。商户出款目前支持准备和银行确认入账，但不直接调用银行转账 API。
-
-对账目前按支付单/银行引用、金额和币种匹配；差异只记录，不自动冲正。差异处理、人工审批、凭证附件、批次锁定、账期结转和会计期间关账尚待开发。
+- JSON 导入支持 PAYMENT/REFUND 明细；CSV 导入使用 GoPay 标准格式，表头固定为 `transaction_type,provider_trade_no,provider_refund_no,pay_no,amount,currency`。金额必须是整数分，单位为分；退款行使用 provider_refund_no，支付行使用 provider_trade_no，pay_no 可选并用于二次校验。
+- 当前 CSV 是提供方无关的规范格式，不是支付宝/微信原始账单格式。官方账单下载、压缩包解密、平台字段映射及商户/通道配置适配仍需单独开发和真实账单样本验收。
+- 批次保存规范化内容 SHA-256；相同批次号和相同内容可安全重放，不同内容复用批次号返回冲突。同一通道、币种和账单日期只能有一个批次。
+- 批次分别累计支付额、退款额和净额。只有每一行都匹配时才允许结算过账；重复外部引用会标记为 DUPLICATE，不会被当成有效匹配。
+- 负净额表示退款导致通道应收出现贷方余额，结算分录借记通道应收、贷记银行；正净额则借记银行、贷记通道应收；零净额无需生成现金分录。
+- 日对账按渠道、账单日期、支付/退款外部引用、金额和币种匹配。除检查账单中的多余/错误行外，还会枚举内部 Ledger 当日支付和退款分录，自动生成账单遗漏项。重用 run_no 时校验内容哈希；`ledger.reconcile.items` 返回差异明细。
+- 差异只记录，不自动冲正。差异处理、人工审批、凭证附件、批次锁定、账期结转和会计期间关账尚待开发。商户出款目前支持准备和银行确认入账，但不直接调用银行转账 API。
 
 ## 生产前置条件
 
@@ -97,3 +102,5 @@
 
 
 退款 Worker 租约及重试：migration 012 增加 `refund_order.lease_token`，每次领取生成新的 token；所有后续状态写入均校验 token，避免过期 Worker 覆盖新 Worker 的状态。失败重试按尝试次数指数退避，30 秒起步、最长 1 小时。
+
+账单可靠性：migration 013 增加批次/对账请求内容指纹、支付/退款明细类型、净额汇总和差异明细字段，并为通道账单查询增加索引。migration 013 可重复执行。

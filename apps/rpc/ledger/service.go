@@ -2,9 +2,7 @@ package ledger
 
 import (
  "context"
- "crypto/sha256"
  "database/sql"
- "encoding/json"
  "errors"
  "fmt"
  "math"
@@ -43,7 +41,9 @@ type RefundPost struct {
  OccurredAt time.Time `json:"occurred_at"`
 }
 type SettlementLine struct {
+ TransactionType string `json:"transaction_type"`
  ProviderTradeNo string `json:"provider_trade_no"`
+ ProviderRefundNo string `json:"provider_refund_no"`
  PayNo string `json:"pay_no"`
  Amount int64 `json:"amount"`
  Currency string `json:"currency"`
@@ -56,6 +56,7 @@ type SettlementImport struct {
  Lines []SettlementLine `json:"lines"`
 }
 type ReconciliationLine struct {
+ EventType string `json:"event_type"`
  ExternalRef string `json:"external_ref"`
  PayNo string `json:"pay_no"`
  Amount int64 `json:"amount"`
@@ -64,6 +65,7 @@ type ReconciliationLine struct {
 type ReconciliationRun struct {
  RunNo string `json:"run_no"`
  Source string `json:"source"`
+ ChannelID uint64 `json:"channel_id"`
  StatementDate time.Time `json:"statement_date"`
  Lines []ReconciliationLine `json:"lines"`
 }
@@ -80,9 +82,15 @@ func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "ledger.balance":return s.balance(ctx,c.Body)
  case "ledger.journal.list":return s.journals(ctx,c.Body)
  case "ledger.settlement.import":var v SettlementImport;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.importSettlement(ctx,v)
+ case "ledger.settlement.import-csv":
+  var v SettlementCSVImport
+  if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e}
+  lines,e:=parseSettlementCSV(v.CSVContent);if e!=nil{return nil,e}
+  return s.importSettlement(ctx,SettlementImport{BatchNo:v.BatchNo,ChannelID:v.ChannelID,Currency:v.Currency,StatementDate:v.StatementDate,Lines:lines})
  case "ledger.settlement.post":return s.postSettlement(ctx,c.Body)
  case "ledger.reconcile.run":var v ReconciliationRun;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.reconcile(ctx,v)
  case "ledger.reconcile.list":return s.reconciliationRuns(ctx,c.Body)
+ case "ledger.reconcile.items":return s.reconciliationItems(ctx,c.Body)
  case "ledger.merchant-payout.prepare":return s.preparePayout(ctx,c.Body)
  case "ledger.merchant-payout.confirm":return s.confirmPayout(ctx,c.Body)
  case "ledger.merchant-payout.fail":return s.failPayout(ctx,c.Body)
@@ -190,80 +198,6 @@ func(s Service) journals(ctx context.Context,raw []byte)(any,error){
  type item struct{No,Idempotency,Type,Biz,Pay,Trade,Currency,State string;MerchantID uint64 `json:"merchant_id"`;Channel uint64;Amount,Fee int64;Occurred,Created time.Time}
  out:=[]item{};for rows.Next(){var v item;if e=rows.Scan(&v.No,&v.Idempotency,&v.Type,&v.Biz,&v.Pay,&v.MerchantID,&v.Trade,&v.Channel,&v.Currency,&v.Amount,&v.Fee,&v.State,&v.Occurred,&v.Created);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
 }
-func(s Service) importSettlement(ctx context.Context,v SettlementImport)(any,error){
- if !code.MatchString(v.BatchNo)||v.ChannelID==0||v.Currency!="CNY"||v.StatementDate.IsZero()||len(v.Lines)==0||len(v.Lines)>10000{return nil,rpcwire.Bad("invalid settlement statement")}
- tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
- var exists string;e=tx.QueryRow("SELECT state FROM ledger_settlement_batch WHERE batch_no=? FOR UPDATE",v.BatchNo).Scan(&exists)
- if e==nil{return map[string]string{"status":exists},tx.Commit()};if e!=sql.ErrNoRows{return nil,e}
- total,matched:=int64(0),int64(0);seen:=map[string]bool{}
- type lineState struct{line SettlementLine;state string;hash []byte};items:=make([]lineState,0,len(v.Lines))
- for _,line:=range v.Lines{
-  if !code.MatchString(line.ProviderTradeNo)||!code.MatchString(line.PayNo)||line.Amount<=0||line.Currency!=v.Currency{return nil,rpcwire.Bad("invalid settlement line")}
-  if seen[line.ProviderTradeNo]{return nil,rpcwire.Bad("duplicate provider trade number in statement")};seen[line.ProviderTradeNo]=true
-  if total>math.MaxInt64-line.Amount{return nil,rpcwire.Bad("statement total overflow")};total+=line.Amount
-  raw,_:=json.Marshal(line);sum:=sha256.Sum256(raw);state:="MISSING"
-  var expected int64;var cur,trade string;var channel uint64
-  qe:=tx.QueryRow("SELECT amount,currency,provider_trade_no,channel_id FROM ledger_journal WHERE pay_no=? AND event_type='payment.success' FOR UPDATE",line.PayNo).Scan(&expected,&cur,&trade,&channel)
-  if qe==nil{if expected==line.Amount&&cur==line.Currency&&trade==line.ProviderTradeNo&&channel==v.ChannelID{state="MATCHED";matched+=line.Amount}else{state="AMOUNT_MISMATCH"}}else if qe!=sql.ErrNoRows{return nil,qe}
-  items=append(items,lineState{line,state,sum[:]})
- }
- state:="MATCHED";if matched!=total{state="MISMATCH"}
- if _,e=tx.Exec("INSERT INTO ledger_settlement_batch(batch_no,channel_id,currency,statement_date,total_amount,matched_amount,state) VALUES(?,?,?,?,?,?,?)",v.BatchNo,v.ChannelID,v.Currency,v.StatementDate.Format("2006-01-02"),total,matched,state);e!=nil{return nil,e}
- for _,it:=range items{if _,e=tx.Exec("INSERT INTO ledger_settlement_line(batch_no,provider_trade_no,pay_no,amount,currency,state,raw_hash) VALUES(?,?,?,?,?,?,?)",v.BatchNo,it.line.ProviderTradeNo,it.line.PayNo,it.line.Amount,it.line.Currency,it.state,it.hash);e!=nil{return nil,e}}
- return map[string]any{"status":state,"total_amount":total,"matched_amount":matched,"line_count":len(items)},tx.Commit()
-}
-func(s Service) postSettlement(ctx context.Context,raw []byte)(any,error){
- var q struct{BatchNo string `json:"batch_no"`}
- if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};if !code.MatchString(q.BatchNo){return nil,rpcwire.Bad("invalid batch number")}
- tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
- var channel uint64;var currency,state string;var amount int64
- if e=tx.QueryRow("SELECT channel_id,currency,state,matched_amount FROM ledger_settlement_batch WHERE batch_no=? FOR UPDATE",q.BatchNo).Scan(&channel,&currency,&state,&amount);e!=nil{return nil,e}
- if state=="SETTLED"{return map[string]string{"status":"SETTLED"},tx.Commit()}
- if state!="MATCHED"||amount<=0{return nil,status.Error(codes.FailedPrecondition,"settlement batch is not fully matched")}
- idem:="settlement:"+q.BatchNo
- exists,e:=s.existing(tx,idem,"channel.settlement",q.BatchNo,"","",currency,0,channel,amount,0);if e!=nil{return nil,e}
- if !exists{
-  bank,e:=s.account(tx,"platform:bank-cash:"+currency,"ASSET",currency,0,0);if e!=nil{return nil,e}
-  clearing,e:=s.account(tx,fmt.Sprintf("channel:receivable:%d:%s",channel,currency),"ASSET",currency,0,channel);if e!=nil{return nil,e}
-  var debit,credit int64
-  if e=tx.QueryRow("SELECT debit_total,credit_total FROM ledger_account WHERE id=? FOR UPDATE",clearing).Scan(&debit,&credit);e!=nil{return nil,e}
-  if debit-credit<amount{return nil,status.Error(codes.FailedPrecondition,"settlement exceeds channel receivable balance")}
-  if _,e=s.journal(tx,idem,"channel.settlement",q.BatchNo,"",0,"",currency,channel,amount,0,time.Now(),[]entry{{bank,"DEBIT",amount},{clearing,"CREDIT",amount}});e!=nil{return nil,e}
- }
- if _,e=tx.Exec("UPDATE ledger_settlement_batch SET state='SETTLED' WHERE batch_no=? AND state='MATCHED'",q.BatchNo);e!=nil{return nil,e}
- return map[string]string{"status":"SETTLED"},tx.Commit()
-}
-func(s Service) reconcile(ctx context.Context,v ReconciliationRun)(any,error){
- if !code.MatchString(v.RunNo)||!code.MatchString(v.Source)||v.StatementDate.IsZero()||len(v.Lines)==0||len(v.Lines)>10000{return nil,rpcwire.Bad("invalid reconciliation run")}
- tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
- var old string;e=tx.QueryRow("SELECT state FROM ledger_reconciliation_run WHERE run_no=? FOR UPDATE",v.RunNo).Scan(&old);if e==nil{return map[string]string{"status":old},tx.Commit()};if e!=sql.ErrNoRows{return nil,e}
- seen:=map[string]bool{};matched,mismatch:=0,0
- type reconItem struct{line ReconciliationLine;expected int64;state string};items:=make([]reconItem,0,len(v.Lines))
- for _,line:=range v.Lines{
-  if !code.MatchString(line.ExternalRef)||(line.PayNo!=""&&!code.MatchString(line.PayNo))||line.Amount<0||line.Currency!="CNY"{return nil,rpcwire.Bad("invalid reconciliation line")}
-  state:="MISSING";expected:=int64(0)
-  if seen[line.ExternalRef]{state="DUPLICATE"}else{
-   seen[line.ExternalRef]=true
-   var cur string
-   var qe error
-   if line.PayNo!=""{qe=tx.QueryRow("SELECT amount,currency FROM ledger_journal WHERE pay_no=? AND event_type='payment.success'",line.PayNo).Scan(&expected,&cur)}else{qe=tx.QueryRow("SELECT amount,currency FROM ledger_journal WHERE provider_trade_no=? AND event_type='merchant.payout'",line.ExternalRef).Scan(&expected,&cur)}
-   if qe==nil{if expected==line.Amount&&cur==line.Currency{state="MATCHED"}else{state="AMOUNT_MISMATCH"}}else if qe!=sql.ErrNoRows{return nil,qe}
-  }
-  if state=="MATCHED"{matched++}else{mismatch++}
-  items=append(items,reconItem{line,expected,state})
- }
- state:="COMPLETED";if mismatch>0{state="MISMATCH"}
- if _,e=tx.Exec("INSERT INTO ledger_reconciliation_run(run_no,source,statement_date,total_lines,matched_lines,mismatch_lines,state) VALUES(?,?,?,?,?,?,?)",v.RunNo,v.Source,v.StatementDate.Format("2006-01-02"),len(v.Lines),matched,mismatch,state);e!=nil{return nil,e}
- for _,it:=range items{if _,e=tx.Exec("INSERT INTO ledger_reconciliation_item(run_no,external_ref,pay_no,expected_amount,actual_amount,state) VALUES(?,?,?,?,?,?)",v.RunNo,it.line.ExternalRef,it.line.PayNo,it.expected,it.line.Amount,it.state);e!=nil{return nil,e}}
- return map[string]any{"status":state,"matched_lines":matched,"mismatch_lines":mismatch},tx.Commit()
-}
-func(s Service) reconciliationRuns(ctx context.Context,raw []byte)(any,error){
- var q struct{Source string `json:"source"`};if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e}
- rows,e:=s.DB.QueryContext(ctx,"SELECT run_no,source,statement_date,total_lines,matched_lines,mismatch_lines,state,created_at FROM ledger_reconciliation_run WHERE (?='' OR source=?) ORDER BY created_at DESC LIMIT 200",q.Source,q.Source);if e!=nil{return nil,e};defer rows.Close()
- type item struct{RunNo,Source,State string;Date time.Time;Total,Matched,Mismatch uint32;Created time.Time}
- out:=[]item{};for rows.Next(){var v item;if e=rows.Scan(&v.RunNo,&v.Source,&v.Date,&v.Total,&v.Matched,&v.Mismatch,&v.State,&v.Created);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
-}
-
 type PayoutPrepare struct{
  BatchNo string `json:"batch_no"`
  IdempotencyKey string `json:"idempotency_key"`
