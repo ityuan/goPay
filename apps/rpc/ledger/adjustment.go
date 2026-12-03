@@ -83,6 +83,7 @@ func (s Service) handleAdjustment(ctx context.Context,action string,raw []byte)(
  case "ledger.adjustment.create": if err:=adjustmentPermission(q,"ledger.adjustment.create");err!=nil{return nil,err};return s.createAdjustment(ctx,q)
  case "ledger.adjustment.list": if err:=adjustmentPermission(q,"ledger.adjustment.read");err!=nil{return nil,err};return s.listAdjustments(ctx,q)
  case "ledger.adjustment.report": if err:=adjustmentPermission(q,"ledger.adjustment.read");err!=nil{return nil,err};return s.adjustmentReport(ctx)
+ case "ledger.adjustment.accounts": if err:=adjustmentPermission(q,"ledger.adjustment.read");err!=nil{return nil,err};return s.listAdjustmentAccounts(ctx,q)
  case "ledger.adjustment.get": if err:=adjustmentPermission(q,"ledger.adjustment.read");err!=nil{return nil,err};return s.getAdjustment(ctx,q)
  case "ledger.adjustment.update": if err:=adjustmentPermission(q,"ledger.adjustment.create");err!=nil{return nil,err};return s.updateAdjustment(ctx,q)
  case "ledger.adjustment.submit": if err:=adjustmentPermission(q,"ledger.adjustment.create");err!=nil{return nil,err};return s.submitAdjustment(ctx,q)
@@ -292,4 +293,13 @@ func (s Service) adjustmentReport(ctx context.Context)(any,error){
  COALESCE(MAX(IF(status IN ('PENDING_APPROVAL','APPROVED'),TIMESTAMPDIFF(MINUTE,created_at,UTC_TIMESTAMP(6)),0)),0)
  FROM ledger_adjustment_request`).Scan(&r.Total,&r.Draft,&r.PendingApproval,&r.Approved,&r.Rejected,&r.Posted,&r.Cancelled,&r.PostedAmount,&r.PostedReversals,&r.OldestPendingMinutes)
  return r,err
+}
+
+func (s Service) listAdjustmentAccounts(ctx context.Context,q adjustmentCommand)(any,error){
+ rows,err:=s.DB.QueryContext(ctx,`SELECT id,account_key,account_type,currency FROM ledger_account WHERE status=1 AND (?='' OR currency=?) ORDER BY id DESC LIMIT 500`,q.Currency,q.Currency)
+ if err!=nil{return nil,err};defer rows.Close()
+ type accountOption struct{ID uint64 `json:"id"`;Key string `json:"account_key"`;Type string `json:"account_type"`;Currency string `json:"currency"`}
+ out:=[]accountOption{}
+ for rows.Next(){var v accountOption;if err=rows.Scan(&v.ID,&v.Key,&v.Type,&v.Currency);err!=nil{return nil,err};out=append(out,v)}
+ return out,rows.Err()
 }
