@@ -87,12 +87,21 @@ func (s *s3EvidenceStore) ensureBucket(ctx context.Context,bucket string,retenti
  life:=fmt.Sprintf("<LifecycleConfiguration><Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration></Rule></LifecycleConfiguration>",retention)
  lb:=[]byte(life);r,err=s.signed(ctx,http.MethodPut,bucket,"","lifecycle=","application/xml",hexSHA(lb),"",strings.NewReader(life),int64(len(lb)));if err!=nil{return err};return s.check(r,200,204)
 }
+func (s *s3EvidenceStore) verifyObject(ctx context.Context,bucket,key,digest string,size int64)error{
+ emptyHash:="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ r,err:=s.signed(ctx,http.MethodHead,bucket,key,"","","",emptyHash,nil,0);if err!=nil{return err}
+ defer r.Body.Close()
+ if r.StatusCode!=200{return fmt.Errorf("S3 verification HEAD returned %s",r.Status)}
+ if r.ContentLength!=size||!strings.EqualFold(r.Header.Get("X-Amz-Meta-Sha256"),digest){return errors.New("S3 evidence object metadata verification failed")}
+ return nil
+}
 func (s *s3EvidenceStore) Put(ctx context.Context,key,contentType,digest string,size int64,body io.Reader)error{
  raw,err:=hex.DecodeString(digest);if err!=nil||len(raw)!=sha256.Size{return errors.New("invalid evidence digest")}
  hash:=hex.EncodeToString(raw)
  for _,bucket:=range []string{s.bucket,s.backup}{
   r,e:=s.signed(ctx,http.MethodPut,bucket,key,"",contentType,hash,hash,body,size);if e!=nil{return e}
   if e=s.check(r,200,201);e!=nil{return e}
+  if e=s.verifyObject(ctx,bucket,key,hash,size);e!=nil{return e}
   if seeker,ok:=body.(io.Seeker);ok{if _,e=seeker.Seek(0,io.SeekStart);e!=nil{return e}}
  }
  return nil
