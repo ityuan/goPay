@@ -6,7 +6,7 @@
 - 独立 RPC：`127.0.0.1:9105`
 - 启动：`go run ./cmd/ledger-rpc`
 - 私有密钥：`secrets/ledger.key`，由 trade-rpc 使用
-- 运行 migration 004–008 后再启动。
+- 运行 migration 004–009 后再启动。
 
 所有金额均为 CNY 整数分。Ledger RPC 不接受浏览器或商户直接调用，只允许内网服务通过 RPC HMAC 密钥访问。
 
@@ -71,3 +71,6 @@
 ## Migration 版本管理
 
 开发环境使用 `deploy/dev/migrate.sh`。脚本会创建 `mpay_system.schema_migrations`，按文件名顺序执行 migration，并记录 SHA-256 校验值。已应用 migration 若内容发生变化会拒绝继续执行，应新增 migration 而不是修改历史文件。旧版一次性脚本创建的完整数据库会在检查关键表和字段后自动登记 002–007；检测到部分迁移的旧库会停止执行，要求先备份并人工修复。`migrations/init.sql` 仅负责可重复执行的基础结构。
+
+
+退款幂等：migration 009 新增 `refund_idempotency`，在创建退款事务中先占用商户维度的幂等键和商户退款单号，再检查原支付单剩余可退金额。唯一键冲突时返回既有退款结果或明确的业务冲突，避免并发重试暴露数据库重复键错误。历史退款记录由 migration 009 回填。
