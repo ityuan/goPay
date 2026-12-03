@@ -283,6 +283,13 @@ func (rt *Runtime) retryOutbox(ctx context.Context, id string, attempts int, cau
 		return err
 	}
 	defer tx.Rollback()
+	var published sql.NullTime
+	if err = tx.QueryRowContext(retryCtx, "SELECT published_at FROM outbox_event WHERE event_id=? FOR UPDATE", id).Scan(&published); err != nil {
+		return err
+	}
+	if published.Valid {
+		return tx.Commit()
+	}
 	if _, err = tx.ExecContext(retryCtx,
 		"UPDATE outbox_retry SET next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)) WHERE event_id=?",
 		outboxRetryDelay(attempts), id,
