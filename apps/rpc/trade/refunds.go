@@ -5,6 +5,8 @@ import(
  "database/sql"
  "encoding/json"
  "errors"
+ "sort"
+ "strings"
  "time"
  "github.com/ityuan/goPay/pkg/auth"
  "github.com/ityuan/goPay/pkg/rpcwire"
@@ -38,12 +40,17 @@ func(s Service) CreateRefund(ctx context.Context,r CreateRefundRequest)(RefundVi
  raw,e:=json.Marshal(struct{MerchantOrderNo,MerchantRefundNo string;Amount int64;Reason string}{r.MerchantOrderNo,r.MerchantRefundNo,r.Amount,r.Reason});if e!=nil{return empty,e};hash:=sha256.Sum256(raw)
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return empty,e};defer tx.Rollback()
 
- // Serialize refund creation per merchant before touching either unique
- // refund identifier. A single-row mutex avoids InnoDB lock-order cycles
- // across the idempotency table's primary and secondary unique indexes.
- if _,e=tx.ExecContext(ctx,`INSERT IGNORE INTO refund_idempotency_lock(merchant_id) VALUES(?)`,r.MerchantID);e!=nil{return empty,e}
- var lockedMerchant uint64
- if e=tx.QueryRowContext(ctx,`SELECT merchant_id FROM refund_idempotency_lock WHERE merchant_id=? FOR UPDATE`,r.MerchantID).Scan(&lockedMerchant);e!=nil{return empty,e}
+ // Lock only the three business identities that can conflict: the
+ // idempotency key, merchant refund number, and original merchant order.
+ // Normalize ASCII identifiers and acquire locks in one deterministic order
+ // to avoid deadlocks while allowing unrelated refunds to proceed in parallel.
+ lockKeys:=[]string{"I:"+strings.ToLower(r.IdempotencyKey),"N:"+strings.ToLower(r.MerchantRefundNo),"O:"+strings.ToLower(r.MerchantOrderNo)}
+ sort.Strings(lockKeys)
+ for _,lockKey:=range lockKeys{
+  if _,e=tx.ExecContext(ctx,`INSERT IGNORE INTO refund_idempotency_lock(merchant_id,lock_key) VALUES(?,?)`,r.MerchantID,lockKey);e!=nil{return empty,e}
+  var lockedKey string
+  if e=tx.QueryRowContext(ctx,`SELECT lock_key FROM refund_idempotency_lock WHERE merchant_id=? AND lock_key=? FOR UPDATE`,r.MerchantID,lockKey).Scan(&lockedKey);e!=nil{return empty,e}
+ }
 
  var oldNo string;var oldHash []byte
  e=tx.QueryRowContext(ctx,"SELECT refund_no,request_hash FROM refund_idempotency WHERE merchant_id=? AND idempotency_key=?",r.MerchantID,r.IdempotencyKey).Scan(&oldNo,&oldHash)
