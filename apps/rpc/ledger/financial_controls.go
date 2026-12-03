@@ -93,12 +93,18 @@ func (s Service) createTrialBalanceSnapshot(ctx context.Context,q financialContr
  var day string;if err:=s.DB.QueryRowContext(ctx,"SELECT CAST(CURDATE() AS CHAR)").Scan(&day);err!=nil{return nil,err}
  if q.SnapshotDate!=""&&q.SnapshotDate!=day{return nil,status.Error(codes.InvalidArgument,"only a current-day snapshot can be generated from live account balances")}
  tx,err:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelRepeatableRead,ReadOnly:false});if err!=nil{return nil,err};defer tx.Rollback()
- var existing uint64
- err=tx.QueryRowContext(ctx,"SELECT id FROM ledger_trial_balance_snapshot WHERE snapshot_date=? AND currency=?",day,q.Currency).Scan(&existing)
- if err==nil{var state string;if err=tx.QueryRowContext(ctx,"SELECT status FROM ledger_trial_balance_snapshot WHERE id=?",existing).Scan(&state);err!=nil{return nil,err};if err=tx.Commit();err!=nil{return nil,err};return map[string]any{"snapshot_id":existing,"snapshot_date":day,"currency":q.Currency,"status":state,"idempotent":true},nil}
- if err!=sql.ErrNoRows{return nil,err}
- res,err:=tx.ExecContext(ctx,"INSERT INTO ledger_trial_balance_snapshot(snapshot_date,currency,status,created_by) VALUES(?,?,'RUNNING',?)",day,q.Currency,q.ActorID);if err!=nil{return nil,err}
- id,err:=res.LastInsertId();if err!=nil{return nil,err}
+ var id uint64
+ err=tx.QueryRowContext(ctx,"SELECT id FROM ledger_trial_balance_snapshot WHERE snapshot_date=? AND currency=?",day,q.Currency).Scan(&id)
+ if err==nil{
+  var state string;if err=tx.QueryRowContext(ctx,"SELECT status FROM ledger_trial_balance_snapshot WHERE id=?",id).Scan(&state);err!=nil{return nil,err}
+  if state=="COMPLETED"||state=="RUNNING"{if err=tx.Commit();err!=nil{return nil,err};return map[string]any{"snapshot_id":id,"snapshot_date":day,"currency":q.Currency,"status":state,"idempotent":true},nil}
+  if state!="FAILED"{return nil,status.Error(codes.FailedPrecondition,"unknown trial balance snapshot state")}
+  if _,err=tx.ExecContext(ctx,"DELETE FROM ledger_trial_balance_snapshot_line WHERE snapshot_id=?",id);err!=nil{return nil,err}
+  if _,err=tx.ExecContext(ctx,"UPDATE ledger_trial_balance_snapshot SET status='RUNNING',account_count=0,debit_total=0,credit_total=0,created_by=?,completed_at=NULL WHERE id=?",q.ActorID,id);err!=nil{return nil,err}
+ }else if err==sql.ErrNoRows{
+  res,e:=tx.ExecContext(ctx,"INSERT INTO ledger_trial_balance_snapshot(snapshot_date,currency,status,created_by) VALUES(?,?,'RUNNING',?)",day,q.Currency,q.ActorID);if e!=nil{return nil,e}
+  id,e=res.LastInsertId();if e!=nil{return nil,e}
+ }else{return nil,err}
  rows,err:=tx.QueryContext(ctx,`SELECT id,account_key,account_type,currency,debit_total,credit_total FROM ledger_account WHERE currency=? ORDER BY id`,q.Currency);if err!=nil{return nil,err}
  type line struct{id uint64;key,kind,currency string;debit,credit int64}
  var all []line
