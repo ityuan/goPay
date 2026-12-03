@@ -1,6 +1,7 @@
 package admin
 import(
  "context"
+ "fmt"
  "encoding/json"
  "io"
  "mime"
@@ -44,6 +45,20 @@ var routes=map[string]Route{
  "providerkey.save":{"channel","channel:write",false},
  "bizorder.list":{"trade","trade:read",false},
  "payorder.list":{"trade","trade:read",false},
+ "ledger.reconcile.case.list":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.get":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.events":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.evidence":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.metrics":{"ledger","ledger:reconcile:read",false},
+ "ledger.reconcile.case.create-from-item":{"ledger","ledger:reconcile:create",false},
+ "ledger.reconcile.case.assign":{"ledger","ledger:reconcile:manage",false},
+ "ledger.reconcile.case.add-note":{"ledger","ledger:reconcile:manage",false},
+ "ledger.reconcile.case.submit-approval":{"ledger","ledger:reconcile:manage",false},
+ "ledger.reconcile.case.resolve":{"ledger","ledger:reconcile:manage",false},
+ "ledger.reconcile.case.reopen":{"ledger","ledger:reconcile:manage",false},
+ "ledger.reconcile.case.approve":{"ledger","ledger:reconcile:approve",false},
+ "ledger.reconcile.case.reject":{"ledger","ledger:reconcile:approve",false},
+ "ledger.reconcile.case.add-evidence":{"ledger","ledger:reconcile:evidence",false},
 }
 type Gateway struct{
  Clients map[string]rpcwire.Client
@@ -108,6 +123,27 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if action=="me"{respond(w,200,identity,"ok");return}
  if action=="logout"{if e=sys.Call(ctx,"logout",authBody,&out);e!=nil{fail(w,e);return};respond(w,200,out,"ok");return}
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
+ if route.Service=="ledger" {
+  var payload map[string]json.RawMessage
+  if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
+  // Never trust operator identity or permission claims supplied by the browser.
+  actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID))
+  perms:=[]string{"ledger.reconcile.case.read"}
+  if identity.Root { perms=append(perms,"ledger.reconcile.case.admin") } else {
+   for _,p:=range identity.Permissions {
+    switch p {
+    case "ledger:reconcile:create": perms=append(perms,"ledger.reconcile.case.create")
+    case "ledger:reconcile:manage": perms=append(perms,"ledger.reconcile.case.manage")
+    case "ledger:reconcile:approve": perms=append(perms,"ledger.reconcile.case.approve")
+    case "ledger:reconcile:evidence": perms=append(perms,"ledger.reconcile.case.evidence")
+    }
+   }
+  }
+  permissionBytes,_:=json.Marshal(perms)
+  payload["actor_id"]=actor
+  payload["permissions"]=permissionBytes
+  body,e=json.Marshal(payload);if e!=nil{respond(w,400,nil,"invalid request");return}
+ }
  if e=g.Clients[route.Service].Call(ctx,action,body,&out);e!=nil{fail(w,e);return}
  respond(w,200,out,"ok")
 }
