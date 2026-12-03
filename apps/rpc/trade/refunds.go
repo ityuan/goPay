@@ -45,13 +45,13 @@ func(s Service) CreateRefund(ctx context.Context,r CreateRefundRequest)(RefundVi
  if _,e=tx.ExecContext(ctx,`INSERT IGNORE INTO refund_idempotency(merchant_id,idempotency_key,merchant_refund_no,request_hash,refund_no)
  VALUES(?,?,?,?,?)`,r.MerchantID,r.IdempotencyKey,r.MerchantRefundNo,hash[:],no);e!=nil{return empty,e}
  var oldNo string;var oldHash []byte
- e=tx.QueryRowContext(ctx,"SELECT refund_no,request_hash FROM refund_idempotency WHERE merchant_id=? AND idempotency_key=? FOR UPDATE",r.MerchantID,r.IdempotencyKey).Scan(&oldNo,&oldHash)
+ e=tx.QueryRowContext(ctx,"SELECT refund_no,request_hash FROM refund_idempotency WHERE merchant_id=? AND idempotency_key=?",r.MerchantID,r.IdempotencyKey).Scan(&oldNo,&oldHash)
  if e==nil{
   if len(oldHash)!=32||string(oldHash)!=string(hash[:]){return empty,status.Error(codes.AlreadyExists,"refund idempotency conflict")}
   v,e:=refundView(ctx,tx,r.MerchantID,oldNo);if e!=nil{return empty,e};return v,tx.Commit()
  }
  if e!=sql.ErrNoRows{return empty,e}
- e=tx.QueryRowContext(ctx,"SELECT refund_no FROM refund_idempotency WHERE merchant_id=? AND merchant_refund_no=? FOR UPDATE",r.MerchantID,r.MerchantRefundNo).Scan(&oldNo)
+ e=tx.QueryRowContext(ctx,"SELECT refund_no FROM refund_idempotency WHERE merchant_id=? AND merchant_refund_no=?",r.MerchantID,r.MerchantRefundNo).Scan(&oldNo)
  if e==nil{return empty,status.Error(codes.AlreadyExists,"merchant refund number already used")};if e!=sql.ErrNoRows{return empty,e}
  var biz,state,notify string
  if e=tx.QueryRowContext(ctx,`SELECT b.biz_no,b.status,req.notify_url FROM biz_order b JOIN biz_order_request req ON req.biz_no=b.biz_no WHERE b.merchant_id=? AND req.merchant_order_no=? FOR UPDATE`,r.MerchantID,r.MerchantOrderNo).Scan(&biz,&state,&notify);e!=nil{return empty,status.Error(codes.NotFound,"original payment not found")}
