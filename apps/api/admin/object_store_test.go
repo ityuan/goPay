@@ -82,5 +82,6 @@ func TestS3PutSignsServerSideEncryptionHeaders(t *testing.T){
  }))
  defer server.Close()
  s:=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"primary",access:"test-access",secret:"test-secret",encryption:"aws:kms",kmsKeyID:"arn:aws:kms:us-east-1:111122223333:key/test-key",client:server.Client()}
+ s.backupStore=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"backup",access:"test-access",secret:"test-secret",encryption:"aws:kms",kmsKeyID:"arn:aws:kms:us-east-1:111122223333:key/test-key",client:server.Client()}
  if err:=s.Put(context.Background(),"evidence/object","application/pdf",digest,int64(len(data)),bytes.NewReader(data));err!=nil{t.Fatal(err)}
 }
