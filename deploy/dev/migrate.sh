@@ -91,7 +91,10 @@ for script in migrations/0[0-9][0-9]_*.sql; do
       (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_refund' AND column_name='fee_reversed')")" ;;
     006_refunds) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_trade' AND table_name='refund_order'")" ;;
     007_merchant_payout) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name='ledger_merchant_payout_batch'")" ;;
-    008_ledger_identity_and_payout_reference|009_refund_idempotency) : ;; # These migrations are explicitly resumable.
+    008_ledger_identity_and_payout_reference|009_refund_idempotency|010_refund_idempotency_lock) : ;; # These migrations are explicitly resumable.
+    011_outbox_reliability) marker_count="$(mysql_query "SELECT
+      (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_trade' AND table_name='outbox_retry_detail') +
+      (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_trade' AND table_name='outbox_dead_letter')")" ;;
   esac
   if [[ "$marker_count" != "0" ]]; then
     echo "Migration $version has unrecorded schema changes; refusing to replay it." >&2
