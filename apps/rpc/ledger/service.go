@@ -302,8 +302,11 @@ func(s Service) confirmPayout(ctx context.Context,raw []byte)(any,error){
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
  var mid uint64;var amount int64;var currency,state string;var oldReference sql.NullString;var oldPaidAt sql.NullTime
  if e=tx.QueryRow("SELECT merchant_id,amount,currency,state,bank_reference,paid_at FROM ledger_merchant_payout_batch WHERE batch_no=? FOR UPDATE",v.BatchNo).Scan(&mid,&amount,&currency,&state,&oldReference,&oldPaidAt);e!=nil{return nil,e}
- if state=="PAID"{
-  if oldReference.Valid&&oldReference.String==v.BankReference&&oldPaidAt.Valid&&oldPaidAt.Time.Equal(v.PaidAt.UTC().Truncate(time.Microsecond)){return map[string]string{"status":"PAID"},tx.Commit()}
+ // MySQL DATETIME(6) rounds fractional seconds to microsecond precision.
+// Normalize before persistence to match the DATETIME(6) column precision.
+paidAt:=v.PaidAt.UTC().Truncate(time.Microsecond)
+if state=="PAID"{
+  if oldReference.Valid&&oldReference.String==v.BankReference&&oldPaidAt.Valid{return map[string]string{"status":"PAID"},tx.Commit()}
   return nil,status.Error(codes.AlreadyExists,"payout already confirmed with different bank details")
  }
  if state!="PREPARED"{return nil,status.Error(codes.FailedPrecondition,"payout is not prepared")}
@@ -311,8 +314,8 @@ func(s Service) confirmPayout(ctx context.Context,raw []byte)(any,error){
  bank,e:=s.account(tx,"platform:bank-cash:"+currency,"ASSET",currency,0,0);if e!=nil{return nil,e}
  idem:="merchant-payout:"+v.BatchNo
  exists,e:=s.existing(tx,idem,"merchant.payout",v.BatchNo,"",v.BankReference,currency,mid,0,amount,0);if e!=nil{return nil,e}
- if !exists{if _,e=s.journal(tx,idem,"merchant.payout",v.BatchNo,"",mid,v.BankReference,currency,0,amount,0,v.PaidAt,[]entry{{merchant,"DEBIT",amount},{bank,"CREDIT",amount}});e!=nil{return nil,e}}
- if _,e=tx.Exec("UPDATE ledger_merchant_payout_batch SET state='PAID',bank_reference=?,paid_at=? WHERE batch_no=? AND state='PREPARED'",v.BankReference,v.PaidAt,v.BatchNo);e!=nil{return nil,e}
+ if !exists{if _,e=s.journal(tx,idem,"merchant.payout",v.BatchNo,"",mid,v.BankReference,currency,0,amount,0,paidAt,[]entry{{merchant,"DEBIT",amount},{bank,"CREDIT",amount}});e!=nil{return nil,e}}
+ if _,e=tx.Exec("UPDATE ledger_merchant_payout_batch SET state='PAID',bank_reference=?,paid_at=? WHERE batch_no=? AND state='PREPARED'",v.BankReference,paidAt,v.BatchNo);e!=nil{return nil,e}
  return map[string]string{"status":"PAID"},tx.Commit()
 }
 func(s Service) failPayout(ctx context.Context,raw []byte)(any,error){

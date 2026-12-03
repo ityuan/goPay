@@ -63,7 +63,7 @@ if [[ "$applied_count" == "0" ]]; then
   fi
 fi
 
-for script in migrations/00[2-8]_*.sql; do
+for script in migrations/0[0-9][0-9]_*.sql; do
   [[ -f "$script" ]] || continue
   version="$(basename "$script" .sql)"
   checksum="$(sha256_file "$script")"
@@ -91,7 +91,7 @@ for script in migrations/00[2-8]_*.sql; do
       (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_refund' AND column_name='fee_reversed')")" ;;
     006_refunds) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_trade' AND table_name='refund_order'")" ;;
     007_merchant_payout) marker_count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name='ledger_merchant_payout_batch'")" ;;
-    008_ledger_identity_and_payout_reference) : ;; # This migration is explicitly resumable.
+    008_ledger_identity_and_payout_reference|009_refund_idempotency) : ;; # These migrations are explicitly resumable.
   esac
   if [[ "$marker_count" != "0" ]]; then
     echo "Migration $version has unrecorded schema changes; refusing to replay it." >&2
