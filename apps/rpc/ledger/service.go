@@ -187,7 +187,7 @@ func(s Service) journals(ctx context.Context,raw []byte)(any,error){
  var q struct{BizNo string `json:"biz_no"`;PayNo string `json:"pay_no"`}
  if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e}
  rows,e:=s.DB.QueryContext(ctx,"SELECT journal_no,idempotency_key,event_type,biz_no,pay_no,merchant_id,provider_trade_no,channel_id,currency,amount,fee_amount,state,occurred_at,created_at FROM ledger_journal WHERE (?='' OR biz_no=?) AND (?='' OR pay_no=?) ORDER BY id DESC LIMIT 500",q.BizNo,q.BizNo,q.PayNo,q.PayNo);if e!=nil{return nil,e};defer rows.Close()
- type item struct{No,Idempotency,Type,Biz,Pay,Trade,Currency,State string;Merchant,Channel uint64;Amount,Fee int64;Occurred,Created time.Time}
+ type item struct{No,Idempotency,Type,Biz,Pay,Trade,Currency,State string;MerchantID uint64 `json:"merchant_id"`;Channel uint64;Amount,Fee int64;Occurred,Created time.Time}
  out:=[]item{};for rows.Next(){var v item;if e=rows.Scan(&v.No,&v.Idempotency,&v.Type,&v.Biz,&v.Pay,&v.Merchant,&v.Trade,&v.Channel,&v.Currency,&v.Amount,&v.Fee,&v.State,&v.Occurred,&v.Created);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
 }
 func(s Service) importSettlement(ctx context.Context,v SettlementImport)(any,error){
