@@ -21,5 +21,5 @@ func TestReconciliationRBACAndTrustedOperatorInjection(t *testing.T) {
 	if !foundRead||!foundApprove { t.Fatalf("trusted permissions not injected: %#v",perms) }
 	root:=operatorPayload(system.Identity{ID:1,Root:true})
 	if root["actor_id"]!="admin_1" { t.Fatal("root actor id not injected") }
-	if root["permissions"].([]string)[1]!="ledger.reconcile.case.admin" { t.Fatal("root case admin permission missing") }
+	foundRootCaseAdmin:=false;for _,p:=range root["permissions"].([]string){if p=="ledger.reconcile.case.admin"{foundRootCaseAdmin=true}};if !foundRootCaseAdmin { t.Fatal("root case admin permission missing") }
 }
