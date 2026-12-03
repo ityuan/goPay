@@ -75,8 +75,8 @@ func(s Service) CreateRefund(ctx context.Context,r CreateRefundRequest)(RefundVi
  if reserved>original-r.Amount{return empty,status.Error(codes.FailedPrecondition,"refund amount exceeds remaining payment")}
 
  id,e:=auth.Random(18);if e!=nil{return empty,e};no:="R"+id
- // The merchant mutex guarantees these identifiers were checked without a
- // competing writer. Keep the reservation and refund row in one transaction.
+ // The ordered identity locks guarantee these identifiers were checked
+ // without a competing writer. Keep both records in one transaction.
  if _,e=tx.ExecContext(ctx,`INSERT INTO refund_idempotency(merchant_id,idempotency_key,merchant_refund_no,request_hash,refund_no) VALUES(?,?,?,?,?)`,r.MerchantID,r.IdempotencyKey,r.MerchantRefundNo,hash[:],no);e!=nil{return empty,e}
  if _,e=tx.ExecContext(ctx,"INSERT INTO refund_order(refund_no,biz_no,pay_no,merchant_id,merchant_refund_no,idempotency_key,request_hash,channel_id,amount,currency,reason,status,next_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'CREATED',UTC_TIMESTAMP(6))",no,biz,payNo,r.MerchantID,r.MerchantRefundNo,r.IdempotencyKey,hash[:],channel,r.Amount,currency,r.Reason);e!=nil{return empty,e}
  v,e:=refundView(ctx,tx,r.MerchantID,no);if e!=nil{return empty,e}
