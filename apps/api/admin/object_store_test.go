@@ -66,3 +66,21 @@ func TestClamAVInstreamProtocol(t *testing.T){
   if strings.Contains(reply,"OK")&&err!=nil{t.Fatal("clean result rejected",err)}
  }
 }
+
+func TestS3PutSignsServerSideEncryptionHeaders(t *testing.T){
+ data:=[]byte("kms-protected-evidence")
+ digest:=hexSHA(data)
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.Method==http.MethodPut&&strings.HasSuffix(r.URL.Path,"/evidence/object"){
+   if r.Header.Get("X-Amz-Server-Side-Encryption")!="aws:kms"{t.Errorf("missing SSE-KMS header")}
+   if r.Header.Get("X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id")!="arn:aws:kms:us-east-1:111122223333:key/test-key"{t.Errorf("wrong KMS key header")}
+   if !strings.Contains(r.Header.Get("Authorization"),"SignedHeaders=")||!strings.Contains(r.Header.Get("Authorization"),"x-amz-server-side-encryption-aws-kms-key-id"){t.Errorf("KMS headers were not included in SigV4 signature")}
+   w.WriteHeader(200);return
+  }
+  if r.Method==http.MethodHead{w.Header().Set("Content-Length",strconv.Itoa(len(data)));w.Header().Set("X-Amz-Meta-Sha256",digest);w.WriteHeader(200);return}
+  http.Error(w,"unexpected request",400)
+ }))
+ defer server.Close()
+ s:=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"primary",access:"test-access",secret:"test-secret",encryption:"aws:kms",kmsKeyID:"arn:aws:kms:us-east-1:111122223333:key/test-key",client:server.Client()}
+ if err:=s.Put(context.Background(),"evidence/object","application/pdf",digest,int64(len(data)),bytes.NewReader(data));err!=nil{t.Fatal(err)}
+}
