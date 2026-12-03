@@ -20,8 +20,16 @@ type ChannelDailyStats struct {
  SuccessAmount int64 `json:"success_amount"`
  SuccessCount int64 `json:"success_count"`
  OrderCount int64 `json:"order_count"`
+}
+type ChannelPendingStats struct {
+ ChannelID uint64 `json:"channel_id"`
+ MerchantID uint64 `json:"merchant_id"`
  PendingAmount int64 `json:"pending_amount"`
  PendingCount int64 `json:"pending_count"`
+}
+type ChannelStatsResponse struct {
+ Daily []ChannelDailyStats `json:"daily"`
+ Pending []ChannelPendingStats `json:"pending"`
 }
 func parseChannelStatsRange(q ChannelStatsQuery,now time.Time)(time.Time,time.Time,error){
  from:=now.UTC().Truncate(24*time.Hour).AddDate(0,0,-29)
@@ -36,14 +44,20 @@ func(s Service) stats(ctx context.Context,raw []byte)(any,error){
  var q ChannelStatsQuery
  if err:=rpcwire.Decode(raw,&q);err!=nil{return nil,err}
  from,to,err:=parseChannelStatsRange(q,time.Now());if err!=nil{return nil,err}
- rows,err:=s.DB.QueryContext(ctx,`SELECT d.stat_date,d.channel_id,d.merchant_id,d.success_amount,d.success_count,d.order_count,
- COALESCE(p.pending_amount,0),COALESCE(p.pending_count,0)
- FROM channel_daily_quota d LEFT JOIN channel_pending_quota p ON p.channel_id=d.channel_id AND p.merchant_id=d.merchant_id
- WHERE d.stat_date>=? AND d.stat_date<? AND (?=0 OR d.channel_id=?) AND (?=0 OR d.merchant_id=?)
- ORDER BY d.stat_date DESC,d.channel_id,d.merchant_id LIMIT 10000`,
+ rows,err:=s.DB.QueryContext(ctx,`SELECT stat_date,channel_id,merchant_id,success_amount,success_count,order_count
+ FROM channel_daily_quota
+ WHERE stat_date>=? AND stat_date<? AND (?=0 OR channel_id=?) AND (?=0 OR merchant_id=?)
+ ORDER BY stat_date DESC,channel_id,merchant_id LIMIT 10000`,
  from.Format("2006-01-02"),to.Format("2006-01-02"),q.ChannelID,q.ChannelID,q.MerchantID,q.MerchantID)
- if err!=nil{return nil,err};defer rows.Close()
- out:=[]ChannelDailyStats{}
- for rows.Next(){var v ChannelDailyStats;if err=rows.Scan(&v.Date,&v.ChannelID,&v.MerchantID,&v.SuccessAmount,&v.SuccessCount,&v.OrderCount,&v.PendingAmount,&v.PendingCount);err!=nil{return nil,err};out=append(out,v)}
- return out,rows.Err()
+ if err!=nil{return nil,err}
+ daily:=[]ChannelDailyStats{}
+ for rows.Next(){var v ChannelDailyStats;if err=rows.Scan(&v.Date,&v.ChannelID,&v.MerchantID,&v.SuccessAmount,&v.SuccessCount,&v.OrderCount);err!=nil{rows.Close();return nil,err};daily=append(daily,v)}
+ err=rows.Err();rows.Close();if err!=nil{return nil,err}
+ pendingRows,err:=s.DB.QueryContext(ctx,`SELECT channel_id,merchant_id,pending_amount,pending_count FROM channel_pending_quota
+ WHERE (?=0 OR channel_id=?) AND (?=0 OR merchant_id=?) ORDER BY channel_id,merchant_id LIMIT 5000`,q.ChannelID,q.ChannelID,q.MerchantID,q.MerchantID)
+ if err!=nil{return nil,err};defer pendingRows.Close()
+ pending:=[]ChannelPendingStats{}
+ for pendingRows.Next(){var v ChannelPendingStats;if err=pendingRows.Scan(&v.ChannelID,&v.MerchantID,&v.PendingAmount,&v.PendingCount);err!=nil{return nil,err};pending=append(pending,v)}
+ if err=pendingRows.Err();err!=nil{return nil,err}
+ return ChannelStatsResponse{Daily:daily,Pending:pending},nil
 }
