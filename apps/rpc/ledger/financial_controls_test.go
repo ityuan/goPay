@@ -82,6 +82,7 @@ func TestFinancialControlsAndPostingFaultInjectionMySQL(t *testing.T){
  if err=db.QueryRowContext(ctx,"SELECT debit_total FROM ledger_account WHERE id=?",overflowDebit).Scan(&overflowBalance);err!=nil{t.Fatal(err)}
  if overflowState!="APPROVED"||overflowJournal!=""||overflowBalance!=math.MaxInt64-5{t.Fatalf("overflow posting was not rolled back: %s %s %d",overflowState,overflowJournal,overflowBalance)}
  if _,err=db.ExecContext(ctx,"UPDATE ledger_account SET debit_total=0 WHERE id=?",overflowDebit);err!=nil{t.Fatal(err)}
+ if _,err=call("ledger.adjustment.post","overflow_poster_"+suffix,makerPerms,map[string]any{"adjustment_no":overflowNo,"request_key":"overflow_post_retry_"+suffix,"expected_version":uint64(3)});err!=nil{t.Fatal("retry after clearing overflow condition",err)}
  snapshot,err:=call("ledger.trial-balance.snapshot","eod_"+suffix,[]string{"ledger.trial_balance.snapshot"},map[string]any{"request_key":"snapshot_"+suffix,"currency":"USD"});if err!=nil{t.Fatal("trial balance snapshot",err)}
  if snapshot.(map[string]any)["status"]!="COMPLETED"{t.Fatalf("trial balance failed: %#v",snapshot)}
  report,err:=call("ledger.trial-balance.report","auditor_"+suffix,[]string{"ledger.trial_balance.read"},map[string]any{"snapshot_date":todayFromDB(t,db,ctx),"currency":"USD"});if err!=nil{t.Fatal("trial balance report",err)}
