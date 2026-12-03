@@ -33,6 +33,7 @@ var routes=map[string]Route{
  "method.list":{"channel","channel:read",false},
  "method.save":{"channel","channel:write",false},
  "channel.list":{"channel","channel:read",false},
+ "channel.stats":{"channel","channel:read",false},
  "channel.save":{"channel","channel:write",false},
  "group.list":{"channel","channel:read",false},
  "group.save":{"channel","channel:write",false},
