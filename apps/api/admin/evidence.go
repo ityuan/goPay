@@ -57,7 +57,8 @@ func (g *Gateway) evidenceRoot() (string,error) {
 func (g *Gateway) uploadEvidence(w http.ResponseWriter,r *http.Request) {
 	if r.Method!=http.MethodPost { respond(w,405,nil,"method not allowed");return }
 	identity,err:=g.operator(r,"ledger.reconcile.case.add-evidence");if err!=nil{respond(w,403,nil,"permission denied");return}
-	if err=r.ParseMultipartForm(maxEvidenceBytes+1<<20);err!=nil{respond(w,400,nil,"invalid multipart upload");return}
+	r.Body=http.MaxBytesReader(w,r.Body,maxEvidenceBytes+(1<<20))
+	if err=r.ParseMultipartForm(1<<20);err!=nil{respond(w,400,nil,"invalid multipart upload");return}
 	caseNo:=r.FormValue("case_no")
 	version,err:=strconv.ParseUint(r.FormValue("expected_version"),10,64)
 	if !evidenceCaseNo.MatchString(caseNo)||err!=nil||version==0{respond(w,400,nil,"case number and expected version required");return}
@@ -117,7 +118,7 @@ func (g *Gateway) downloadEvidence(w http.ResponseWriter,r *http.Request) {
 	path:=filepath.Join(root,filepath.FromSlash(item.ObjectKey))
 	rel,err:=filepath.Rel(root,path);if err!=nil||strings.HasPrefix(rel,".."){respond(w,404,nil,"evidence not found");return}
 	file,err:=os.Open(path);if err!=nil{respond(w,404,nil,"evidence object missing");return};defer file.Close()
-	info,err:=file.Stat();if err!=nil||!info.Mode().IsRegular()||uint64(info.Size())!=item.Size{respond(w,409,nil,"evidence integrity metadata mismatch");return}
+	info,err:=file.Stat();if err!=nil||!info.Mode().IsRegular()||info.Size()>maxEvidenceBytes||uint64(info.Size())!=item.Size{respond(w,409,nil,"evidence integrity metadata mismatch");return}
 	h:=sha256.New();if _,err=io.Copy(h,file);err!=nil{respond(w,500,nil,"evidence read failed");return}
 	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)),item.SHA256){respond(w,409,nil,"evidence integrity check failed");return}
 	if _,err=file.Seek(0,io.SeekStart);err!=nil{respond(w,500,nil,"evidence read failed");return}
