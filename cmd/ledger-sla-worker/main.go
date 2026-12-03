@@ -9,6 +9,8 @@ import (
  "encoding/hex"
  "fmt"
  "io"
+ "net/http"
+ "sync/atomic"
  "log"
  "net/http"
  "os"
@@ -18,6 +20,9 @@ import (
  "github.com/ityuan/goPay/pkg/bootstrap"
 )
 
+var deliveredCount atomic.Uint64
+var failedCount atomic.Uint64
+var scanFailureCount atomic.Uint64
 func signature(secret string,body []byte)string{h:=hmac.New(sha256.New,[]byte(secret));h.Write(body);return hex.EncodeToString(h.Sum(nil))}
 func scan(ctx context.Context,db *sql.DB)error{
  if _,err:=db.ExecContext(ctx,`UPDATE ledger_reconciliation_alert_outbox SET status='DEAD',last_error='case resolved or version changed before delivery' WHERE status='PENDING' AND EXISTS(SELECT 1 FROM ledger_reconciliation_case c WHERE c.case_no=ledger_reconciliation_alert_outbox.case_no AND (c.status='RESOLVED' OR c.version<>CAST(JSON_UNQUOTE(JSON_EXTRACT(ledger_reconciliation_alert_outbox.payload,'$.version')) AS UNSIGNED)))`);err!=nil{return err}
@@ -56,16 +61,40 @@ func deliver(ctx context.Context,db *sql.DB,client *http.Client,url,secret strin
  last_error=? WHERE id=? AND status='SENDING'`,msg,id)
  if updateErr!=nil{return updateErr};return nil
 }
+func metricsHandler(db *sql.DB)http.Handler{
+ mux:=http.NewServeMux()
+ mux.HandleFunc("/healthz",func(w http.ResponseWriter,r *http.Request){
+  ctx,cancel:=context.WithTimeout(r.Context(),2*time.Second);defer cancel()
+  if err:=db.PingContext(ctx);err!=nil{http.Error(w,"database unavailable",http.StatusServiceUnavailable);return}
+  w.Header().Set("Content-Type","text/plain");w.WriteHeader(http.StatusOK);_,_=io.WriteString(w,"ok\n")
+ })
+ mux.HandleFunc("/metrics",func(w http.ResponseWriter,r *http.Request){
+  ctx,cancel:=context.WithTimeout(r.Context(),2*time.Second);defer cancel()
+  rows,err:=db.QueryContext(ctx,"SELECT status,COUNT(*) FROM ledger_reconciliation_alert_outbox GROUP BY status")
+  w.Header().Set("Content-Type","text/plain; version=0.0.4; charset=utf-8")
+  if err!=nil{http.Error(w,"# database query failed\n",http.StatusServiceUnavailable);return}
+  defer rows.Close()
+  _,_=fmt.Fprintln(w,"gopay_sla_alerts_delivered_total",deliveredCount.Load())
+  _,_=fmt.Fprintln(w,"gopay_sla_alerts_failed_total",failedCount.Load())
+  _,_=fmt.Fprintln(w,"gopay_sla_scan_failures_total",scanFailureCount.Load())
+  for rows.Next(){var state string;var n int64;if rows.Scan(&state,&n)==nil{_,_=fmt.Fprintf(w,"gopay_sla_outbox_rows{status=%q} %d\n",state,n)}}
+ })
+ return mux
+}
+
 func main(){
  interval:=time.Duration(60)*time.Second
  if v:=os.Getenv("GOPAY_SLA_POLL_SECONDS");v!=""{if n,e:=strconv.Atoi(v);e==nil&&n>=10&&n<=3600{interval=time.Duration(n)*time.Second}}
  db,err:=bootstrap.DB("mpay_ledger");if err!=nil{log.Fatal(err)};defer db.Close()
+ metricsAddr:=os.Getenv("GOPAY_METRICS_ADDR");if metricsAddr==""{metricsAddr="127.0.0.1:9091"}
+ metricsServer:=&http.Server{Addr:metricsAddr,Handler:metricsHandler(db),ReadHeaderTimeout:3*time.Second}
+ go func(){if e:=metricsServer.ListenAndServe();e!=nil&&e!=http.ErrServerClosed{log.Printf("metrics server failed: %v",e)}}()
  webhook:=os.Getenv("GOPAY_ALERT_WEBHOOK_URL");secret:=os.Getenv("GOPAY_ALERT_WEBHOOK_SECRET")
  client:=&http.Client{Timeout:8*time.Second}
  tick:=time.NewTicker(interval);defer tick.Stop()
  for{
   ctx,cancel:=context.WithTimeout(context.Background(),20*time.Second)
-  if err=scan(ctx,db);err!=nil{log.Printf("SLA scan failed: %v",err)}
+  if err=scan(ctx,db);err!=nil{scanFailureCount.Add(1);log.Printf("SLA scan failed: %v",err)}
   if webhook!=""{for i:=0;i<100;i++{if err=deliver(ctx,db,client,webhook,secret);err!=nil{log.Printf("alert delivery failed: %v",err);break}}}
   cancel()
   <-tick.C
