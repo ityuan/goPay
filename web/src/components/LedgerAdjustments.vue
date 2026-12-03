@@ -3,19 +3,19 @@ import {computed,h,onMounted,ref} from 'vue'
 import {NAlert,NButton,NCard,NDataTable,NInput,NInputNumber,NSelect,NSpace,NTag,NGrid,NGridItem,NStatistic,type DataTableColumns} from 'naive-ui'
 import {api,has,type Identity} from '../api'
 
-type Line={account_id:number;direction:'DEBIT'|'CREDIT';amount:number;currency:string;memo:string}
+type Account={id:number;account_key:string;account_type:string;currency:string}\ntype Line={account_id:number;direction:'DEBIT'|'CREDIT';amount:number;currency:string;memo:string}
 type Adjustment={adjustment_no:string;adjustment_type:string;source_journal_no:string;case_no:string;currency:string;total_amount:number;reason:string;status:string;maker_id:string;checker_id:string;journal_no:string;version:number;created_at:string;lines:Line[]}
 const props=defineProps<{identity:Identity}>()
 type Report={total:number;draft:number;pending_approval:number;approved:number;rejected:number;posted:number;cancelled:number;posted_amount:number;posted_reversals:number;oldest_pending_minutes:number}
-const rows=ref<Adjustment[]>([]),report=ref<Report|null>(null),selected=ref<Adjustment|null>(null),loading=ref(false),busy=ref(false),error=ref('')
+const rows=ref<Adjustment[]>([]),accounts=ref<Account[]>([]),report=ref<Report|null>(null),selected=ref<Adjustment|null>(null),loading=ref(false),busy=ref(false),error=ref('')
 const type=ref('MANUAL_ADJUSTMENT'),source=ref(''),caseNo=ref(''),reason=ref(''),currency=ref('CNY'),amount=ref<number|null>(null)
 const debitAccount=ref<number|null>(null),creditAccount=ref<number|null>(null),decisionNote=ref('')
 const canCreate=computed(()=>has(props.identity,'ledger:adjustment:create'))
 const canApprove=computed(()=>has(props.identity,'ledger:adjustment:approve'))
 const canPost=computed(()=>has(props.identity,'ledger:adjustment:post'))
-const isReversal=computed(()=>type.value==='JOURNAL_REVERSAL')
+const isReversal=computed(()=>type.value==='JOURNAL_REVERSAL')\nconst accountOptions=computed(()=>accounts.value.filter(a=>a.currency===currency.value).map(a=>({label:`${a.id} · ${a.account_key} (${a.account_type})`,value:a.id})))
 const key=()=>crypto.randomUUID().replaceAll('-','')
-async function refresh(){loading.value=true;error.value='';try{const [list,summary]=await Promise.all([api<Adjustment[]>('ledger.adjustment.list',{status:'',adjustment_type:''}),api<Report>('ledger.adjustment.report')]);rows.value=list;report.value=summary}catch(e){error.value=(e as Error).message}finally{loading.value=false}}
+async function refresh(){loading.value=true;error.value='';try{const [list,summary,accountList]=await Promise.all([api<Adjustment[]>('ledger.adjustment.list',{status:'',adjustment_type:''}),api<Report>('ledger.adjustment.report'),api<Account[]>('ledger.adjustment.accounts',{currency:currency.value})]);rows.value=list;report.value=summary;accounts.value=accountList}catch(e){error.value=(e as Error).message}finally{loading.value=false}}
 async function create(){
  if(busy.value||!reason.value.trim())return
  if(isReversal.value&&!source.value.trim())return
@@ -68,8 +68,8 @@ onMounted(refresh)
   <n-space v-if="!isReversal" wrap align="center" style="margin-bottom:12px">
    <n-select v-model:value="currency" :options="[{label:'CNY',value:'CNY'}]" style="width:100px"/>
    <n-input-number v-model:value="amount" :min="1" :precision="0" placeholder="金额（分）"/>
-   <n-input-number v-model:value="debitAccount" :min="1" :precision="0" placeholder="借方账户 ID"/>
-   <n-input-number v-model:value="creditAccount" :min="1" :precision="0" placeholder="贷方账户 ID"/>
+   <n-select v-model:value="debitAccount" :options="accountOptions" filterable placeholder="借方账户" style="width:260px"/>
+   <n-select v-model:value="creditAccount" :options="accountOptions" filterable placeholder="贷方账户" style="width:260px"/>
   </n-space>
   <n-button v-if="canCreate" type="primary" :loading="busy" @click="create">创建 DRAFT 申请</n-button>
   <n-button style="margin-left:8px" @click="refresh" :loading="loading">刷新</n-button>
