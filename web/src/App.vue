@@ -11,7 +11,7 @@ function sync(){route.value=parseLocation(location.pathname,location.hash)}
 function navigate(page:string){if(route.value.area!=='cashier'){location.hash=pageHash(route.value.area,page);sync()}}
 onMounted(()=>window.addEventListener('hashchange',sync))
 onUnmounted(()=>window.removeEventListener('hashchange',sync))
-const theme={common:{primaryColor:'#12845c',primaryColorHover:'#21976e',primaryColorPressed:'#096a49',primaryColorSuppl:'#12845c',borderRadius:'8px',fontFamily:'Inter, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'}}
+const theme={common:{primaryColor:'#079447',primaryColorHover:'#0ca653',primaryColorPressed:'#087a3c',primaryColorSuppl:'#079447',borderRadius:'6px',fontFamily:'Inter, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'}}
 </script>
 <template><n-config-provider :theme-overrides="theme">
  <Admin v-if="route.area==='admin'" :page-key="route.page" @navigate="navigate"/>

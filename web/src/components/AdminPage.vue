@@ -6,6 +6,7 @@ import {pages,permissions,mutableConfigs,type Row,type Field} from '../pages'
 import TradeLimitForm from './TradeLimitForm.vue'
 const props=defineProps<{pageKey:string;identity:Identity}>()
 const page=computed(()=>pages[props.pageKey])
+const viewportWidth=()=>window.innerWidth
 const rows=ref<Row[]>([]), options=ref<Record<string,Row[]>>({})
 const merchantId=ref<number|null>(null),search=ref(''),loading=ref(false),busy=ref(false),error=ref(''),formError=ref('')
 const editing=ref(false),drawer=ref(false),detail=ref(false),detailRow=ref<Row>({}),confirmation=ref(false),confirmText=ref(''),secretModal=ref(false),issued=ref<Row>({}),quotaModal=ref(false),quota=ref<Row>({})
@@ -42,7 +43,8 @@ function opts(f:Field){
 }
 const channelOpts=computed(()=> (options.value.channels??[]).filter(c=>c.method_id===form.value.method_id).map(c=>({label:c.name,value:c.id})))
 const clone=(r:Row):Row=>JSON.parse(JSON.stringify(r))
-function showDetail(row:Row){detailRow.value=clone(row);detail.value=true}
+function maskKey(value:unknown){const s=String(value??'');return s.length>12?s.slice(0,7)+'••••'+s.slice(-4):'••••'}
+function showDetail(row:Row){detailRow.value=clone(row);if(props.pageKey==='credentials'){detailRow.value.api_key=maskKey(row.api_key);delete detailRow.value.secret;delete detailRow.value.api_secret}detail.value=true}
 function edit(row?:Row){
  original.value=clone(row??{})
  form.value=clone(row??page.value.defaults)
@@ -87,6 +89,7 @@ async function showQuota(row:Row){
 }
 const canEditRow=(r:Row)=>canWrite.value&&!!page.value.save&&!r.root&&(props.pageKey!=='configs'||mutableConfigs.includes(r.key))
 function cell(r:Row,k:string){
+ if(k==='api_key')return maskKey(r[k]);
  if(k==='status')return typeof r[k]==='string'?h(NTag,{type:r[k]==='SUCCESS'?'success':r[k]==='UNKNOWN'?'warning':r[k]==='FAILED'?'error':'default',size:'small'},()=>r[k]):h(NTag,{type:r[k]===1?'success':'default',size:'small'},()=>r[k]===1?'启用':'停用')
  if(k==='implemented')return h(NTag,{type:r[k]?'success':'warning',size:'small'},()=>r[k]?'可用':'待开发')
  if(k==='configured'||k==='root')return r[k]?'是':'否'
@@ -133,7 +136,7 @@ function clearSecret(){secretModal.value=false;issued.value={}}
   </n-form>
   <template #footer><n-space justify="end"><n-button :disabled="busy" @click="closeEdit">取消</n-button><n-button type="primary" :loading="busy" @click="requestSave">保存</n-button></n-space></template>
 </n-modal>
-<n-drawer v-model:show="drawer" :width="780" :mask-closable="false" @after-leave="closeEdit">
+<n-drawer v-model:show="drawer" :width="Math.min(780,viewportWidth())" :mask-closable="false" @after-leave="closeEdit">
  <n-drawer-content :title="(isEdit?'编辑':'新增')+' · '+page.title" closable>
   <n-alert v-if="formError" type="error">{{formError}}</n-alert>
   <n-tabs type="line" animated>
@@ -149,7 +152,7 @@ function clearSecret(){secretModal.value=false;issued.value={}}
    <n-tab-pane v-if="pageKey==='channels'" name="plugin" tab="插件配置" display-directive="show">
     <n-alert type="info">插件参数加密存储；不回显旧参数。替换时完整录入。适配器未实现时通道不可启用。</n-alert>
     <n-space align="center" style="margin:16px 0"><n-switch v-model:value="replaceConfig"/>替换插件参数</n-space>
-    <n-form v-if="replaceConfig" label-placement="top"><n-form-item v-for="f in plugin?.fields??[]" :key="f.key" :label="f.label"><n-input v-model:value="pluginConfig[f.key]" :type="f.secret?'textarea':'text'"/></n-form-item></n-form>
+    <n-form v-if="replaceConfig" label-placement="top"><n-form-item v-for="f in plugin?.fields??[]" :key="f.key" :label="f.label"><n-input v-model:value="pluginConfig[f.key]" :type="f.secret?'password':'text'"/></n-form-item></n-form>
    </n-tab-pane>
    <n-tab-pane v-if="isLimit" name="limit" tab="交易限制" display-directive="show">
     <TradeLimitForm :key="formKey" :merchant="pageKey==='authorizations'" :initial="form.trade_limit" @change="v=>limitValue=v"/>
@@ -168,7 +171,7 @@ function clearSecret(){secretModal.value=false;issued.value={}}
   <template #footer><n-space justify="end"><n-button :disabled="busy" @click="closeEdit">取消</n-button><n-button type="primary" :disabled="isLimit&&!limitValue" :loading="busy" @click="requestSave">保存配置</n-button></n-space></template>
  </n-drawer-content>
 </n-drawer>
-<n-drawer v-model:show="detail" :width="600"><n-drawer-content title="详情" closable><pre class="detail">{{JSON.stringify(detailRow,null,2)}}</pre></n-drawer-content></n-drawer>
+<n-drawer v-model:show="detail" :width="Math.min(600,viewportWidth())"><n-drawer-content title="详情" closable><pre class="detail">{{JSON.stringify(detailRow,null,2)}}</pre></n-drawer-content></n-drawer>
 <n-modal v-model:show="confirmation" preset="card" title="操作确认" style="width:420px" :mask-closable="false">
  {{confirmText}}
  <template #footer><n-space justify="end"><n-button :disabled="busy" @click="confirmation=false">取消</n-button><n-button type="primary" :loading="busy" @click="pendingConfirm?.()">确认</n-button></n-space></template>
