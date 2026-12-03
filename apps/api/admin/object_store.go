@@ -89,7 +89,7 @@ func (s *s3EvidenceStore) ensureBucket(ctx context.Context,bucket string,retenti
 }
 func (s *s3EvidenceStore) verifyObject(ctx context.Context,bucket,key,digest string,size int64)error{
  emptyHash:="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
- r,err:=s.signed(ctx,http.MethodHead,bucket,key,"","","",emptyHash,nil,0);if err!=nil{return err}
+ r,err:=s.signed(ctx,http.MethodHead,bucket,key,"","",emptyHash,"",nil,0);if err!=nil{return err}
  defer r.Body.Close()
  if r.StatusCode!=200{return fmt.Errorf("S3 verification HEAD returned %s",r.Status)}
  if r.ContentLength!=size||!strings.EqualFold(r.Header.Get("X-Amz-Meta-Sha256"),digest){return errors.New("S3 evidence object metadata verification failed")}
