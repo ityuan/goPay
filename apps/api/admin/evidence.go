@@ -18,7 +18,6 @@ import (
 
 	"github.com/ityuan/goPay/apps/rpc/system"
 	"github.com/ityuan/goPay/pkg/auth"
-	"github.com/ityuan/goPay/pkg/rpcwire"
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
