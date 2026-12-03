@@ -24,7 +24,7 @@ func (a caseActor) require(permission string) error {
 		return status.Error(codes.Unauthenticated, "authenticated operator identity required")
 	}
 	for _, p := range a.Permissions {
-		if p == permission || p == "ledger.reconcile.case.admin" {
+		if p == permission || p == "ledger.reconcile.case.admin" || (p == "ledger.adjustment.admin" && strings.HasPrefix(permission, "ledger.adjustment.")) {
 			return nil
 		}
 	}
