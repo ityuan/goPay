@@ -4,6 +4,7 @@ import (
  "context"
  "database/sql"
  "errors"
+ "strings"
  "time"
 
  "github.com/ityuan/goPay/pkg/rpcwire"
@@ -62,6 +63,97 @@ func (s Service) operationsOverview(ctx context.Context,raw []byte)(any,error) {
  for state,v:=range out.PaymentStatuses{out.Payments.Count+=v.Count;out.Payments.Amount+=v.Amount;if state=="SUCCESS"{out.SuccessfulPayments=v}}
  for state,v:=range out.RefundStatuses{out.Refunds.Count+=v.Count;out.Refunds.Amount+=v.Amount;if state=="SUCCESS"{out.SuccessfulRefunds=v}}
  return out,nil
+}
+
+
+type OrderListQuery struct {
+ MerchantID uint64 `json:"merchant_id"`
+ ChannelID uint64 `json:"channel_id"`
+ Status string `json:"status"`
+ FromDate string `json:"from_date"`
+ ToDate string `json:"to_date"`
+ BeforeCreatedAt time.Time `json:"before_created_at"`
+ BeforeNo string `json:"before_no"`
+ Limit int `json:"limit"`
+}
+type BizOrderListItem struct {
+ BizNo string `json:"biz_no"`
+ MerchantID uint64 `json:"merchant_id"`
+ MerchantOrderNo string `json:"merchant_order_no"`
+ Amount int64 `json:"amount"`
+ Currency string `json:"currency"`
+ Status string `json:"status"`
+ CreatedAt time.Time `json:"created_at"`
+}
+type PayOrderListItem struct {
+ PayNo string `json:"pay_no"`
+ BizNo string `json:"biz_no"`
+ MerchantID uint64 `json:"merchant_id"`
+ ChannelID uint64 `json:"channel_id"`
+ AttemptNo uint32 `json:"attempt_no"`
+ Amount int64 `json:"amount"`
+ Currency string `json:"currency"`
+ Status string `json:"status"`
+ ChannelTradeNo string `json:"channel_trade_no"`
+ CreatedAt time.Time `json:"created_at"`
+}
+type OrderListPage struct {
+ Items any `json:"items"`
+ HasMore bool `json:"has_more"`
+ NextCreatedAt *time.Time `json:"next_created_at,omitempty"`
+ NextNo string `json:"next_no,omitempty"`
+}
+func normalizeOrderListQuery(raw []byte,allowed map[string]bool)(OrderListQuery,time.Time,time.Time,error){
+ var q OrderListQuery
+ if err:=rpcwire.Decode(raw,&q);err!=nil{return q,time.Time{},time.Time{},err}
+ if q.Status!=""&&!allowed[q.Status]{return q,time.Time{},time.Time{},rpcwire.Bad("invalid order status")}
+ if q.Limit==0{q.Limit=100};if q.Limit<1||q.Limit>500{return q,time.Time{},time.Time{},rpcwire.Bad("limit must be between 1 and 500")}
+ if q.BeforeNo!=""&&!orderCode.MatchString(q.BeforeNo){return q,time.Time{},time.Time{},rpcwire.Bad("invalid cursor")}
+ from:=time.Time{};to:=time.Time{}
+ var err error
+ if q.FromDate!=""{from,err=time.ParseInLocation("2006-01-02",q.FromDate,time.UTC);if err!=nil{return q,from,to,rpcwire.Bad("invalid from_date")}}
+ if q.ToDate!=""{d,e:=time.ParseInLocation("2006-01-02",q.ToDate,time.UTC);if e!=nil{return q,from,to,rpcwire.Bad("invalid to_date")};to=d.AddDate(0,0,1)}
+ if !from.IsZero()&&!to.IsZero()&&(!to.After(from)||to.Sub(from)>366*24*time.Hour){return q,from,to,rpcwire.Bad("date range must be 1 to 366 days")}
+ if q.BeforeCreatedAt.IsZero()!=(q.BeforeNo==""){return q,from,to,rpcwire.Bad("both cursor fields are required")}
+ return q,from,to,nil
+}
+func(s Service) businessOrderList(ctx context.Context,raw []byte)(any,error){
+ allowed:=map[string]bool{"CREATED":true,"RESERVED":true,"DISPATCHING":true,"PAYING":true,"UNKNOWN":true,"SUCCESS":true,"FAILED":true,"CLOSED":true}
+ q,from,to,err:=normalizeOrderListQuery(raw,allowed);if err!=nil{return nil,err}
+ where:=[]string{"(?=0 OR merchant_id=?)","(?='' OR status=?)"}
+ args:=[]any{q.MerchantID,q.MerchantID,q.Status,q.Status}
+ if !from.IsZero(){where=append(where,"created_at>=?");args=append(args,from)}
+ if !to.IsZero(){where=append(where,"created_at<?");args=append(args,to)}
+ if !q.BeforeCreatedAt.IsZero(){where=append(where,"(created_at<? OR (created_at=? AND biz_no<?))");args=append(args,q.BeforeCreatedAt,q.BeforeCreatedAt,q.BeforeNo)}
+ query:="SELECT biz_no,merchant_id,merchant_order_no,amount,currency,status,created_at FROM biz_order WHERE "+strings.Join(where," AND ")+" ORDER BY created_at DESC,biz_no DESC LIMIT ?"
+ args=append(args,q.Limit+1)
+ rows,err:=s.DB.QueryContext(ctx,query,args...);if err!=nil{return nil,err};defer rows.Close()
+ items:=[]BizOrderListItem{}
+ for rows.Next(){var v BizOrderListItem;if err=rows.Scan(&v.BizNo,&v.MerchantID,&v.MerchantOrderNo,&v.Amount,&v.Currency,&v.Status,&v.CreatedAt);err!=nil{return nil,err};items=append(items,v)}
+ if err=rows.Err();err!=nil{return nil,err}
+ page:=OrderListPage{Items:items}
+ if len(items)>q.Limit{page.HasMore=true;items=items[:q.Limit];page.Items=items}
+ if page.HasMore&&len(items)>0{last:=items[len(items)-1];page.NextCreatedAt=&last.CreatedAt;page.NextNo=last.BizNo}
+ return page,nil
+}
+func(s Service) paymentOrderList(ctx context.Context,raw []byte)(any,error){
+ allowed:=map[string]bool{"CREATED":true,"RESERVED":true,"DISPATCHING":true,"PAYING":true,"UNKNOWN":true,"SUCCESS":true,"FAILED":true,"CLOSED":true}
+ q,from,to,err:=normalizeOrderListQuery(raw,allowed);if err!=nil{return nil,err}
+ where:=[]string{"(?=0 OR merchant_id=?)","(?=0 OR channel_id=?)","(?='' OR status=?)"}
+ args:=[]any{q.MerchantID,q.MerchantID,q.ChannelID,q.ChannelID,q.Status,q.Status}
+ if !from.IsZero(){where=append(where,"created_at>=?");args=append(args,from)}
+ if !to.IsZero(){where=append(where,"created_at<?");args=append(args,to)}
+ if !q.BeforeCreatedAt.IsZero(){where=append(where,"(created_at<? OR (created_at=? AND pay_no<?))");args=append(args,q.BeforeCreatedAt,q.BeforeCreatedAt,q.BeforeNo)}
+ query:="SELECT pay_no,biz_no,merchant_id,channel_id,attempt_no,amount,currency,status,COALESCE(channel_trade_no,''),created_at FROM pay_order WHERE "+strings.Join(where," AND ")+" ORDER BY created_at DESC,pay_no DESC LIMIT ?"
+ args=append(args,q.Limit+1)
+ rows,err:=s.DB.QueryContext(ctx,query,args...);if err!=nil{return nil,err};defer rows.Close()
+ items:=[]PayOrderListItem{}
+ for rows.Next(){var v PayOrderListItem;if err=rows.Scan(&v.PayNo,&v.BizNo,&v.MerchantID,&v.ChannelID,&v.AttemptNo,&v.Amount,&v.Currency,&v.Status,&v.ChannelTradeNo,&v.CreatedAt);err!=nil{return nil,err};items=append(items,v)}
+ if err=rows.Err();err!=nil{return nil,err}
+ page:=OrderListPage{Items:items}
+ if len(items)>q.Limit{page.HasMore=true;items=items[:q.Limit];page.Items=items}
+ if page.HasMore&&len(items)>0{last:=items[len(items)-1];page.NextCreatedAt=&last.CreatedAt;page.NextNo=last.PayNo}
+ return page,nil
 }
 
 type BizOrderDetail struct {
