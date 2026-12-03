@@ -7,7 +7,7 @@ const order=ref<Payment|null>(null),now=ref(Date.now()),error=ref(''),loading=re
 let timer:ReturnType<typeof setTimeout>|undefined,clock:ReturnType<typeof setInterval>|undefined,controller:AbortController|undefined,stopped=false
 const terminal=computed(()=>['SUCCESS','FAILED','CLOSED'].includes(order.value?.status??''))
 const remaining=computed(()=>order.value?Math.max(0,Math.ceil((Date.parse(order.value.expires_at)-now.value)/1000)):0)
-const expired=computed(()=>!!order.value&&remaining.value===0)
+const expired=computed(()=>!!order.value&&(!Number.isFinite(Date.parse(order.value.expires_at))||remaining.value===0))
 const timeLeft=computed(()=>Math.floor(remaining.value/60)+':'+String(remaining.value%60).padStart(2,'0'))
 const qr=computed(()=>order.value?.status==='PAYING'&&!expired.value&&!error.value&&order.value.presentation_type==='qr'?order.value.presentation??'':'')
 const method=computed(()=>order.value?.payment_method==='alipay'?'支付宝扫码':order.value?.payment_method==='wechat'?'微信支付扫码':order.value?.payment_method??'')
@@ -18,7 +18,7 @@ const statusText=computed(()=>{
  if(s==='CLOSED')return '订单已关闭'
  if(expired.value)return '支付时限已到，正在确认最终状态'
  if(s==='UNKNOWN'||s==='DISPATCHING')return '正在确认支付状态'
- if(s==='PAYING')return '请扫码完成支付'
+ if(s==='PAYING')return qr.value?'请扫码完成支付':'支付处理中，等待可用支付信息'
  return '正在准备支付订单'
 })
 async function refresh(){
@@ -44,10 +44,10 @@ onUnmounted(()=>{stopped=true;if(timer)clearTimeout(timer);if(clock)clearInterva
   <n-card class="cashier-card" :bordered="false">
    <n-spin :show="loading&&!order&&!denied">
     <n-alert v-if="error" type="warning" style="margin-bottom:16px">{{error}}</n-alert>
-    <div v-if="order" class="cashier-grid">
+    <div v-if="order" class="cashier-grid" :class="{'cashier-result':terminal||expired}">
      <section class="summary">
       <n-text depth="3">订单金额</n-text>
-      <div class="amount">¥ {{(order.amount/100).toFixed(2)}}</div>
+      <div class="amount">{{order.currency==='CNY'?'¥':order.currency}} {{Number.isSafeInteger(order.amount)&&order.amount>=0?(order.amount/100).toFixed(2):'—'}}</div>
       <h2>{{order.subject}}</h2>
       <p>商户订单号</p><div class="order-no">{{order.merchant_order_no}}</div>
       <p>平台订单号</p><div class="order-no">{{order.order_no}}</div>
@@ -55,13 +55,13 @@ onUnmounted(()=>{stopped=true;if(timer)clearTimeout(timer);if(clock)clearInterva
       <div v-if="!terminal&&!expired" class="expiry">剩余支付时间 {{timeLeft}}</div>
      </section>
      <section class="pay-panel">
-      <n-tag :type="order.status==='SUCCESS'?'success':terminal?'default':'warning'">{{statusText}}</n-tag>
+      <n-tag :type="order.status==='SUCCESS'?'success':order.status==='FAILED'?'error':terminal?'default':'warning'">{{statusText}}</n-tag>
       <div v-if="qr" class="qr"><n-qr-code :value="qr" :size="220" :padding="12"/><p>请使用对应支付客户端扫码</p></div>
       <div v-else-if="order.status==='SUCCESS'" class="result-mark success">✓</div>
-      <div v-else-if="terminal" class="result-mark">!</div>
-      <div v-else class="wait"><n-spin size="large"/><p>请勿重复发起支付</p></div>
+      <div v-else-if="terminal" class="result-mark" :class="{failure:order.status==='FAILED'}">{{order.status==='FAILED'?'×':'!'}}</div>
+      <div v-else-if="expired" class="result-mark">!</div><div v-else class="wait"><n-spin size="large"/><p>请勿重复发起支付</p></div>
       <n-alert v-if="expired&&!terminal" type="warning">本地倒计时结束不代表上游未付款，正在等待可信查单或关单结果。</n-alert>
-      <n-alert v-else-if="terminal" :type="order.status==='SUCCESS'?'success':'info'">支付结果以服务端确认状态为准。</n-alert>
+      <n-alert v-else-if="terminal" :type="order.status==='SUCCESS'?'success':order.status==='FAILED'?'error':'info'">{{order.status==='FAILED'?'服务端已确认支付失败。请联系商户获取下一步处理方式。' : '支付结果以服务端确认状态为准。'}}</n-alert>
       <n-button v-if="!terminal&&!denied" secondary :loading="loading" @click="refresh">刷新支付状态</n-button>
      </section>
     </div>
@@ -72,5 +72,5 @@ onUnmounted(()=>{stopped=true;if(timer)clearTimeout(timer);if(clock)clearInterva
  </main>
 </template>
 <style scoped>
-.cashier-shell{min-height:100vh;background:#f4f7f5;padding:0 20px 28px;box-sizing:border-box;color:#172b26}.cashier-header{max-width:980px;margin:0 auto;padding:24px 0;display:flex;justify-content:space-between;align-items:center}.cashier-header strong{font-size:20px;color:#087443}.cashier-card{max-width:980px;margin:36px auto 20px;box-shadow:0 8px 32px #142b270c;border-radius:14px}.cashier-grid{display:grid;grid-template-columns:1fr 1fr;gap:32px;padding:24px}.summary{padding:12px 0}.summary h2{font-size:19px;overflow-wrap:anywhere}.summary p{font-size:13px;color:#71817a;margin:24px 0 4px}.amount{font-size:40px;font-weight:700;color:#087443;margin:12px 0 20px;font-variant-numeric:tabular-nums}.order-no{overflow-wrap:anywhere;font-family:monospace}.expiry{margin-top:24px;color:#71817a;font-variant-numeric:tabular-nums}.pay-panel{display:flex;flex-direction:column;gap:20px;align-items:center;justify-content:center;min-height:330px;border-left:1px solid #e4ebe6;padding-left:28px}.qr{text-align:center}.qr p,.wait p{font-size:13px;color:#71817a}.result-mark{font-size:48px;line-height:82px;width:82px;text-align:center;border-radius:50%;background:#fff5e5;color:#a66d17}.result-mark.success{background:#eaf7ef;color:#18a058}.wait{text-align:center;padding:30px 0}.empty{text-align:center;padding:56px 0;color:#71817a}footer{text-align:center;color:#71817a;font-size:12px}@media(max-width:620px){.cashier-shell{padding:0 12px 20px}.cashier-card{margin:8px auto 18px}.cashier-grid{grid-template-columns:1fr;gap:18px;padding:4px}.summary{text-align:center}.summary p{margin:12px 0 4px}.amount{font-size:34px}.pay-panel{border-left:0;border-top:1px solid #e4ebe6;padding:22px 0 0;min-height:280px}}
-</style>
+.cashier-shell{min-height:100vh;background:#f4f7f5;padding:0 20px 28px;box-sizing:border-box;color:#172b26}.cashier-header{max-width:980px;margin:0 auto;padding:24px 0;display:flex;justify-content:space-between;align-items:center}.cashier-header strong{font-size:20px;color:#079447}.cashier-header strong:before{content:'G';display:inline-grid;place-items:center;background:#079447;color:white;border-radius:7px;width:30px;height:30px;margin-right:8px}.cashier-card{max-width:980px;margin:36px auto 20px;box-shadow:0 8px 32px #142b270c;border-radius:14px}.cashier-grid{display:grid;grid-template-columns:1fr 1fr;gap:32px;padding:24px}.summary{padding:12px 0}.summary h2{font-size:19px;overflow-wrap:anywhere}.summary p{font-size:13px;color:#71817a;margin:24px 0 4px}.amount{font-size:40px;font-weight:700;color:#087443;margin:12px 0 20px;font-variant-numeric:tabular-nums}.order-no{overflow-wrap:anywhere;font-family:monospace}.expiry{margin-top:24px;color:#71817a;font-variant-numeric:tabular-nums}.pay-panel{display:flex;flex-direction:column;gap:20px;align-items:center;justify-content:center;min-height:330px;border-left:1px solid #e4ebe6;padding-left:28px}.qr{text-align:center}.qr p,.wait p{font-size:13px;color:#71817a}.result-mark{font-size:48px;line-height:82px;width:82px;text-align:center;border-radius:50%;background:#fff5e5;color:#a66d17}.result-mark.success{background:#eaf7ef;color:#18a058}.result-mark.failure{background:#fff0f0;color:#c43737}.wait{text-align:center;padding:30px 0}.empty{text-align:center;padding:56px 0;color:#71817a}footer{text-align:center;color:#71817a;font-size:12px}@media(max-width:620px){.cashier-shell{padding:0 12px 20px}.cashier-card{margin:8px auto 18px}.cashier-grid{grid-template-columns:1fr;gap:18px;padding:4px}.summary{text-align:center}.summary p{margin:12px 0 4px}.amount{font-size:34px}.pay-panel{border-left:0;border-top:1px solid #e4ebe6;padding:22px 0 0;min-height:280px}}
+.cashier-result{grid-template-columns:minmax(0,540px);justify-content:center;gap:12px}.cashier-result .pay-panel{grid-row:1;border:0;padding:12px 0;min-height:0;gap:14px}.cashier-result .summary{border:1px solid #e4e9e6;border-radius:8px;padding:20px;text-align:left}.cashier-result .pay-panel :deep(.n-tag){font-size:16px;font-weight:700}.cashier-result .amount{font-size:30px}</style>
