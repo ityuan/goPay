@@ -10,3 +10,11 @@
 第二阶段已加入 HTTP→真实 gRPC→MySQL 管理链路集成测试（GOPAY_TEST_ADMIN_DSN，仅一次性 CI 数据库）；覆盖安装、登录、RBAC、商户新增与修改、凭证生成与停用、通道配置/授权、平台与商户额度快照及退出。CI 加载 002_admin.sql 并执行 go build ./...、go test -race ./...、npm run build。新增支付状态机及 RSA 签名测试。尚未取得目标环境的通过记录，不得标记为已验收。
 
 第三阶段新增测试：路由策略、HMAC 防篡改及时间窗、订单并发幂等、派发互斥、可信事实与 Outbox、支付宝金额匹配、微信回调解密、通知地址防 SSRF、收银台 token。CI 旧提交 7124ae4 的 push run #7 通过，包含扫码适配器的 e06e716 的 push run #11 通过；新提交以 Actions 记录为准，尚无实际商户沙箱验收。
+
+
+## 2026-12-03 服务端补全新增测试
+- trade 运营统计日期范围（默认近 30 日、最大 366 日）。
+- channel 统计日期范围（按 business.timezone、最大 90 日），当前 pending 与历史 daily quota 分开返回。
+- system callback base 仅接受安全 HTTPS URL；通知重试时间必须递增；支付/转账开关保持只读。
+- admin Gateway 对 Ledger 余额、Journal、清算、对账、出款、交易运营和通知人工重试执行独立 RBAC。
+- notification retry 只允许 EXHAUSTED 记录，使用 trusted actor、request_key、reason 和 Migration 018 审计。
