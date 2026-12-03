@@ -38,12 +38,12 @@ func(s Service) CreateRefund(ctx context.Context,r CreateRefundRequest)(RefundVi
  raw,e:=json.Marshal(struct{MerchantOrderNo,MerchantRefundNo string;Amount int64;Reason string}{r.MerchantOrderNo,r.MerchantRefundNo,r.Amount,r.Reason});if e!=nil{return empty,e};hash:=sha256.Sum256(raw)
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return empty,e};defer tx.Rollback()
  id,e:=auth.Random(18);if e!=nil{return empty,e};no:="R"+id
- // Reserve both idempotency key and merchant refund number transactionally.
- // INSERT .. ON DUPLICATE KEY serializes concurrent requests even when they
- // target different original orders; a duplicate is resolved by reading the
- // winning reservation rather than leaking a duplicate-key database error.
- if _,e=tx.ExecContext(ctx,`INSERT INTO refund_idempotency(merchant_id,idempotency_key,merchant_refund_no,request_hash,refund_no)
- VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE idempotency_key=idempotency_key`,r.MerchantID,r.IdempotencyKey,r.MerchantRefundNo,hash[:],no);e!=nil{return empty,e}
+ // Reserve both merchant-scoped identifiers transactionally. INSERT IGNORE
+ // lets concurrent identical requests converge on the first committed row;
+ // the following reads distinguish an idempotent retry from a conflicting
+ // payload or a reused merchant refund number without an upsert lock cycle.
+ if _,e=tx.ExecContext(ctx,`INSERT IGNORE INTO refund_idempotency(merchant_id,idempotency_key,merchant_refund_no,request_hash,refund_no)
+ VALUES(?,?,?,?,?)`,r.MerchantID,r.IdempotencyKey,r.MerchantRefundNo,hash[:],no);e!=nil{return empty,e}
  var oldNo string;var oldHash []byte
  e=tx.QueryRowContext(ctx,"SELECT refund_no,request_hash FROM refund_idempotency WHERE merchant_id=? AND idempotency_key=? FOR UPDATE",r.MerchantID,r.IdempotencyKey).Scan(&oldNo,&oldHash)
  if e==nil{
