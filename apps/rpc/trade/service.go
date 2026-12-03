@@ -18,6 +18,11 @@ func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "bizorder.list":
   rows,e:=s.DB.QueryContext(ctx,"SELECT biz_no,merchant_id,merchant_order_no,amount,currency,status,created_at FROM biz_order ORDER BY created_at DESC,biz_no DESC LIMIT 500");if e!=nil{return nil,e};defer rows.Close()
   out:=[]BizRow{};for rows.Next(){var v BizRow;if e=rows.Scan(&v.BizNo,&v.MerchantID,&v.MerchantOrderNo,&v.Amount,&v.Currency,&v.Status,&v.CreatedAt);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
+ case "trade.stats.overview":return s.operationsOverview(ctx,c.Body)
+ case "bizorder.get":return s.businessOrderDetail(ctx,c.Body)
+ case "payorder.get":return s.paymentOrderDetail(ctx,c.Body)
+ case "refund.list":return s.refundList(ctx,c.Body)
+ case "notify.list":return s.notifyList(ctx,c.Body)
  case "payorder.list":
   rows,e:=s.DB.QueryContext(ctx,"SELECT pay_no,biz_no,merchant_id,channel_id,attempt_no,amount,currency,status,channel_trade_no,created_at FROM pay_order ORDER BY created_at DESC,pay_no DESC LIMIT 500");if e!=nil{return nil,e};defer rows.Close()
   out:=[]PayRow{};for rows.Next(){var v PayRow;if e=rows.Scan(&v.PayNo,&v.BizNo,&v.MerchantID,&v.ChannelID,&v.Attempt,&v.Amount,&v.Currency,&v.Status,&v.ChannelTradeNo,&v.CreatedAt);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
