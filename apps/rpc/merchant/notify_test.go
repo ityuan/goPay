@@ -1,7 +1,6 @@
 package merchant
 
 import (
-	"encoding/json"
 	"testing"
 )
 
@@ -49,8 +48,7 @@ func TestValidateNotificationEvent(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var body json.RawMessage = []byte(tt.body)
-			err := validateNotificationEvent(tt.eventID, body)
+			err := validateNotificationEvent(tt.eventID, []byte(tt.body))
 			if (err != nil) != tt.wantError {
 				t.Fatalf("validateNotificationEvent() error = %v, wantError %v", err, tt.wantError)
 			}
