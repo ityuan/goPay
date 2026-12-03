@@ -390,7 +390,7 @@ func (s Service) listReconciliationCaseEvents(ctx context.Context, raw []byte) (
 		FROM ledger_reconciliation_case_event WHERE case_no=? ORDER BY id LIMIT 1000`,q.CaseNo)
 	if err!=nil{return nil,err}
 	defer rows.Close()
-	type event struct { Action string `json:"action"`; From string `json:"from_status"`; To string `json:"to_status"`; Actor string `json:"actor_id"`; Reason string `json:"reason"`; RequestKey string `json:"request_key"`; Version uint64 `json:"case_version"`; Created time.Time `json:"created_at"`; ScanStatus string `json:"scan_status"` }
+	type event struct { Action string `json:"action"`; From string `json:"from_status"`; To string `json:"to_status"`; Actor string `json:"actor_id"`; Reason string `json:"reason"`; RequestKey string `json:"request_key"`; Version uint64 `json:"case_version"`; Created time.Time `json:"created_at"` }
 	out:=[]event{}
 	for rows.Next(){var v event;if err=rows.Scan(&v.Action,&v.From,&v.To,&v.Actor,&v.Reason,&v.RequestKey,&v.Version,&v.Created);err!=nil{return nil,err};out=append(out,v)}
 	return out,rows.Err()
@@ -405,7 +405,7 @@ func (s Service) listReconciliationEvidence(ctx context.Context, raw []byte) (an
 		FROM ledger_reconciliation_case_evidence WHERE case_no=? ORDER BY id LIMIT 500`,q.CaseNo)
 	if err!=nil{return nil,err}
 	defer rows.Close()
-	type evidence struct { ID uint64 `json:"id"`; ObjectKey string `json:"object_key"`; Filename string `json:"filename"`; MIME string `json:"mime_type"`; Size uint64 `json:"byte_size"`; SHA256 string `json:"sha256"`; UploadedBy string `json:"uploaded_by"`; Created time.Time `json:"created_at"` }
+	type evidence struct { ID uint64 `json:"id"`; ObjectKey string `json:"object_key"`; Filename string `json:"filename"`; MIME string `json:"mime_type"`; Size uint64 `json:"byte_size"`; SHA256 string `json:"sha256"`; UploadedBy string `json:"uploaded_by"`; Created time.Time `json:"created_at"`; ScanStatus string `json:"scan_status"` }
 	out:=[]evidence{}
 	for rows.Next(){var v evidence;if err=rows.Scan(&v.ID,&v.ObjectKey,&v.Filename,&v.MIME,&v.Size,&v.SHA256,&v.UploadedBy,&v.Created,&v.ScanStatus);err!=nil{return nil,err};out=append(out,v)}
 	return out,rows.Err()
