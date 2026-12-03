@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -367,4 +366,3 @@ func (s Service) listReconciliationEvidence(ctx context.Context, raw []byte) (an
 	return out,rows.Err()
 }
 
-var _ = errors.Is
