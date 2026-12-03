@@ -96,15 +96,15 @@ func(s Service) account(tx *sql.Tx,key,kind,currency string,mid,cid uint64)(uint
  if e:=tx.QueryRow("SELECT id,status FROM ledger_account WHERE account_key=? FOR UPDATE",key).Scan(&id,&state);e!=nil{return 0,e}
  if state!=1{return 0,errors.New("ledger account disabled")};return id,nil
 }
-func(s Service) existing(tx *sql.Tx,key,event,biz,pay,trade,currency string,channel uint64,amount,feeAmount int64)(bool,error){
- var id uint64;var oldEvent,oldBiz,oldPay,oldTrade,oldCurrency string;var oldChannel uint64;var oldAmount,oldFee int64
- e:=tx.QueryRow("SELECT id,event_type,biz_no,pay_no,provider_trade_no,currency,channel_id,amount,fee_amount FROM ledger_journal WHERE idempotency_key=? FOR UPDATE",key).Scan(&id,&oldEvent,&oldBiz,&oldPay,&oldTrade,&oldCurrency,&oldChannel,&oldAmount,&oldFee)
+func(s Service) existing(tx *sql.Tx,key,event,biz,pay,trade,currency string,merchant,channel uint64,amount,feeAmount int64)(bool,error){
+ var id uint64;var oldEvent,oldBiz,oldPay,oldTrade,oldCurrency string;var oldMerchant,oldChannel uint64;var oldAmount,oldFee int64
+ e:=tx.QueryRow("SELECT id,event_type,biz_no,pay_no,provider_trade_no,currency,merchant_id,channel_id,amount,fee_amount FROM ledger_journal WHERE idempotency_key=? FOR UPDATE",key).Scan(&id,&oldEvent,&oldBiz,&oldPay,&oldTrade,&oldCurrency,&oldMerchant,&oldChannel,&oldAmount,&oldFee)
  if e==sql.ErrNoRows{return false,nil};if e!=nil{return false,e}
- if oldEvent!=event||oldBiz!=biz||oldPay!=pay||oldTrade!=trade||oldCurrency!=currency||oldChannel!=channel||oldAmount!=amount||oldFee!=feeAmount{return false,status.Error(codes.AlreadyExists,"ledger idempotency conflict")}
+ if oldEvent!=event||oldBiz!=biz||oldPay!=pay||oldTrade!=trade||oldCurrency!=currency||oldMerchant!=merchant||oldChannel!=channel||oldAmount!=amount||oldFee!=feeAmount{return false,status.Error(codes.AlreadyExists,"ledger idempotency conflict")}
  return true,nil
 }
 type entry struct{account uint64;direction string;amount int64}
-func(s Service) journal(tx *sql.Tx,idempotency,event,biz,pay,trade,currency string,channel uint64,amount,feeAmount int64,occurred time.Time,entries []entry)(string,error){
+func(s Service) journal(tx *sql.Tx,idempotency,event,biz,pay string,merchant uint64,trade,currency string,channel uint64,amount,feeAmount int64,occurred time.Time,entries []entry)(string,error){
  var debit,credit int64
  for _,v:=range entries{
   if v.amount<=0{continue}
@@ -114,7 +114,7 @@ func(s Service) journal(tx *sql.Tx,idempotency,event,biz,pay,trade,currency stri
  }
  if debit==0||debit!=credit{return "",errors.New("unbalanced journal")}
  no,e:=randomNo("J");if e!=nil{return "",e}
- res,e:=tx.Exec("INSERT INTO ledger_journal(journal_no,idempotency_key,event_type,biz_no,pay_no,channel_id,provider_trade_no,currency,amount,fee_amount,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",no,idempotency,event,biz,pay,channel,trade,currency,amount,feeAmount,occurred.UTC());if e!=nil{return "",e}
+ res,e:=tx.Exec("INSERT INTO ledger_journal(journal_no,idempotency_key,event_type,biz_no,pay_no,merchant_id,channel_id,provider_trade_no,currency,amount,fee_amount,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",no,idempotency,event,biz,pay,merchant,channel,trade,currency,amount,feeAmount,occurred.UTC());if e!=nil{return "",e}
  jid,e:=res.LastInsertId();if e!=nil{return "",e}
  for _,v:=range entries{
   if v.amount==0{continue}
@@ -130,12 +130,12 @@ func(s Service) postPayment(ctx context.Context,v PaymentPost)(any,error){
  if !code.MatchString(v.PayNo)||!code.MatchString(v.BizNo)||v.MerchantID==0||v.ChannelID==0||v.Amount<=0||v.Amount>9007199254740991||v.Currency!="CNY"||v.FeeBP<0||v.FeeBP>10000||v.ProviderTradeNo==""||len(v.ProviderTradeNo)>128||v.PaidAt.IsZero(){return nil,rpcwire.Bad("invalid payment posting")}
  feeAmount:=fee(v.Amount,v.FeeBP);net:=v.Amount-feeAmount;idem:="payment:"+v.PayNo
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
- exists,e:=s.existing(tx,idem,"payment.success",v.BizNo,v.PayNo,v.ProviderTradeNo,v.Currency,v.ChannelID,v.Amount,feeAmount);if e!=nil{return nil,e};if exists{return map[string]string{"status":"POSTED"},tx.Commit()}
+ exists,e:=s.existing(tx,idem,"payment.success",v.BizNo,v.PayNo,v.ProviderTradeNo,v.Currency,v.MerchantID,v.ChannelID,v.Amount,feeAmount);if e!=nil{return nil,e};if exists{return map[string]string{"status":"POSTED"},tx.Commit()}
  channel,e:=s.account(tx,fmt.Sprintf("channel:receivable:%d:%s",v.ChannelID,v.Currency),"ASSET",v.Currency,0,v.ChannelID);if e!=nil{return nil,e}
  merchant,e:=s.account(tx,fmt.Sprintf("merchant:payable:%d:%s",v.MerchantID,v.Currency),"LIABILITY",v.Currency,v.MerchantID,0);if e!=nil{return nil,e}
  revenue,e:=s.account(tx,"platform:fee-revenue:"+v.Currency,"REVENUE",v.Currency,0,0);if e!=nil{return nil,e}
  entries:=[]entry{{channel,"DEBIT",v.Amount},{merchant,"CREDIT",net}};if feeAmount>0{entries=append(entries,entry{revenue,"CREDIT",feeAmount})}
- if _,e=s.journal(tx,idem,"payment.success",v.BizNo,v.PayNo,v.ProviderTradeNo,v.Currency,v.ChannelID,v.Amount,feeAmount,v.PaidAt,entries);e!=nil{return nil,e}
+ if _,e=s.journal(tx,idem,"payment.success",v.BizNo,v.PayNo,v.MerchantID,v.ProviderTradeNo,v.Currency,v.ChannelID,v.Amount,feeAmount,v.PaidAt,entries);e!=nil{return nil,e}
  return map[string]string{"status":"POSTED"},tx.Commit()
 }
 func(s Service) postRefund(ctx context.Context,v RefundPost)(any,error){
@@ -154,7 +154,14 @@ func(s Service) postRefund(ctx context.Context,v RefundPost)(any,error){
  if e!=sql.ErrNoRows{return nil,e}
  idem:="refund:"+v.RefundNo
  var original,originalFee int64;var channelID,merchantID uint64;var currency string
- if e=tx.QueryRow("SELECT j.amount,j.fee_amount,j.channel_id,j.currency,a.merchant_id FROM ledger_journal j JOIN ledger_entry le ON le.journal_id=j.id JOIN ledger_account a ON a.id=le.account_id WHERE j.pay_no=? AND j.event_type='payment.success' AND a.account_type='LIABILITY' AND le.direction='CREDIT' FOR UPDATE",v.PayNo).Scan(&original,&originalFee,&channelID,&currency,&merchantID);e!=nil{return nil,e}
+ if e=tx.QueryRow("SELECT amount,fee_amount,channel_id,currency,merchant_id FROM ledger_journal WHERE pay_no=? AND event_type='payment.success' FOR UPDATE",v.PayNo).Scan(&original,&originalFee,&channelID,&currency,&merchantID);e!=nil{return nil,e}
+ // Backward compatibility for journals created before merchant_id was stored
+ // on the journal header. New journals never depend on an optional entry.
+ if merchantID==0{
+  var legacy sql.NullInt64
+  e=tx.QueryRow("SELECT MIN(a.merchant_id) FROM ledger_journal j JOIN ledger_entry le ON le.journal_id=j.id JOIN ledger_account a ON a.id=le.account_id WHERE j.pay_no=? AND j.event_type='payment.success' AND a.account_type='LIABILITY' AND le.direction='CREDIT' GROUP BY j.id HAVING COUNT(DISTINCT a.merchant_id)=1",v.PayNo).Scan(&legacy)
+  if e==nil&&legacy.Valid{merchantID=uint64(legacy.Int64)}else if e!=nil&&e!=sql.ErrNoRows{return nil,e}
+ }
  if original<=0||channelID!=v.ChannelID||merchantID!=v.MerchantID||currency!=v.Currency{return nil,status.Error(codes.FailedPrecondition,"refund does not match original payment")}
  var prior,priorFee int64
  if e=tx.QueryRow("SELECT COALESCE(SUM(amount),0),COALESCE(SUM(fee_reversed),0) FROM ledger_refund WHERE pay_no=? AND status='SUCCESS'",v.PayNo).Scan(&prior,&priorFee);e!=nil{return nil,e}
@@ -166,7 +173,7 @@ func(s Service) postRefund(ctx context.Context,v RefundPost)(any,error){
  merchant,e:=s.account(tx,fmt.Sprintf("merchant:payable:%d:%s",merchantID,currency),"LIABILITY",currency,merchantID,0);if e!=nil{return nil,e}
  revenue,e:=s.account(tx,"platform:fee-revenue:"+currency,"REVENUE",currency,0,0);if e!=nil{return nil,e}
  entries:=[]entry{{channel,"CREDIT",v.Amount}};if net>0{entries=append(entries,entry{merchant,"DEBIT",net})};if feeReverse>0{entries=append(entries,entry{revenue,"DEBIT",feeReverse})}
- if _,e=s.journal(tx,idem,"refund.success",v.BizNo,v.PayNo,v.ProviderRefundNo,v.Currency,v.ChannelID,v.Amount,feeReverse,v.OccurredAt,entries);e!=nil{return nil,e}
+ if _,e=s.journal(tx,idem,"refund.success",v.BizNo,v.PayNo,v.MerchantID,v.ProviderRefundNo,v.Currency,v.ChannelID,v.Amount,feeReverse,v.OccurredAt,entries);e!=nil{return nil,e}
  if _,e=tx.Exec("INSERT INTO ledger_refund(refund_no,idempotency_key,pay_no,biz_no,merchant_id,channel_id,amount,fee_reversed,currency,status,provider_refund_no) VALUES(?,?,?,?,?,?,?,?,?,'SUCCESS',?)",v.RefundNo,v.IdempotencyKey,v.PayNo,v.BizNo,v.MerchantID,v.ChannelID,v.Amount,feeReverse,v.Currency,v.ProviderRefundNo);e!=nil{return nil,e}
  return map[string]string{"status":"POSTED","fee_reversed":fmt.Sprint(feeReverse)},tx.Commit()
 }
@@ -179,9 +186,9 @@ func(s Service) balance(ctx context.Context,raw []byte)(any,error){
 func(s Service) journals(ctx context.Context,raw []byte)(any,error){
  var q struct{BizNo string `json:"biz_no"`;PayNo string `json:"pay_no"`}
  if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e}
- rows,e:=s.DB.QueryContext(ctx,"SELECT journal_no,idempotency_key,event_type,biz_no,pay_no,provider_trade_no,channel_id,currency,amount,fee_amount,state,occurred_at,created_at FROM ledger_journal WHERE (?='' OR biz_no=?) AND (?='' OR pay_no=?) ORDER BY id DESC LIMIT 500",q.BizNo,q.BizNo,q.PayNo,q.PayNo);if e!=nil{return nil,e};defer rows.Close()
- type item struct{No,Idempotency,Type,Biz,Pay,Trade,Currency,State string;Channel uint64;Amount,Fee int64;Occurred,Created time.Time}
- out:=[]item{};for rows.Next(){var v item;if e=rows.Scan(&v.No,&v.Idempotency,&v.Type,&v.Biz,&v.Pay,&v.Trade,&v.Channel,&v.Currency,&v.Amount,&v.Fee,&v.State,&v.Occurred,&v.Created);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
+ rows,e:=s.DB.QueryContext(ctx,"SELECT journal_no,idempotency_key,event_type,biz_no,pay_no,merchant_id,provider_trade_no,channel_id,currency,amount,fee_amount,state,occurred_at,created_at FROM ledger_journal WHERE (?='' OR biz_no=?) AND (?='' OR pay_no=?) ORDER BY id DESC LIMIT 500",q.BizNo,q.BizNo,q.PayNo,q.PayNo);if e!=nil{return nil,e};defer rows.Close()
+ type item struct{No,Idempotency,Type,Biz,Pay,Trade,Currency,State string;Merchant,Channel uint64;Amount,Fee int64;Occurred,Created time.Time}
+ out:=[]item{};for rows.Next(){var v item;if e=rows.Scan(&v.No,&v.Idempotency,&v.Type,&v.Biz,&v.Pay,&v.Merchant,&v.Trade,&v.Channel,&v.Currency,&v.Amount,&v.Fee,&v.State,&v.Occurred,&v.Created);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
 }
 func(s Service) importSettlement(ctx context.Context,v SettlementImport)(any,error){
  if !code.MatchString(v.BatchNo)||v.ChannelID==0||v.Currency!="CNY"||v.StatementDate.IsZero()||len(v.Lines)==0||len(v.Lines)>10000{return nil,rpcwire.Bad("invalid settlement statement")}
@@ -214,14 +221,14 @@ func(s Service) postSettlement(ctx context.Context,raw []byte)(any,error){
  if state=="SETTLED"{return map[string]string{"status":"SETTLED"},tx.Commit()}
  if state!="MATCHED"||amount<=0{return nil,status.Error(codes.FailedPrecondition,"settlement batch is not fully matched")}
  idem:="settlement:"+q.BatchNo
- exists,e:=s.existing(tx,idem,"channel.settlement",q.BatchNo,"","",currency,channel,amount,0);if e!=nil{return nil,e}
+ exists,e:=s.existing(tx,idem,"channel.settlement",q.BatchNo,"","",currency,0,channel,amount,0);if e!=nil{return nil,e}
  if !exists{
   bank,e:=s.account(tx,"platform:bank-cash:"+currency,"ASSET",currency,0,0);if e!=nil{return nil,e}
   clearing,e:=s.account(tx,fmt.Sprintf("channel:receivable:%d:%s",channel,currency),"ASSET",currency,0,channel);if e!=nil{return nil,e}
   var debit,credit int64
   if e=tx.QueryRow("SELECT debit_total,credit_total FROM ledger_account WHERE id=? FOR UPDATE",clearing).Scan(&debit,&credit);e!=nil{return nil,e}
   if debit-credit<amount{return nil,status.Error(codes.FailedPrecondition,"settlement exceeds channel receivable balance")}
-  if _,e=s.journal(tx,idem,"channel.settlement",q.BatchNo,"","",currency,channel,amount,0,time.Now(),[]entry{{bank,"DEBIT",amount},{clearing,"CREDIT",amount}});e!=nil{return nil,e}
+  if _,e=s.journal(tx,idem,"channel.settlement",q.BatchNo,"",0,"",currency,channel,amount,0,time.Now(),[]entry{{bank,"DEBIT",amount},{clearing,"CREDIT",amount}});e!=nil{return nil,e}
  }
  if _,e=tx.Exec("UPDATE ledger_settlement_batch SET state='SETTLED' WHERE batch_no=? AND state='MATCHED'",q.BatchNo);e!=nil{return nil,e}
  return map[string]string{"status":"SETTLED"},tx.Commit()
@@ -293,15 +300,18 @@ func(s Service) confirmPayout(ctx context.Context,raw []byte)(any,error){
  if e:=rpcwire.Decode(raw,&v);e!=nil{return nil,e}
  if !code.MatchString(v.BatchNo)||!code.MatchString(v.BankReference)||v.PaidAt.IsZero(){return nil,rpcwire.Bad("invalid payout confirmation")}
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
- var mid uint64;var amount int64;var currency,state string
- if e=tx.QueryRow("SELECT merchant_id,amount,currency,state FROM ledger_merchant_payout_batch WHERE batch_no=? FOR UPDATE",v.BatchNo).Scan(&mid,&amount,&currency,&state);e!=nil{return nil,e}
- if state=="PAID"{return map[string]string{"status":"PAID"},tx.Commit()}
+ var mid uint64;var amount int64;var currency,state string;var oldReference sql.NullString;var oldPaidAt sql.NullTime
+ if e=tx.QueryRow("SELECT merchant_id,amount,currency,state,bank_reference,paid_at FROM ledger_merchant_payout_batch WHERE batch_no=? FOR UPDATE",v.BatchNo).Scan(&mid,&amount,&currency,&state,&oldReference,&oldPaidAt);e!=nil{return nil,e}
+ if state=="PAID"{
+  if oldReference.Valid&&oldReference.String==v.BankReference&&oldPaidAt.Valid&&oldPaidAt.Time.Equal(v.PaidAt.UTC().Truncate(time.Microsecond)){return map[string]string{"status":"PAID"},tx.Commit()}
+  return nil,status.Error(codes.AlreadyExists,"payout already confirmed with different bank details")
+ }
  if state!="PREPARED"{return nil,status.Error(codes.FailedPrecondition,"payout is not prepared")}
  merchant,e:=s.account(tx,fmt.Sprintf("merchant:payable:%d:%s",mid,currency),"LIABILITY",currency,mid,0);if e!=nil{return nil,e}
  bank,e:=s.account(tx,"platform:bank-cash:"+currency,"ASSET",currency,0,0);if e!=nil{return nil,e}
  idem:="merchant-payout:"+v.BatchNo
- exists,e:=s.existing(tx,idem,"merchant.payout",v.BatchNo,"",v.BankReference,currency,0,amount,0);if e!=nil{return nil,e}
- if !exists{if _,e=s.journal(tx,idem,"merchant.payout",v.BatchNo,"",v.BankReference,currency,0,amount,0,v.PaidAt,[]entry{{merchant,"DEBIT",amount},{bank,"CREDIT",amount}});e!=nil{return nil,e}}
+ exists,e:=s.existing(tx,idem,"merchant.payout",v.BatchNo,"",v.BankReference,currency,mid,0,amount,0);if e!=nil{return nil,e}
+ if !exists{if _,e=s.journal(tx,idem,"merchant.payout",v.BatchNo,"",mid,v.BankReference,currency,0,amount,0,v.PaidAt,[]entry{{merchant,"DEBIT",amount},{bank,"CREDIT",amount}});e!=nil{return nil,e}}
  if _,e=tx.Exec("UPDATE ledger_merchant_payout_batch SET state='PAID',bank_reference=?,paid_at=? WHERE batch_no=? AND state='PREPARED'",v.BankReference,v.PaidAt,v.BatchNo);e!=nil{return nil,e}
  return map[string]string{"status":"PAID"},tx.Commit()
 }
@@ -316,7 +326,7 @@ func(s Service) failPayout(ctx context.Context,raw []byte)(any,error){
 func(s Service) listPayouts(ctx context.Context,raw []byte)(any,error){
  var q struct{MerchantID uint64 `json:"merchant_id"`}
  if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};if q.MerchantID==0{return nil,rpcwire.Bad("merchant required")}
- rows,e:=s.DB.QueryContext(ctx,"SELECT batch_no,idempotency_key,merchant_id,amount,currency,state,bank_reference,created_at,paid_at FROM ledger_merchant_payout_batch WHERE merchant_id=? ORDER BY created_at DESC LIMIT 200",q.MerchantID);if e!=nil{return nil,e};defer rows.Close()
+ rows,e:=s.DB.QueryContext(ctx,"SELECT batch_no,idempotency_key,merchant_id,amount,currency,state,COALESCE(bank_reference,''),created_at,paid_at FROM ledger_merchant_payout_batch WHERE merchant_id=? ORDER BY created_at DESC LIMIT 200",q.MerchantID);if e!=nil{return nil,e};defer rows.Close()
  type item struct{BatchNo,IdempotencyKey,Currency,State,BankReference string;MerchantID uint64;Amount int64;CreatedAt time.Time;PaidAt sql.NullTime}
  out:=[]item{}
  for rows.Next(){var v item;if e=rows.Scan(&v.BatchNo,&v.IdempotencyKey,&v.MerchantID,&v.Amount,&v.Currency,&v.State,&v.BankReference,&v.CreatedAt,&v.PaidAt);e!=nil{return nil,e};out=append(out,v)}
