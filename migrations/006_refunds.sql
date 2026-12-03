@@ -1,0 +1,27 @@
+USE mpay_trade;
+CREATE TABLE IF NOT EXISTS refund_order (
+ refund_no VARCHAR(64) PRIMARY KEY,
+ biz_no VARCHAR(64) NOT NULL,
+ pay_no VARCHAR(64) NOT NULL,
+ merchant_id BIGINT UNSIGNED NOT NULL,
+ merchant_refund_no VARCHAR(128) NOT NULL,
+ idempotency_key VARCHAR(128) NOT NULL,
+ request_hash BINARY(32) NOT NULL,
+ channel_id BIGINT UNSIGNED NOT NULL,
+ amount BIGINT NOT NULL,
+ currency CHAR(3) NOT NULL,
+ reason VARCHAR(256) NOT NULL,
+ status ENUM('CREATED','PROCESSING','UNKNOWN','PROVIDER_SUCCESS','SUCCESS','FAILED') NOT NULL DEFAULT 'CREATED',
+ provider_refund_no VARCHAR(128) NOT NULL DEFAULT '',
+ success_at DATETIME(6) NULL,
+ attempts INT UNSIGNED NOT NULL DEFAULT 0,
+ next_at DATETIME(6) NOT NULL,
+ last_error VARCHAR(512) NOT NULL DEFAULT '',
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ UNIQUE KEY uk_refund_idem(merchant_id,idempotency_key),
+ UNIQUE KEY uk_refund_merchant_no(merchant_id,merchant_refund_no),
+ KEY idx_refund_due(status,next_at),
+ KEY idx_refund_pay(pay_no,status),
+ CHECK(amount>0)
+);

@@ -15,3 +15,10 @@ undefined
 ## 商户联调说明
 - 支付宝增加可选的官方沙箱网关 `https://openapi.alipaydev.com/gateway.do`，只有显式沙箱测试字段才可选用。环境变量 `GOPAY_ALIPAY_SANDBOX_APP_ID`、`GOPAY_ALIPAY_SANDBOX_SELLER_ID`、`GOPAY_ALIPAY_SANDBOX_PRIVATE_KEY`、`GOPAY_ALIPAY_SANDBOX_PUBLIC_KEY`、`GOPAY_ALIPAY_SANDBOX_NOTIFY_URL` 配齐后运行 `go test ./pkg/payment/plugins/alipay -run TestAlipaySandboxLifecycle -v`。当前开发容器未提供真实沙箱凭证，因此本轮不会宣称已完成支付宝在线联调。
 - 微信官方 Native APIv3 文档使用 `api.mch.weixin.qq.com` 并要求商户 API 证书签名、平台公钥/证书验签；官方文档没有给出可通用使用的 APIv3 Native 沙箱网关。本项目先用签名/回调/密文测试和双公钥轮换测试覆盖协议，再需由商户提供正式测试商户号、AppID、API 证书、APIv3 密钥和可进行小额真实交易的验收授权，才能做端到端验证。
+
+
+## 退款开发接口
+- `POST /open/v1/refunds`：使用原商户 HMAC 认证及 Idempotency-Key，按商户订单号和商户退款单号创建退款申请。
+- `GET /open/v1/refunds/{merchant_refund_no}`：查询退款状态。
+- 退款创建只允许原支付已可信成功的订单，累计 CREATED/PROCESSING/UNKNOWN/PROVIDER_SUCCESS/SUCCESS 金额不得超过原支付金额。
+- Worker 使用同一个 provider refund number 重试；网络结果未知时先查询，不创建新退款号。只有可信上游 SUCCESS 后才向 ledger 过账，随后投递 payment.refunded 商户通知。

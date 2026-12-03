@@ -75,6 +75,7 @@ func(rt *Runtime) WorkerHandle(ctx context.Context,c rpcwire.Command)(any,error)
  // not stop other categories of work; details are not exposed publicly.
  errs:=[]string{}
  if e:=rt.workOrder(ctx);e!=nil{errs=append(errs,"order")}
+ if e:=rt.workRefund(ctx);e!=nil{errs=append(errs,"refund")}
  if e:=rt.workOutbox(ctx);e!=nil{errs=append(errs,"outbox")}
  if e:=rt.workNotify(ctx);e!=nil{errs=append(errs,"notify")}
  return map[string]any{"retry_categories":errs},nil

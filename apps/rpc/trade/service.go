@@ -13,6 +13,8 @@ func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
   if s.Runtime==nil{return nil,status.Error(codes.Unavailable,"execution unavailable")};return s.Runtime.Callback(ctx,c.Body)
  case "open.create":return s.create(ctx,c.Body)
  case "open.query":return s.query(ctx,c.Body)
+ case "refund.create":return s.createRefund(ctx,c.Body)
+ case "refund.query":return s.queryRefund(ctx,c.Body)
  case "bizorder.list":
   rows,e:=s.DB.QueryContext(ctx,"SELECT biz_no,merchant_id,merchant_order_no,amount,currency,status,created_at FROM biz_order ORDER BY created_at DESC,biz_no DESC LIMIT 500");if e!=nil{return nil,e};defer rows.Close()
   out:=[]BizRow{};for rows.Next(){var v BizRow;if e=rows.Scan(&v.BizNo,&v.MerchantID,&v.MerchantOrderNo,&v.Amount,&v.Currency,&v.Status,&v.CreatedAt);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
