@@ -65,6 +65,23 @@ func TestFinancialControlsAndPostingFaultInjectionMySQL(t *testing.T){
  journal=posted.(map[string]any)["journal_no"].(string)
  retry,err:=call("ledger.adjustment.post","poster_"+suffix,makerPerms,map[string]any{"adjustment_no":no,"request_key":"post_ok_"+suffix,"expected_version":uint64(3)});if err!=nil{t.Fatal("retry after simulated lost response",err)}
  if retry.(map[string]any)["journal_no"]!=journal{t.Fatal("lost-response retry returned a different journal")}
+ overflowDebit:=addAccount("overflow-debit","ASSET","CNY")
+ overflowCredit:=addAccount("overflow-credit","LIABILITY","CNY")
+ if _,err=db.ExecContext(ctx,"UPDATE ledger_account SET debit_total=? WHERE id=?",int64(math.MaxInt64-5),overflowDebit);err!=nil{t.Fatal(err)}
+ overflowLines:=[]map[string]any{
+  {"account_id":overflowDebit,"direction":"DEBIT","amount":10,"currency":"CNY","memo":"overflow test"},
+  {"account_id":overflowCredit,"direction":"CREDIT","amount":10,"currency":"CNY","memo":"overflow test"},
+ }
+ overflowDraft,err:=call("ledger.adjustment.create","overflow_maker_"+suffix,makerPerms,map[string]any{"request_key":"overflow_create_"+suffix,"adjustment_type":"MANUAL_ADJUSTMENT","currency":"CNY","total_amount":10,"reason":"account total overflow injection","lines":overflowLines});if err!=nil{t.Fatal("create overflow adjustment",err)}
+ overflowNo:=overflowDraft.(adjustmentView).AdjustmentNo
+ if _,err=call("ledger.adjustment.submit","overflow_maker_"+suffix,makerPerms,map[string]any{"adjustment_no":overflowNo,"request_key":"overflow_submit_"+suffix,"expected_version":uint64(1),"reason":"submit overflow test"});err!=nil{t.Fatal(err)}
+ if _,err=call("ledger.adjustment.approve","overflow_checker_"+suffix,approvePerms,map[string]any{"adjustment_no":overflowNo,"request_key":"overflow_approve_"+suffix,"expected_version":uint64(2),"decision_note":"approve overflow test"});err!=nil{t.Fatal(err)}
+ if _,err=call("ledger.adjustment.post","overflow_poster_"+suffix,makerPerms,map[string]any{"adjustment_no":overflowNo,"request_key":"overflow_post_"+suffix,"expected_version":uint64(3)});err==nil{t.Fatal("account running total overflow should abort posting")}
+ var overflowState,overflowJournal string;var overflowBalance int64
+ if err=db.QueryRowContext(ctx,"SELECT status,journal_no FROM ledger_adjustment_request WHERE adjustment_no=?",overflowNo).Scan(&overflowState,&overflowJournal);err!=nil{t.Fatal(err)}
+ if err=db.QueryRowContext(ctx,"SELECT debit_total FROM ledger_account WHERE id=?",overflowDebit).Scan(&overflowBalance);err!=nil{t.Fatal(err)}
+ if overflowState!="APPROVED"||overflowJournal!=""||overflowBalance!=math.MaxInt64-5{t.Fatalf("overflow posting was not rolled back: %s %s %d",overflowState,overflowJournal,overflowBalance)}
+ if _,err=db.ExecContext(ctx,"UPDATE ledger_account SET debit_total=0 WHERE id=?",overflowDebit);err!=nil{t.Fatal(err)}
  snapshot,err:=call("ledger.trial-balance.snapshot","eod_"+suffix,[]string{"ledger.trial_balance.snapshot"},map[string]any{"request_key":"snapshot_"+suffix,"currency":"USD"});if err!=nil{t.Fatal("trial balance snapshot",err)}
  if snapshot.(map[string]any)["status"]!="COMPLETED"{t.Fatalf("trial balance failed: %#v",snapshot)}
  report,err:=call("ledger.trial-balance.report","auditor_"+suffix,[]string{"ledger.trial_balance.read"},map[string]any{"snapshot_date":todayFromDB(t,db,ctx),"currency":"USD"});if err!=nil{t.Fatal("trial balance report",err)}
