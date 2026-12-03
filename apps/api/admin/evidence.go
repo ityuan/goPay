@@ -123,7 +123,7 @@ func (g *Gateway) downloadEvidence(w http.ResponseWriter,r *http.Request) {
 	h:=sha256.New();if _,err=io.Copy(h,file);err!=nil{respond(w,500,nil,"evidence read failed");return}
 	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)),item.SHA256){respond(w,409,nil,"evidence integrity check failed");return}
 	if _,err=file.Seek(0,io.SeekStart);err!=nil{respond(w,500,nil,"evidence read failed");return}
-	disposition,_:=mime.FormatMediaType("attachment",map[string]string{"filename":item.Filename})
+	disposition:=mime.FormatMediaType("attachment",map[string]string{"filename":item.Filename})
 	w.Header().Set("Content-Type",item.MIME);w.Header().Set("Content-Disposition",disposition);w.Header().Set("Cache-Control","no-store");w.Header().Set("X-Content-Type-Options","nosniff")
 	http.ServeContent(w,r,item.Filename,info.ModTime(),file)
 }
