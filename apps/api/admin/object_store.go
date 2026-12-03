@@ -28,7 +28,7 @@ type s3EvidenceStore struct {
  client *http.Client
 }
 func envBool(k string)bool{return strings.EqualFold(os.Getenv(k),"true")||os.Getenv(k)=="1"}
-func newS3EvidenceStore(ctx context.Context)(*s3EvidenceStore,error){
+func NewS3EvidenceStore(ctx context.Context)(*s3EvidenceStore,error){
  raw:=strings.TrimSpace(os.Getenv("GOPAY_S3_ENDPOINT"))
  region:=os.Getenv("GOPAY_S3_REGION");if region==""{region="us-east-1"}
  bucket,backup:=os.Getenv("GOPAY_S3_BUCKET"),os.Getenv("GOPAY_S3_BACKUP_BUCKET")
