@@ -19,20 +19,40 @@ func(s Service) configList(ctx context.Context)(any,error){
 func(s Service) configUpdate(ctx context.Context,raw []byte)(any,error){
  var v struct{Key string `json:"key"`;Value json.RawMessage `json:"value"`;Version uint64 `json:"version"`}
  if e:=rpcwire.Decode(raw,&v);e!=nil{return nil,e}
- valid:=false
- switch v.Key{
- case "site.name":var x string;valid=json.Unmarshal(v.Value,&x)==nil&&len(strings.TrimSpace(x))>0&&len(x)<=128
- case "payment.callback_base":var x string;if json.Unmarshal(v.Value,&x)==nil&&x==strings.TrimSpace(x)&&len(x)<=1800{u,e:=url.Parse(x);valid=e==nil&&u.Scheme=="https"&&u.Hostname()!=""&&u.User==nil&&u.RawQuery==""&&u.Fragment==""}
- case "payment.expire_seconds","security.session_minutes":var x int;if json.Unmarshal(v.Value,&x)==nil{if v.Key=="payment.expire_seconds"{valid=x>=60&&x<=86400}else{valid=x>=5&&x<=1440}}
- case "notify.retry_seconds":var x []int;if json.Unmarshal(v.Value,&x)==nil&&len(x)>0&&len(x)<=12{valid=true;last:=0;for _,n:=range x{if n<1||n>86400||n<=last{valid=false};last=n}}
- // Timezone must not change after financial activity. Payment and transfer
- // switches remain read-only until the trading pipeline is complete.
- }
+ valid:=validConfigValue(v.Key,v.Value)
  if !valid{return nil,rpcwire.Bad("invalid or read-only configuration")}
  res,e:=s.DB.ExecContext(ctx,"UPDATE sys_config SET config_value=?,version=version+1 WHERE config_key=? AND version=?",string(v.Value),v.Key,v.Version);if e!=nil{return nil,e}
  n,e:=res.RowsAffected();if e!=nil{return nil,e};if n!=1{return nil,status.Error(codes.Aborted,"configuration changed; reload")}
  return map[string]bool{"ok":true},nil
 }
+
+func validConfigValue(key string,raw json.RawMessage)bool{
+ switch key{
+ case "site.name":
+  var x string
+  return json.Unmarshal(raw,&x)==nil&&len(strings.TrimSpace(x))>0&&len(x)<=128
+ case "payment.callback_base":
+  var x string
+  if json.Unmarshal(raw,&x)!=nil||x!=strings.TrimSpace(x)||len(x)>1800{return false}
+  u,e:=url.Parse(x)
+  return e==nil&&u.Scheme=="https"&&u.Hostname()!=""&&u.User==nil&&u.RawQuery==""&&u.Fragment==""
+ case "payment.expire_seconds","security.session_minutes":
+  var x int
+  if json.Unmarshal(raw,&x)!=nil{return false}
+  if key=="payment.expire_seconds"{return x>=60&&x<=86400}
+  return x>=5&&x<=1440
+ case "notify.retry_seconds":
+  var x []int
+  if json.Unmarshal(raw,&x)!=nil||len(x)==0||len(x)>12{return false}
+  last:=0
+  for _,n:=range x{if n<1||n>86400||n<=last{return false};last=n}
+  return true
+ default:
+  // Payment and transfer switches and business timezone remain read-only.
+  return false
+ }
+}
+
 type Role struct{ID uint64 `json:"id"`;Name string `json:"name"`;Permissions []string `json:"permissions"`}
 func(s Service) roleList(ctx context.Context)(any,error){
  rows,e:=s.DB.QueryContext(ctx,"SELECT id,name,permissions FROM sys_role ORDER BY id LIMIT 500");if e!=nil{return nil,e};defer rows.Close()
