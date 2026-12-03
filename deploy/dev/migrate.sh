@@ -11,6 +11,14 @@ apply_sql() {
   docker compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < "$1"
 }
 
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
+
 # init.sql is deliberately repeatable and creates the baseline databases/tables.
 apply_sql migrations/init.sql
 
@@ -45,7 +53,7 @@ if [[ "$applied_count" == "0" ]]; then
     echo "Adopting fully initialized legacy schema (migrations 002-007)."
     for script in migrations/00[2-7]_*.sql; do
       version="$(basename "$script" .sql)"
-      checksum="$(sha256sum "$script" | awk '{print $1}')"
+      checksum="$(sha256_file "$script")"
       mysql_query "INSERT INTO mpay_system.schema_migrations(version,checksum) VALUES('$version','$checksum')"
     done
   elif [[ "$legacy_count" != "0" ]]; then
@@ -58,7 +66,7 @@ fi
 for script in migrations/00[2-8]_*.sql; do
   [[ -f "$script" ]] || continue
   version="$(basename "$script" .sql)"
-  checksum="$(sha256sum "$script" | awk '{print $1}')"
+  checksum="$(sha256_file "$script")"
   applied="$(mysql_query "SELECT checksum FROM mpay_system.schema_migrations WHERE version='$version'")"
 
   if [[ -n "$applied" ]]; then
