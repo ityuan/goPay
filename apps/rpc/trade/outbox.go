@@ -87,6 +87,12 @@ func outboxRetryDelay(attempts int) int {
 // ledger/channel calls happen after the claim commits; a crashed worker lets
 // the 90-second lease expire and another worker safely retries idempotently.
 func (rt *Runtime) workOutbox(ctx context.Context) error {
+	return rt.workOutboxEvent(ctx, "")
+}
+
+// workOutboxEvent keeps the production selector and the isolated integration
+// test path on the same delivery implementation.
+func (rt *Runtime) workOutboxEvent(ctx context.Context, onlyEventID string) error {
 	tx, err := rt.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return err
@@ -102,8 +108,9 @@ func (rt *Runtime) workOutbox(ctx context.Context) error {
 		LEFT JOIN outbox_dead_letter d ON d.event_id=o.event_id
 		WHERE o.published_at IS NULL AND d.event_id IS NULL
 		  AND (r.next_at IS NULL OR r.next_at<=UTC_TIMESTAMP(6))
+		  AND (?='' OR o.event_id=?)
 		ORDER BY o.created_at,o.event_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
-		&id, &kind, &raw, &previousAttempts,
+		&id, &kind, &raw, &previousAttempts, onlyEventID, onlyEventID,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
