@@ -6,7 +6,7 @@
 - 独立 RPC：`127.0.0.1:9105`
 - 启动：`go run ./cmd/ledger-rpc`
 - 私有密钥：`secrets/ledger.key`，由 trade-rpc 使用
-- 运行 migration 004–013 后再启动。
+- 运行 migration 004–015 后再启动。
 
 所有金额均为 CNY 整数分。Ledger RPC 不接受浏览器或商户直接调用，只允许内网服务通过 RPC HMAC 密钥访问。
 
@@ -114,4 +114,4 @@
 - 案件处理状态与原始对账状态分离；人工调查、审批和解决不能直接修改账户余额或原始分录。
 - 凭证表仅保存对象存储引用和 SHA-256 等元数据，文件内容不直接存入 Ledger 数据库。
 - 已实现案件创建/查询/认领/备注/审批/驳回/解决/重开、凭证元数据登记及审计查询 RPC，并通过 MySQL 集成测试覆盖并发审批、版本冲突、maker-checker、重复请求和来源快照不变性。\n- `actor_id` 与 `permissions` 仅允许由已完成后台用户认证的可信网关注入；不得透传浏览器或商户请求体。HMAC 仅验证服务间调用身份。
-\n\nCI #55（workflow_dispatch）已通过：Go build、Go race tests、Migration Runner、Vue build。
+\n\nCI #55（workflow_dispatch）已通过：Go build、Go race tests、Migration Runner、Vue build。\n\n## 对账差异运营与调账设计\n\n案件 RPC 由 Admin Gateway 经 System authorize 后按 ledger:reconcile:* 权限调用；Gateway 覆盖请求中的 actor_id/permissions，来源为已验证管理员身份。案件列表/详情/调查/审批/事件/凭证及实时积压指标已接入后台页面。凭证文件当前使用 admin-api 私有文件系统适配器（开发模式），上传受 50 MiB 限制，下载重新校验 SHA-256；生产需迁移到共享 S3/MinIO。\n\nMigration 015 建立独立调账/冲正申请、借贷行、审批和审计模型。它只是数据模型阶段，不存在可执行过账 RPC；禁止直接修改原 Journal/Entry 或账户累计额。完整规则见 docs/ledger-adjustment-workflow.md。\n
