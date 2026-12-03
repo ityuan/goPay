@@ -100,7 +100,7 @@ func (g *Gateway) uploadEvidence(w http.ResponseWriter,r *http.Request) {
 
 func (g *Gateway) downloadEvidence(w http.ResponseWriter,r *http.Request) {
 	if r.Method!=http.MethodGet { respond(w,405,nil,"method not allowed");return }
-	identity,err:=g.operator(r,"ledger.reconcile.case.evidence");if err!=nil{respond(w,403,nil,"permission denied");return}
+	identity,err:=g.operator(r,"ledger.reconcile.case.download");if err!=nil{respond(w,403,nil,"permission denied");return}
 	caseNo:=r.URL.Query().Get("case_no")
 	id,err:=strconv.ParseUint(r.URL.Query().Get("id"),10,64)
 	if !evidenceCaseNo.MatchString(caseNo)||err!=nil||id==0{respond(w,400,nil,"case number and evidence id required");return}
