@@ -1,6 +1,7 @@
 package admin
 
 import (
+ "bufio"
  "context"
  "crypto/hmac"
  "crypto/sha256"
@@ -149,8 +150,8 @@ func scanClamAV(ctx context.Context,address string,r io.Reader)error{
  for{n,e:=r.Read(buf);if n>0{var size [4]byte;size[0]=byte(n>>24);size[1]=byte(n>>16);size[2]=byte(n>>8);size[3]=byte(n);if _,err=conn.Write(size[:]);err!=nil{return err};if _,err=conn.Write(buf[:n]);err!=nil{return err}}
   if e==io.EOF{break};if e!=nil{return e}}
  if _,err=conn.Write([]byte{0,0,0,0});err!=nil{return err}
- result,err:=io.ReadAll(io.LimitReader(conn,1024));if err!=nil{return err}
- msg:=strings.TrimSpace(string(result));if !strings.HasSuffix(msg,"OK"){if strings.Contains(msg,"FOUND"){return fmt.Errorf("evidence malware detected: %s",msg)};return fmt.Errorf("ClamAV scan failed: %s",msg)}
+ result,err:=bufio.NewReader(conn).ReadString('\n');if err!=nil{return err}
+ msg:=strings.TrimSpace(result);if !strings.HasSuffix(msg,"OK"){if strings.Contains(msg,"FOUND"){return fmt.Errorf("evidence malware detected: %s",msg)};return fmt.Errorf("ClamAV scan failed: %s",msg)}
  return nil
 }
 
