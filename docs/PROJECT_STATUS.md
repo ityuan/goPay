@@ -242,7 +242,8 @@ main 已包含管理后台、商户/通道配置、支付订单与执行相关�
 
 ## 8. 当前基线与 CI 证据
 
-- 当前 main 基线提交：`42c4156aac6137d769f235553fb0bfe60141977f`。
+- 最新业务代码合并基线：`94417f1f8834946550acbb921a720fb5bc8f79fe`（PR #8，CI #79 验证的开发头文件树一致）；后续仅文档更新。
+- 历史 PR #7 合并基线：`42c4156aac6137d769f235553fb0bfe60141977f`。
 - PR #7 已合并至 main；合并提交为上述 SHA。
 - PR #7 的开发头提交 `e819ed1f6520556226edbc3da356b1ebc9f0d0c5` 对应 GoPay CI #69，结果为 success，覆盖 Go build、Go race tests、MySQL Migration 002–017 和 Vue build。
 - CI #69 是合并提交内容对应的开发头提交验证；本文提交后仍应对最新 main 运行一次 CI，不能把历史运行误标为本文提交的 CI。
@@ -278,16 +279,20 @@ main 已包含管理后台、商户/通道配置、支付订单与执行相关�
 - payment-execution 文档已按当前实际 RPC/Worker 接线情况重写，避免旧文档误报 Executor 未接入。
 
 ### 验收边界
-- CI #75（Run 47105739066）通过 Go build、Go race tests、Migration Runner、Vue build；该 Run 对应当前 main 提交 `42c4156aac6137d769f235553fb0bfe60141977f`。Migration 018 干净安装、重复执行、旧库接管和部分 Schema 拒绝测试均通过。
+- CI #75（Run 47105739066）通过 Go build、Go race tests、Migration Runner、Vue build；该 Run 对应历史 main 提交 `b7f5ea48b0ca321a95428f6d32976f1bf038601a`。Migration 018 干净安装、重复执行、旧库接管和部分 Schema 拒绝测试均通过。
 - CI #73（Run 47105110045）曾因 CI 工作流仍断言迁移数量为 16 而失败；已修正工作流，补齐 Migration 018 的初始化及重放测试。
 - CI #74 因同一 concurrency group 的更新运行被取消；CI #75 为最终有效运行并全部通过。
 - 真实支付/退款、银行出款及真实资金清算闭环仍留待本地运行时验收。
 
 
-## 11. 2026-12-03 三端前端原型实施（开发分支待验收）
+## 11. 2026-12-03 三端前端原型实施（CI 通过，已合并 main）
 
 - 开发分支 work/ui-prototype-100，基于 main 7a8d4211573cb7baefc0c381398276efd282580f；不覆盖历史 CI 记录。
 - 按 10 张二级视图参考图调整 Vue 3 + Naive UI 共用样式、响应式 Drawer、密钥掩码和收银台结果布局。
 - 新增角色权限矩阵、标准 CSV 导入及 JSON 对账运行弹窗、通道组静态配置预览、商户业务订单/退款详情、签名结果弹窗、通知重试审计详情。
 - `docs/ui-pages.md` 新增 60 主视图和 40 二级视图逐项状态。原型主视图图片尚未完整获取；阻塞项包括商户账号/MFA/子账户、真实路由资格预览、冻结记录、转账、异常运营、通用文件中心、聚合健康检查等。
-- 本分支尚未运行 CI，不能以历史 CI 或样式变更代替完整 UI 验收。下一步在开发分支手动执行 GoPay CI，再联调和逐页截图核验；未合并 main。
+- CI #79（Run 47120922595，https://github.com/ityuan/goPay/actions/runs/47120922595）针对开发头提交 `710b0b5e880d4062575787f05a0ee8bdae8fc735` 全部成功：Go build、Go race tests、数据库迁移测试、npm ci、Vue build。
+- PR #8 已合并：https://github.com/ityuan/goPay/pull/8；合并提交 `94417f1f8834946550acbb921a720fb5bc8f79fe` 与已验证开发头的文件树一致。此后仅更新验收记录，不声称该文档提交独立运行 CI。
+- 100 个视图的代码核对：主视图 37 联动、15 部分、8 阻塞；二级视图 21 联动、12 部分、7 阻塞。合计 58 联动、27 部分、15 阻塞，未逐页运行和截图验收。
+- 下一轮优先补齐已有接口支持的部分视图：商户编辑长表单、通道统计抽屉、Schema 预览、支付通道长表单、退款详情和订单详情。其余需要服务端能力的视图独立核对 API、RBAC、幂等和安全限制；真实资金清算和银行出款执行仍留待本地运行。
+- 手动 CI 触发策略不变。
