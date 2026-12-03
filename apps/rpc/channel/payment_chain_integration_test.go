@@ -105,7 +105,7 @@ func TestPaymentChainMySQL(t *testing.T){
    var p struct{PayNo string `json:"out_trade_no"`};if e=json.Unmarshal([]byte(values.Get("biz_content")),&p);e!=nil{return nil,e}
    response,e=json.Marshal(map[string]string{"code":"10000","out_trade_no":p.PayNo,"qr_code":"https://example.invalid/non-payable"})
   case "alipay.trade.refund":
-   var p struct{PayNo,RefundAmount string};if e=json.Unmarshal([]byte(values.Get("biz_content")),&p);e!=nil{return nil,e}
+   var p struct{PayNo string `json:"out_trade_no"`;RefundAmount string `json:"refund_amount"`};if e=json.Unmarshal([]byte(values.Get("biz_content")),&p);e!=nil{return nil,e}
    response,e=json.Marshal(map[string]string{"code":"10000","out_trade_no":p.PayNo,"refund_fee":p.RefundAmount,"fund_change":"Y","gmt_refund_pay":time.Now().In(time.FixedZone("CST",8*3600)).Format("2006-01-02 15:04:05")})
   default:return nil,fmt.Errorf("unexpected provider method %s",values.Get("method"))
   }
