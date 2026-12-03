@@ -5,12 +5,12 @@ import (
  "encoding/json"
  "errors"
  "io"
+ "net/http"
  "net/url"
  "strconv"
  "time"
 
  "github.com/ityuan/goPay/pkg/payment/openauth"
- "github.com/ityuan/goPay/pkg/rpcwire"
 )
 
 type merchantReadRoute struct {
