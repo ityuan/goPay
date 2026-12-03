@@ -135,6 +135,14 @@ func(s Service) Execute(ctx context.Context,c rpcwire.Command)(any,error){
   ro:=contract.RefundOrder{RefundNo:q.RefundNo,Amount:q.Amount,Currency:v.Order.Currency,Reason:q.Reason,NotifyURL:q.NotifyURL}
   if c.Action=="exec.refund.create"{return ra.CreateRefund(ctx,v.Order,ro)};return ra.QueryRefund(ctx,v.Order,ro)
  }
+ if c.Action=="exec.refund.create"||c.Action=="exec.refund.query"{
+  var q struct{PayNo string `json:"pay_no"`;RefundNo string `json:"refund_no"`;Amount int64 `json:"amount"`;Reason string `json:"reason"`;NotifyURL string `json:"notify_url"`}
+  if e:=rpcwire.Decode(c.Body,&q);e!=nil{return nil,e};if !execNo.MatchString(q.PayNo)||!execNo.MatchString(q.RefundNo)||q.Amount<=0||len(q.Reason)>256{return nil,rpcwire.Bad("invalid refund request")}
+  v,e:=s.loadExecution(ctx,q.PayNo);if e!=nil{return nil,e};if q.Amount>v.Order.Amount{return nil,rpcwire.Bad("refund exceeds payment amount")}
+  a,e:=s.adapter(v);if e!=nil{return nil,e};ra,ok:=a.(contract.RefundAdapter);if !ok{return nil,status.Error(codes.Unimplemented,"refund not supported by provider")}
+  ro:=contract.RefundOrder{RefundNo:q.RefundNo,Amount:q.Amount,Currency:v.Order.Currency,Reason:q.Reason,NotifyURL:q.NotifyURL}
+  if c.Action=="exec.refund.create"{return ra.CreateRefund(ctx,v.Order,ro)};return ra.QueryRefund(ctx,v.Order,ro)
+ }
  if c.Action=="exec.recover"{
   var q struct{PayNo string `json:"pay_no"`};if e:=rpcwire.Decode(c.Body,&q);e!=nil{return nil,e};if !execNo.MatchString(q.PayNo){return nil,rpcwire.Bad("invalid pay number")}
   var reservation,snapshot int

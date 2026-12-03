@@ -7,7 +7,7 @@ cp .env.example .env
 # 修改开发数据库/Redis 密码。仅在本地开发电脑启动。
 docker compose -f compose.yaml -f compose.dev.yaml up -d mysql redis
 # 等待 mysql healthy 后执行（已初始化的开发库也需要执行新增 SQL）
-bash deploy/dev/migrate.sh（包括新增 migration 004、005）
+bash deploy/dev/migrate.sh（包括新增 migration 004、005、006）
 bash deploy/dev/provision-db.sh
 bash deploy/dev/create-keys.sh
 go mod tidy
