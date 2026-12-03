@@ -158,7 +158,7 @@ func TestOutboxDeliveryRetryAndDeadLetterRecovery(t *testing.T) {
 	confirmEvent := seedOutboxEvent(t, db, "quota.confirm", QuotaEvent{
 		FeeBP: 100, TradeNo: "TRADE_OUTBOX_CONFIRM", State: "SUCCESS",
 	}, true)
-	if err := rt.workOutbox(ctx); err == nil {
+	if err := rt.workOutboxEvent(ctx, confirmEvent); err == nil {
 		t.Fatal("expected transient execution failure")
 	}
 	var attempts int
@@ -180,7 +180,7 @@ func TestOutboxDeliveryRetryAndDeadLetterRecovery(t *testing.T) {
 	if _, err := db.ExecContext(ctx, "UPDATE outbox_retry SET next_at=TIMESTAMPADD(SECOND,-1,UTC_TIMESTAMP(6)) WHERE event_id=?", confirmEvent); err != nil {
 		t.Fatal(err)
 	}
-	if err := rt.workOutbox(ctx); err != nil {
+	if err := rt.workOutboxEvent(ctx, confirmEvent); err != nil {
 		t.Fatal("retry outbox event:", err)
 	}
 	var published sql.NullTime
@@ -212,7 +212,7 @@ func TestOutboxDeliveryRetryAndDeadLetterRecovery(t *testing.T) {
 	if ledgerCalls.Load() != 2 || executionCalls.Load() != 2 {
 		t.Fatalf("unexpected RPC calls: ledger=%d execution=%d", ledgerCalls.Load(), executionCalls.Load())
 	}
-	if err := rt.workOutbox(ctx); err != nil {
+	if err := rt.workOutboxEvent(ctx, confirmEvent); err != nil {
 		t.Fatal(err)
 	}
 	if ledgerCalls.Load() != 2 || executionCalls.Load() != 2 {
@@ -220,7 +220,7 @@ func TestOutboxDeliveryRetryAndDeadLetterRecovery(t *testing.T) {
 	}
 
 	poisonEvent := seedOutboxEvent(t, db, "quota.unsupported", QuotaEvent{State: "FAILED"}, false)
-	if err := rt.workOutbox(ctx); err == nil {
+	if err := rt.workOutboxEvent(ctx, poisonEvent); err == nil {
 		t.Fatal("expected unsupported event to be quarantined")
 	}
 	var errorCode string
@@ -254,7 +254,7 @@ func TestOutboxDeliveryRetryAndDeadLetterRecovery(t *testing.T) {
 	if _, err = rt.requeueOutboxDeadLetter(ctx, poisonEvent); err != nil {
 		t.Fatal("requeue dead letter:", err)
 	}
-	if err = rt.workOutbox(ctx); err != nil {
+	if err = rt.workOutboxEvent(ctx, poisonEvent); err != nil {
 		t.Fatal("process requeued event:", err)
 	}
 	if err = db.QueryRowContext(ctx, "SELECT published_at FROM outbox_event WHERE event_id=?", poisonEvent).Scan(&published); err != nil {
