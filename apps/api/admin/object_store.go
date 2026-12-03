@@ -1,0 +1,127 @@
+package admin
+
+import (
+ "context"
+ "crypto/hmac"
+ "crypto/sha256"
+ "encoding/hex"
+ "encoding/xml"
+ "errors"
+ "fmt"
+ "io"
+ "net"
+ "net/http"
+ "net/url"
+ "os"
+ "sort"
+ "strconv"
+ "strings"
+ "time"
+)
+
+type EvidenceObjectStore interface {
+ Put(context.Context,string,string,string,int64,io.Reader) error
+ Get(context.Context,string)([]byte,error)
+ Delete(context.Context,string) error
+}
+type s3EvidenceStore struct {
+ endpoint *url.URL
+ region,bucket,backup,access,secret string
+ client *http.Client
+}
+func envBool(k string)bool{return strings.EqualFold(os.Getenv(k),"true")||os.Getenv(k)=="1"}
+func newS3EvidenceStore(ctx context.Context)(*s3EvidenceStore,error){
+ raw:=strings.TrimSpace(os.Getenv("GOPAY_S3_ENDPOINT"))
+ region:=os.Getenv("GOPAY_S3_REGION");if region==""{region="us-east-1"}
+ bucket,backup:=os.Getenv("GOPAY_S3_BUCKET"),os.Getenv("GOPAY_S3_BACKUP_BUCKET")
+ access,secret:=os.Getenv("GOPAY_S3_ACCESS_KEY"),os.Getenv("GOPAY_S3_SECRET_KEY")
+ if raw==""||bucket==""||backup==""||bucket==backup||access==""||secret==""{return nil,errors.New("primary and backup S3 buckets, endpoint and credentials are required")}
+ if !strings.Contains(raw,"://"){if envBool("GOPAY_S3_USE_TLS"){raw="https://"+raw}else{raw="http://"+raw}}
+ endpoint,err:=url.Parse(raw);if err!=nil||endpoint.Host==""||(endpoint.Scheme!="http"&&endpoint.Scheme!="https"){return nil,errors.New("invalid S3 endpoint")}
+ s:=&s3EvidenceStore{endpoint:endpoint,region:region,bucket:bucket,backup:backup,access:access,secret:secret,client:&http.Client{Timeout:90*time.Second}}
+ retention:=2555
+ if v:=os.Getenv("GOPAY_EVIDENCE_RETENTION_DAYS");v!=""{n,e:=strconv.Atoi(v);if e!=nil||n<365||n>36500{return nil,errors.New("evidence retention must be 365..36500 days")};retention=n}
+ for _,b:=range []string{bucket,backup}{
+  if err=s.ensureBucket(ctx,b,retention);err!=nil{return nil,fmt.Errorf("configure S3 bucket %s: %w",b,err)}
+ }
+ return s,nil
+}
+func hmacSHA(key []byte,data string)[]byte{h:=hmac.New(sha256.New,key);h.Write([]byte(data));return h.Sum(nil)}
+func hexSHA(b []byte)string{h:=sha256.Sum256(b);return hex.EncodeToString(h[:])}
+func (s *s3EvidenceStore) signed(ctx context.Context,method,bucket,key,query,contentType,payloadHash,metaHash string,body io.Reader,size int64)(*http.Response,error){
+ u:=*s.endpoint
+ path:=strings.TrimRight(u.Path,"/")+"/"+bucket
+ if key!=""{path+="/"+key}
+ u.Path=path
+ u.RawPath=""
+ u.RawQuery=query
+ now:=time.Now().UTC();amzDate:=now.Format("20060102T150405Z");date:=now.Format("20060102")
+ req,err:=http.NewRequestWithContext(ctx,method,u.String(),body);if err!=nil{return nil,err}
+ req.ContentLength=size
+ req.Header.Set("X-Amz-Date",amzDate);req.Header.Set("X-Amz-Content-Sha256",payloadHash)
+ if contentType!=""{req.Header.Set("Content-Type",contentType)}
+ if metaHash!=""{req.Header.Set("X-Amz-Meta-Sha256",metaHash)}
+ host:=req.URL.Host
+ signedHeaders:="host;x-amz-content-sha256;x-amz-date"
+ canonicalHeaders:="host:"+host+"\n"+"x-amz-content-sha256:"+payloadHash+"\n"+"x-amz-date:"+amzDate+"\n"
+ if contentType!=""{signedHeaders="content-type;"+signedHeaders;canonicalHeaders="content-type:"+contentType+"\n"+canonicalHeaders}
+ if metaHash!=""{signedHeaders+=";x-amz-meta-sha256";canonicalHeaders+="x-amz-meta-sha256:"+metaHash+"\n"}
+ canonicalQuery:=req.URL.Query().Encode()
+ canonical:=method+"\n"+req.URL.EscapedPath()+"\n"+canonicalQuery+"\n"+canonicalHeaders+"\n"+signedHeaders+"\n"+payloadHash
+ scope:=date+"/"+s.region+"/s3/aws4_request"
+ toSign:="AWS4-HMAC-SHA256\n"+amzDate+"\n"+scope+"\n"+hexSHA([]byte(canonical))
+ kDate:=hmacSHA([]byte("AWS4"+s.secret),date);kRegion:=hmacSHA(kDate,s.region);kService:=hmacSHA(kRegion,"s3");kSigning:=hmacSHA(kService,"aws4_request")
+ sig:=hex.EncodeToString(hmacSHA(kSigning,toSign))
+ req.Header.Set("Authorization","AWS4-HMAC-SHA256 Credential="+s.access+"/"+scope+", SignedHeaders="+signedHeaders+", Signature="+sig)
+ return s.client.Do(req)
+}
+func (s *s3EvidenceStore) check(resp *http.Response,allowed ...int)error{
+ defer resp.Body.Close()
+ for _,v:=range allowed{if resp.StatusCode==v{io.Copy(io.Discard,io.LimitReader(resp.Body,4096));return nil}}
+ b,_:=io.ReadAll(io.LimitReader(resp.Body,4096));return fmt.Errorf("S3 returned %s: %s",resp.Status,strings.TrimSpace(string(b)))
+}
+func (s *s3EvidenceStore) ensureBucket(ctx context.Context,bucket string,retention int)error{
+ empty:=sha256.Sum256(nil);hash:=hex.EncodeToString(empty[:])
+ r,err:=s.signed(ctx,http.MethodPut,bucket,"","","",hash,"",strings.NewReader(""),0);if err!=nil{return err}
+ if err=s.check(r,200,201,204,409,400);err!=nil{return err}
+ versionXML:=[]byte("<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>")
+ vh:=hexSHA(versionXML);r,err=s.signed(ctx,http.MethodPut,bucket,"","versioning","application/xml",vh,"",strings.NewReader(string(versionXML)),int64(len(versionXML)));if err!=nil{return err};if err=s.check(r,200,204);err!=nil{return err}
+ life:=fmt.Sprintf("<LifecycleConfiguration><Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration></Rule></LifecycleConfiguration>",retention)
+ lb:=[]byte(life);r,err=s.signed(ctx,http.MethodPut,bucket,"","lifecycle","application/xml",hexSHA(lb),"",strings.NewReader(life),int64(len(lb)));if err!=nil{return err};return s.check(r,200,204)
+}
+func (s *s3EvidenceStore) Put(ctx context.Context,key,contentType,digest string,size int64,body io.Reader)error{
+ raw,err:=hex.DecodeString(digest);if err!=nil||len(raw)!=sha256.Size{return errors.New("invalid evidence digest")}
+ hash:=hex.EncodeToString(raw)
+ for _,bucket:=range []string{s.bucket,s.backup}{
+  r,e:=s.signed(ctx,http.MethodPut,bucket,key,"",contentType,hash,hash,body,size);if e!=nil{return e}
+  if e=s.check(r,200,201);e!=nil{return e}
+  if seeker,ok:=body.(io.Seeker);ok{if _,e=seeker.Seek(0,io.SeekStart);e!=nil{return e}}
+ }
+ return nil
+}
+func (s *s3EvidenceStore) Get(ctx context.Context,key string)([]byte,error){
+ r,err:=s.signed(ctx,http.MethodGet,s.bucket,key,"","","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","",nil,0);if err!=nil{return nil,err}
+ defer r.Body.Close();if r.StatusCode!=200{b,_:=io.ReadAll(io.LimitReader(r.Body,4096));return nil,fmt.Errorf("S3 get %s: %s",r.Status,strings.TrimSpace(string(b)))}
+ const max=50<<20
+ b,err:=io.ReadAll(io.LimitReader(r.Body,max+1));if err!=nil{return nil,err};if len(b)>max{return nil,errors.New("evidence object exceeds size limit")};return b,nil
+}
+func (s *s3EvidenceStore) Delete(ctx context.Context,key string)error{
+ for _,bucket:=range []string{s.bucket,s.backup}{r,err:=s.signed(ctx,http.MethodDelete,bucket,key,"","","e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","",nil,0);if err!=nil{return err};if err=s.check(r,200,204,404);err!=nil{return err}}
+ return nil
+}
+func scanClamAV(ctx context.Context,address string,r io.Reader)error{
+ if address==""{return errors.New("ClamAV scanner is required")}
+ d:=net.Dialer{Timeout:5*time.Second};conn,err:=d.DialContext(ctx,"tcp",address);if err!=nil{return fmt.Errorf("connect ClamAV: %w",err)};defer conn.Close()
+ conn.SetDeadline(time.Now().Add(30*time.Second))
+ if _,err=io.WriteString(conn,"zINSTREAM\x00");err!=nil{return err}
+ buf:=make([]byte,64*1024)
+ for{n,e:=r.Read(buf);if n>0{var size [4]byte;size[0]=byte(n>>24);size[1]=byte(n>>16);size[2]=byte(n>>8);size[3]=byte(n);if _,err=conn.Write(size[:]);err!=nil{return err};if _,err=conn.Write(buf[:n]);err!=nil{return err}}
+  if e==io.EOF{break};if e!=nil{return e}}
+ if _,err=conn.Write([]byte{0,0,0,0});err!=nil{return err}
+ result,err:=io.ReadAll(io.LimitReader(conn,1024));if err!=nil{return err}
+ msg:=strings.TrimSpace(string(result));if !strings.HasSuffix(msg,"OK"){if strings.Contains(msg,"FOUND"){return fmt.Errorf("evidence malware detected: %s",msg)};return fmt.Errorf("ClamAV scan failed: %s",msg)}
+ return nil
+}
+
+var _ = sort.Strings
+var _ = xml.Header
