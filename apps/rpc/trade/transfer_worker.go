@@ -93,6 +93,9 @@ func(rt *Runtime) processTransfer(ctx context.Context,w transferWork,lease strin
    if status.Code(err)==codes.FailedPrecondition||status.Code(err)==codes.InvalidArgument{return rt.failTransferBeforeDispatch(ctx,w,lease,err)}
    return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",err)
   }
+  if prepared["status"]=="FAILED"{w.PayoutBatchNo=w.TransferNo;return rt.persistTransferResult(ctx,w,lease,"FAILED",contract.TransferResult{TransferNo:w.TransferNo,ProviderState:"NOT_DISPATCHED"},errors.New("Ledger payout hold was already released"))}
+  if prepared["status"]=="PAID"{return rt.retryTransfer(ctx,w,lease,"UNKNOWN",errors.New("Ledger payout already marked paid; reconcile provider transfer"))}
+  if prepared["status"]!="PREPARED"{return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",errors.New("Ledger payout hold state is not PREPARED"))}
   w.PayoutBatchNo=w.TransferNo
   account,err:=rt.transferBeneficiarySnapshot(ctx,w);if err!=nil{return rt.failTransferAfterHold(ctx,w,lease,err)}
   if rt.Execution.Conn==nil{return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",errors.New("channel execution service unavailable"))}
@@ -189,7 +192,7 @@ func(rt *Runtime) failTransferBeforeDispatch(ctx context.Context,w transferWork,
 }
 
 func(rt *Runtime) failTransferAfterHold(ctx context.Context,w transferWork,lease string,cause error)error{
- if rt.Ledger.Conn!=nil{var out map[string]string;if err:=rt.Ledger.Call(context.WithoutCancel(ctx),"ledger.merchant-payout.fail",map[string]string{"batch_no":w.TransferNo,"reason":transferEventReason("FAILED",cause.Error())},&out);err!=nil{return rt.retryTransfer(ctx,w,lease,"UNKNOWN",err)}}
+ if rt.Ledger.Conn!=nil{var out map[string]string;if err:=rt.Ledger.Call(context.WithoutCancel(ctx),"ledger.merchant-payout.fail",map[string]string{"batch_no":w.TransferNo,"reason":transferEventReason("FAILED",cause.Error())},&out);err!=nil{return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",err)}}
  return rt.persistTransferResult(ctx,w,lease,"FAILED",contract.TransferResult{TransferNo:w.TransferNo,ProviderState:"NOT_DISPATCHED"},cause)
 }
 
