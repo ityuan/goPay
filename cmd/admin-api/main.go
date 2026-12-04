@@ -18,6 +18,7 @@ func main(){
  internal:=flag.String("internal-key","./secrets/internal.key","private RPC key")
  flag.Parse()
  host,_,e:=net.SplitHostPort(*addr);if e!=nil||net.ParseIP(host)==nil||!net.ParseIP(host).IsLoopback(){log.Fatal("development API must bind to loopback")}
+ storageHost,_,e:=net.SplitHostPort(*storageAddr);if e!=nil||net.ParseIP(storageHost)==nil||!net.ParseIP(storageHost).IsLoopback(){log.Fatal("storage runtime RPC must be a literal loopback address")}
  k,e:=bootstrap.Key(*internal);if e!=nil{log.Fatal(e)}
  clients:=map[string]rpcwire.Client{}
  for name,address:=range map[string]string{"system":*system,"merchant":*merchant,"channel":*channel,"trade":*trade}{

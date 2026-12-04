@@ -8,6 +8,7 @@ import(
  "fmt"
  "log"
  "net/http"
+ "net"
  "os"
  "sync/atomic"
  "time"
@@ -56,6 +57,9 @@ func main(){
  addr:=flag.String("system-storage","127.0.0.1:9115","storage runtime RPC")
  keyPath:=flag.String("storage-runtime-key","./secrets/storage-runtime.key","private runtime RPC key")
  flag.Parse()
+ host,_,addrErr:=net.SplitHostPort(*addr)
+ ip:=net.ParseIP(host)
+ if addrErr!=nil||ip==nil||!ip.IsLoopback(){log.Fatal("storage runtime RPC must be a literal loopback address")}
  key,err:=bootstrap.Key(*keyPath);if err!=nil{log.Fatal(err)}
  rpc,err:=rpcwire.Dial(*addr,key);if err!=nil{log.Fatal(err)};defer rpc.Conn.Close()
  manager:=admin.NewStorageManager(rpc,os.Getenv("GOPAY_STORAGE_ALLOWED_ENDPOINTS"))
