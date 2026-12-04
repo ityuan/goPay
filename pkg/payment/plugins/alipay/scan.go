@@ -21,6 +21,7 @@ const sandboxGateway="https://openapi.alipaydev.com/gateway.do"
 var china=time.FixedZone("CST",8*3600)
 type Scan struct{
  AppID,SellerID,NotifyURL string
+ TransferSceneName string
  Endpoint string
  AlipayKeys map[string]TrustedKey
  PrivateKey *rsa.PrivateKey
