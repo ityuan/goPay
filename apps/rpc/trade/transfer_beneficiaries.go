@@ -64,7 +64,7 @@ func validBeneficiary(q BeneficiaryCreateRequest)bool{
   if q.AccountType=="ALIPAY_LOGONID"{return len(q.Account)>=6&&len(q.Account)<=100&&!strings.ContainsAny(q.Account," \r\n")}
   return false
  }
- if q.ProviderCode=="wechat"{return q.AccountType=="WECHAT_OPENID"&&wechatOpenIDPattern.MatchString(q.Account)}
+ if q.ProviderCode=="wechat"{return len(q.AccountName)<=128&&q.AccountType=="WECHAT_OPENID"&&wechatOpenIDPattern.MatchString(q.Account)}
  return false
 }
 
