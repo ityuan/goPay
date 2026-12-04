@@ -65,7 +65,7 @@ func (n Native) mobilePrecreate(ctx context.Context,o contract.ScanOrder)(contra
   presentationType="jsapi"
  }else{
   // WeChat APP v3 signing string is appId, timestamp, nonce, prepay_id.
-  message:=[]byte(n.AppID+"\\n"+timestamp+"\\n"+nonce+"\\n"+v.PrepayID+"\\n")
+  message:=[]byte(n.AppID+"\n"+timestamp+"\n"+nonce+"\n"+v.PrepayID+"\n")
   signature,signErr:=provider.SignRSA2(n.PrivateKey,message);if signErr!=nil{return contract.Result{},signErr}
   params=map[string]string{"appid":n.AppID,"partnerid":n.MchID,"prepayid":v.PrepayID,"package":"Sign=WXPay","noncestr":nonce,"timestamp":timestamp,"sign":signature}
  }
