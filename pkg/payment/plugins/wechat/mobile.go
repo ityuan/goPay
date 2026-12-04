@@ -30,12 +30,12 @@ func (n Native) mobilePrecreate(ctx context.Context,o contract.ScanOrder)(contra
  case "APP":
   path="/v3/pay/transactions/app"
  case "H5":
-  if o.ClientIP==""||!strings.HasPrefix(o.ReturnURL,"https://"){return contract.Result{},errors.New("WeChat H5 requires trusted client IP and HTTPS return URL")}
-  returnURL,err:=url.Parse(o.ReturnURL);if err!=nil||returnURL.Hostname()==""||returnURL.User!=nil{return contract.Result{},errors.New("invalid H5 application URL")}
+  if o.ClientIP==""||!strings.HasPrefix(o.ReturnURL,"https://")||strings.TrimSpace(n.H5AppName)==""||len([]rune(n.H5AppName))>64{return contract.Result{},errors.New("WeChat H5 requires trusted client IP, HTTPS return URL and configured app name")}
+  returnURL,err:=url.Parse(o.ReturnURL);if err!=nil||returnURL.Scheme!="https"||returnURL.Hostname()==""||returnURL.User!=nil||returnURL.Fragment!=""{return contract.Result{},errors.New("invalid H5 application URL")}
   path="/v3/pay/transactions/h5"
   body["scene_info"]=map[string]any{
    "payer_client_ip":o.ClientIP,
-   "h5_info":map[string]string{"type":"Wap","app_name":"GoPay","app_url":returnURL.Scheme+"://"+returnURL.Host},
+   "h5_info":map[string]string{"type":"Wap","app_name":n.H5AppName,"app_url":o.ReturnURL},
   }
  default:return contract.Result{},errors.New("unsupported mobile payment scene")
  }
