@@ -139,7 +139,7 @@ func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
   var reportInfos []wechat.TransferSceneReportInfo
   if raw:=c["transfer_scene_report_infos"];raw!=""{if e=json.Unmarshal([]byte(raw),&reportInfos);e!=nil{return nil,errors.New("invalid WeChat transfer scene report JSON")}}
   return wechat.Native{
-   AppID:c["app_id"],MchID:c["mch_id"],MerchantSerial:c["serial_no"],PlatformKeyID:c["platform_key_id"],NotifyURL:v.Callback,
+   AppID:c["app_id"],MchID:c["mch_id"],MerchantSerial:c["serial_no"],PlatformKeyID:c["platform_key_id"],NotifyURL:v.Callback,H5AppName:c["h5_app_name"],
    TransferSceneID:c["transfer_scene_id"],TransferSceneInfoType:c["transfer_scene_info_type"],TransferSceneInfoContent:c["transfer_scene_info_content"],TransferSceneReportInfos:reportInfos,
    PrivateKey:key,PlatformKey:pub,PlatformKeys:trusted,APIv3Key:[]byte(c["api_v3_key"]),Transport:s.testTransport,
   },nil
