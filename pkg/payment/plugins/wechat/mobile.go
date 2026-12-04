@@ -64,7 +64,9 @@ func (n Native) mobilePrecreate(ctx context.Context,o contract.ScanOrder)(contra
   params=map[string]string{"appId":n.AppID,"timeStamp":timestamp,"nonceStr":nonce,"package":pkg,"signType":"RSA","paySign":signature}
   presentationType="jsapi"
  }else{
-  message:=[]byte(n.AppID+"\n"+timestamp+"\n"+nonce+"\n"+v.PrepayID+"\n")
+  // APP SDK v3 signing order is appid, partnerid, prepayid, package,
+  // noncestr, timestamp. Each field is followed by a newline.
+  message:=[]byte(n.AppID+"\\n"+n.MchID+"\\n"+v.PrepayID+"\\nSign=WXPay\\n"+nonce+"\\n"+timestamp+"\\n")
   signature,signErr:=provider.SignRSA2(n.PrivateKey,message);if signErr!=nil{return contract.Result{},signErr}
   params=map[string]string{"appid":n.AppID,"partnerid":n.MchID,"prepayid":v.PrepayID,"package":"Sign=WXPay","noncestr":nonce,"timestamp":timestamp,"sign":signature}
  }
