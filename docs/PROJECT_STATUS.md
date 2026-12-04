@@ -2,7 +2,7 @@
 
 > 本文是 GoPay 项目当前唯一的总体进度基线。后续每轮开发、测试和复盘均应更新本文，不再以历史阶段文档中的旧状态作为当前事实。
 >
-> 基线分支：`main`；main 提交：`d9755a6aa48bf1df439b76e3d2509659a949be63`；开发分支：`work/productionization-settlement-preflight`；本轮候选增加 Migration 029，CI #83 待手动执行。
+> 基线分支：`main`；最新合并提交：`1988a1f9a4644c95c90d5339d18abf331392fb3e`；PR #12 已合并；Migration 002–029 共 28 个版本；CI #83 全部通过。
 
 ## 1. 项目范围与明确决策
 
@@ -57,7 +57,7 @@ main 已包含管理后台、商户/通道配置、支付订单与执行相关�
 | 子模块 | 当前状态 | 说明/剩余工作 |
 |---|---|---|
 | Go 服务与 gRPC 基础 | 已完成（CI） | system、merchant、channel、trade、ledger 服务及启动入口已存在 |
-| MySQL Migration 管理 | 已完成（CI） | 002–029 共 28 个迁移；本轮新增 029 结算计划复核表，CI #83 待验证重放与旧库升级 |
+| MySQL Migration 管理 | 已完成（CI） | 002–029 共 28 个迁移；Migration 029 结算计划复核表已通过 CI #83 干净安装、重复执行及迁移器检查 |
 | 独立服务数据库边界 | 已实现 | 检查所有服务只写各自 Schema |
 | 管理员登录/JWT/会话 | 已实现（待集成） | System RPC 校验会话、管理员状态和 token_version；管理员 TOTP MFA、一次性恢复码、防重放及会话撤销已接入（CI #81） |
 | RBAC/角色权限 | 已实现（待集成） | 完成全管理页面及每个写接口权限矩阵验收 |
@@ -323,7 +323,7 @@ main 已包含管理后台、商户/通道配置、支付订单与执行相关�
 - 新增 Migration 019–023：交易操作审计、商户资料和结算计划、管理员 MFA、通用文件目录、独立商户门户会话与凭证策略。
 - 已接入支付状态时间线、回调/通知投递审计与受权上游查单；使用真实状态机、Worker 租约、幂等键和操作原因，不人工写入支付成功或余额，不回显原始敏感报文。
 - 扩展商户资料及结算计划版本化存储；结算参数尚未驱动自动资金执行。管理员 TOTP、一次性恢复码、防重放与会话撤销；独立商户登录、所有者/只读子账户、密码重置、凭证创建停用与有效期；可信 IP 白名单及商户 MFA/细粒度 RBAC 待补。文件上传复用已有主备对象存储及 ClamAV，校验下载；需本地服务集成验收。PC/移动收银台支持显式 opt-in 的首次二维码方式选择，已派发/已锁定订单不切换。
-- 当前 main 代码联动进度：原 14 部分中 10 联动、4 仍部分；原 15 阻塞中 5 联动、2 部分、8 仍阻塞。总计 86 联动、6 部分、8 阻塞，详见 `docs/ui-pages.md`。
+- 当前 main 代码联动进度：主视图 56 联动、4 部分、0 阻塞；二级视图 38 联动、2 部分、0 阻塞。总计 94 联动、6 部分、0 阻塞，详见 `docs/ui-pages.md`。
 - 仍缺结算计划执行、转账及会话退款申请、APP/H5/JSAPI、商户 MFA、细粒度子账户权限、可信 IP 白名单、冻结明细、服务健康、插件测试、异常处置及清算任务创建。不得以计划字段或模拟执行代替真实资金能力。
 - CI #81（Run 47238662395，https://github.com/ityuan/goPay/actions/runs/47238662395）完成并成功，验证提交 `73a8671bba1867679ac6ca1007c891aa6b8dbad9`；go、migration-runner、web 三项 Job 均为 success。合并提交文件树 `e24271f265cca21b93295fa216dd8d6037bc0f70` 与 CI 验证提交完全一致。本次后续仅更新文档，未单独运行 CI。手动触发策略不变；真实支付、真实资金清算和银行出款及逐页视觉验收保持原有本地阶段边界。
 
@@ -338,13 +338,21 @@ main 已包含管理后台、商户/通道配置、支付订单与执行相关�
 - Migration 024–028，002–028 共 27 版本。手动 CI #82（Run 47246067271）已通过，Go、migration-runner、web 三个 Job 均 success；PR #11 已合并。此为自动化构建/测试及迁移验收，不替代逐页视觉、真实支付、转账账户核验、银行出款及生产基础设施验收。
 
 
-## 15. 2026-12-04 生产化与剩余视图推进（CI #83 待执行）
+## 15. 2026-12-04 生产化与剩余视图推进（PR #12 已合并，CI #83 通过）
 
-- 开发分支：work/productionization-settlement-preflight；起点 main：d9755a6aa48bf1df439b76e3d2509659a949be63。本节记录候选实现，尚未合并 main，也尚未执行 CI #83。
+- 开发分支 work/productionization-settlement-preflight 已通过 PR #12 合并至 main；合并提交 `1988a1f9a4644c95c90d5339d18abf331392fb3e`。CI #83 验证提交 `1b703b5d661363542e98b8361d982fb8807c93ae`，Run `47269489783`，Go、migration-runner、web 三个 Job 全部 success。
 - 07 商户结算计划：增加管理员人工 PREPARE/REJECT 决策、操作员与原因审计、每个快照唯一决定、幂等 request_key、稳定 payout batch/idempotency key。PREPARE 复用既有 Ledger 出款准备事务，仅创建 PREPARED 余额预占；不会调用银行、写银行出款流水或标记到账。未知提交结果通过同一请求键恢复；失败批次进入 REVIEW_REQUIRED。
 - S12 插件连接预检：新增 channel.connection-preflight，在服务端解密并构造已保存插件适配器，验证信任公钥和 HTTPS callback 配置；不向支付宝/微信发起网络请求、不创建支付单。返回配置状态、执行 gate 与 network_request_performed=false。既有签名只读查单仍需已有派发支付尝试及同版本快照。
 - Migration 029 新增 ledger_merchant_settlement_plan_action，与计划快照复合外键关联，保存复核决策、可信操作员、原因、金额、批次、幂等键及可恢复状态；CI workflow 已增加 029 干净安装、重放和版本计数断言。
 - 新增单元测试覆盖 callback HTTPS 校验和插件执行 gate；新增 MySQL 集成测试覆盖结算计划准备、同请求重放、冲突请求拒绝、单次 RESERVED 事件、无银行 Journal、计划驳回。
 - 剩余边界：25/45/S25 尚无真实收款账户归属核验和银行/支付机构转账执行适配；54 尚无 APP/H5/JSAPI 官方适配器。不得在当前代码阶段启用真实转账或生产收款。
 - 当前 94 联动、6 部分的视图数量不变；本轮不把“预占”描述为“银行出款成功”，也不把“本地配置预检”描述为“上游连通”。
-- 下一步：手动执行 CI #83，核对 Go race tests、Migration 029 重放/旧库接管、Vue 构建及 PR diff；CI 通过后再合并 main。生产基础设施、真实支付、真实银行出款和 100 个视图逐页视觉验收仍需独立验收。
+- 本轮 CI #83 已验证 Go build/race tests、Migration 029 clean/replay/legacy migration runner、Vue build；PR #12 已 squash 合并。生产基础设施、真实支付、真实银行出款和 100 个视图逐页视觉验收仍需独立验收。
+
+
+## 16. CI #83 验收与 PR #12 合并记录
+
+- GitHub Actions Run `47269489783`（CI #83）于 2026-12-04 完成，结论 success；三个 Job：go、migration-runner、web 均 success。验证提交 `1b703b5d661363542e98b8361d982fb8807c93ae`。
+- PR #12（https://github.com/ityuan/goPay/pull/12）已 squash 合并至 main；合并提交 `1988a1f9a4644c95c90d5339d18abf331392fb3e`。CI 验证针对合并前的完整代码头；合并后文档同步不改变业务代码。
+- Migration 029 已由 CI migration-runner 验证；当前 Migration 002–029 共 28 个版本。
+- 07 商户结算计划复核及 PREPARED Ledger 余额预占、S12 本地插件配置预检已合入 main，仍分别保留银行执行及真实上游连通验收边界。
