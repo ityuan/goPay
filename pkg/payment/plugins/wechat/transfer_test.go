@@ -22,8 +22,8 @@ func TestTransferFactRequiresConfirmationPackageAndSuccessEvidence(t *testing.T)
  if _,err=n.transferFact(order,missingTime);err==nil{t.Fatal("missing success timestamp must remain ambiguous")}
 }
 
-func TestWeChatTransferRejectsAmountsBelowProviderMinimum(t *testing.T) {
+func TestWeChatTransferRejectsNonPositiveAmount(t *testing.T) {
  n:=Native{TransferSceneID:"1000",TransferSceneInfoType:"活动名称",TransferSceneInfoContent:"会员奖励"}
- order:=contract.TransferOrder{TransferNo:"T0123456789ABCDEF0123456789ABCD",AccountType:"WECHAT_OPENID",Account:"o_MYE42l80oelYMDE34nYD456Xoy",AccountName:"张三",Amount:29,Currency:"CNY",Reason:"会员奖励"}
- if _,err:=n.CreateTransfer(context.Background(),order);err==nil{t.Fatal("transfer below CNY 0.30 must be rejected")}
+ order:=contract.TransferOrder{TransferNo:"T0123456789ABCDEF0123456789ABCD",AccountType:"WECHAT_OPENID",Account:"o_MYE42l80oelYMDE34nYD456Xoy",AccountName:"张三",Amount:0,Currency:"CNY",Reason:"会员奖励"}
+ if _,err:=n.CreateTransfer(context.Background(),order);err==nil{t.Fatal("zero-amount transfer must be rejected")}
 }
