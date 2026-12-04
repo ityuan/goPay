@@ -116,6 +116,10 @@ func TestPaymentChainMySQL(t *testing.T){
   return &http.Response{StatusCode:200,Header:http.Header{},Body:io.NopCloser(bytes.NewReader(envelope))},nil
  })
  cs:=Service{DB:cd,Key:key,Merchant:mc,System:sys,testTransport:transport}
+ preflight,preflightErr:=cs.connectionPreflight(ctx,[]byte(`{"channel_id":1}`))
+ if preflightErr!=nil{t.Fatal("local channel configuration preflight",preflightErr)}
+ preflightResult:=preflight.(map[string]any)
+ if preflightResult["config_valid"]!=true||preflightResult["can_execute"]!=true||preflightResult["network_request_performed"]!=false||preflightResult["payment_attempt_created"]!=false{t.Fatalf("unexpected local preflight result: %#v",preflightResult)}
  cc,ec:=start(cs.Handle),start(cs.Execute)
  lc:=start(func(_ context.Context,c rpcwire.Command)(any,error){if c.Action=="ledger.post-payment"||c.Action=="ledger.post-refund"{return map[string]string{"status":"POSTED"},nil};return nil,fmt.Errorf("unexpected ledger action %s",c.Action)})
  rt:=trade.NewRuntime(td,cc,ec,sys,mc,lc)
