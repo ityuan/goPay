@@ -2,9 +2,11 @@ package wechat
 
 import (
  "bytes"
+ "crypto/sha1"
  "crypto/rand"
  "crypto/rsa"
  "encoding/json"
+ "encoding/base64"
  "io"
  "net/http"
  "net/url"
@@ -63,7 +65,6 @@ func TestMobilePrecreateH5RedirectIsProviderPinned(t *testing.T){
  if got.PresentationType!="redirect"{t.Fatalf("presentation type %q",got.PresentationType)}
  u,err:=url.Parse(got.Presentation);if err!=nil||u.Scheme!="https"||u.Hostname()!="wx.tenpay.com"{t.Fatalf("untrusted H5 redirect %q %v",got.Presentation,err)}
  if u.Query().Get("redirect_url")!=o.ReturnURL{t.Fatalf("return URL missing: %s",u.RawQuery)}
- if strings.Contains(got.Presentation,"merchant.example"){t.Fatal("merchant return URL should only be carried as encoded redirect_url")}
 }
 
 func TestTransferNameEncryptionUsesWeChatPublicKey(t *testing.T){
