@@ -20,6 +20,7 @@ var routes=map[string]Route{
  "health.overview":{"system","system:health:read",false},
  "config.list":{"system","system:config:read",false},
  "channel.connection-test":{"channel","channel:write",false},
+ "channel.connection-preflight":{"channel","channel:write",false},
  "file.list":{"system","system:file:read",false},
  "file.upload":{"system","system:file:write",false},
  "file.download":{"system","system:file:read",false},
