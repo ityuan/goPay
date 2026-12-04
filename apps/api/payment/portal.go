@@ -9,6 +9,10 @@ import(
  "strings"
  "time"
  "github.com/ityuan/goPay/apps/rpc/merchant"
+ "github.com/ityuan/goPay/apps/rpc/trade"
+ "github.com/ityuan/goPay/pkg/rpcwire"
+ "crypto/sha256"
+ "encoding/hex"
 )
 func(g Gateway) portal(w http.ResponseWriter,r *http.Request){
  if r.Method!="POST"||r.URL.RawQuery!=""||r.URL.EscapedPath()!=r.URL.Path{write(w,404,nil,"not found");return}
@@ -29,6 +33,15 @@ func(g Gateway) portal(w http.ResponseWriter,r *http.Request){
  var who merchant.PortalIdentity
  if e=g.Merchant.Call(ctx,"portal.authorize",map[string]string{"token":token},&who);e!=nil{fail(w,e);return}
  if who.MerchantID==0{write(w,401,nil,"merchant session required");return}
+ if action=="refund.create"{
+  var q struct{MerchantOrderNo string `json:"merchant_order_no"`;MerchantRefundNo string `json:"merchant_refund_no"`;Amount int64 `json:"amount"`;Reason string `json:"reason"`;Password string `json:"password"`;Factor string `json:"factor"`}
+  if e=rpcwire.Decode(b,&q);e!=nil{fail(w,e);return};if !who.Allows("refunds:write"){write(w,403,nil,"refund write scope required");return}
+  var confirmed merchant.PortalIdentity;if e=g.Merchant.Call(ctx,"portal.reauthenticate",map[string]string{"token":token,"password":q.Password,"factor":q.Factor},&confirmed);e!=nil{fail(w,e);return}
+  if confirmed.MerchantID!=who.MerchantID||confirmed.ID!=who.ID||!confirmed.Allows("refunds:write"){write(w,403,nil,"refund write scope required");return}
+  // Same stable key as HMAC UI, preserving original refund-number idempotency.
+  hash:=sha256.Sum256([]byte(strings.ToLower(q.MerchantRefundNo)));idem:="rf_"+hex.EncodeToString(hash[:])
+  if e=g.Trade.Call(ctx,"refund.create",trade.CreateRefundRequest{MerchantID:confirmed.MerchantID,IdempotencyKey:idem,MerchantOrderNo:q.MerchantOrderNo,MerchantRefundNo:q.MerchantRefundNo,Amount:q.Amount,Reason:q.Reason},&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return
+ }
  if !who.Allows(portalScope(action)){write(w,403,nil,"merchant scope denied");return}
  if action=="payment-detail"||action=="refund-detail"{
   var field,rpc string;if action=="payment-detail"{field="order_no";rpc="open.query"}else{field="merchant_refund_no";rpc="refund.query"}

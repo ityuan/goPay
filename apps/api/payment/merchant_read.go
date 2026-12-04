@@ -50,7 +50,7 @@ func(g Gateway) merchantRead(w http.ResponseWriter,r *http.Request){
  route,ok:=merchantReadRoutes[r.URL.Path]
  if !ok||r.Method!="GET"||!openauth.ValidPath(r.URL.Path)||r.URL.EscapedPath()!=r.URL.Path{write(w,404,nil,"not found");return}
  body,err:=io.ReadAll(http.MaxBytesReader(w,r.Body,1024));if err!=nil||len(body)!=0{write(w,400,nil,"GET body must be empty");return}
- auth:=openauth.Request{APIKey:header(r,"X-Api-Key"),Timestamp:header(r,"X-Timestamp"),Nonce:header(r,"X-Nonce"),Signature:header(r,"X-Signature"),Method:r.Method,Path:r.URL.Path,Query:r.URL.RawQuery,Body:body}
+ auth:=openauth.Request{SourceIP:directPeer(r),APIKey:header(r,"X-Api-Key"),Timestamp:header(r,"X-Timestamp"),Nonce:header(r,"X-Nonce"),Signature:header(r,"X-Signature"),Method:r.Method,Path:r.URL.Path,Query:r.URL.RawQuery,Body:body}
  if err=auth.Validate(time.Now());err!=nil{write(w,401,nil,"invalid API authentication");return}
  args,err:=parseMerchantReadArgs(r.URL.RawQuery,route)
  if err!=nil{write(w,400,nil,err.Error());return}

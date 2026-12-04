@@ -18,6 +18,7 @@ var token=regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 var segment=regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 type Request struct {
  APIKey string `json:"api_key"`
+ SourceIP string `json:"source_ip,omitempty"`
  Timestamp string `json:"timestamp"`
  Nonce string `json:"nonce"`
  Signature string `json:"signature"`
