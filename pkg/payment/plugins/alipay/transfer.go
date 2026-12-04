@@ -26,7 +26,7 @@ var alipayTransferScenes = map[string]bool{
 }
 
 func validTransferOrder(t contract.TransferOrder) bool {
- if !transferCode.MatchString(t.TransferNo) || t.Amount < 10 || t.Currency != "CNY" ||
+ if !transferCode.MatchString(t.TransferNo) || t.Amount < 10 || t.Amount > 10000000000 || t.Currency != "CNY" ||
   strings.TrimSpace(t.Account) == "" || strings.TrimSpace(t.AccountName) == "" ||
   len(t.Account) > 100 || len(t.AccountName) > 100 ||
   strings.TrimSpace(t.Reason) == "" || len(t.Reason) > 200 {
