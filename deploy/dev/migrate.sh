@@ -3,8 +3,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+project="${1:-${COMPOSE_PROJECT_NAME:-gopay}}"
 compose() {
-  docker compose --project-name "${COMPOSE_PROJECT_NAME:-gopay}" "$@"
+  docker compose --project-name "$project" "$@"
 }
 
 mysql_query() {
