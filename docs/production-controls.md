@@ -8,7 +8,7 @@
 
 在 Admin 系统配置的对象存储页面分别填写主备 Endpoint、Region、Bucket、Access Key、Secret Key、SSE-KMS 和 KMS Key ID；生产必须使用 HTTPS。配置存储于 sys_config，敏感字段加密；部署环境提供独立 GOPAY_CONFIG_ENCRYPTION_KEY 及 GOPAY_STORAGE_ALLOWED_ENDPOINTS（精确 HTTPS origin 列表），并限制网络出口。
 
-S3 上传对每个对象签名并发送 SSE-KMS headers。主备 KMS key 可以不同；对应 IAM principal 需要最小化的 s3:CreateBucket、s3:PutBucketVersioning、s3:PutLifecycleConfiguration、s3:PutObject/GetObject/DeleteObject 权限；如运维需要目录列表再授予 s3:ListBucket。SSE-KMS 还需要 kms:GenerateDataKey、kms:Decrypt 权限。KMS key policy 还需允许 bucket 所在账号/角色使用密钥。配置加密主密钥必须从受控 Secret Manager 注入；不要提交存储凭据、主密钥到 CI 或仓库。
+S3 上传对每个对象签名并发送 SSE-KMS headers。主备 KMS key 可以不同；对应 IAM principal 需要 s3:ListBucket（用于 HeadBucket）、s3:PutBucketVersioning、s3:PutLifecycleConfiguration、s3:PutObject/GetObject/DeleteObject 权限。建议预先创建 Bucket，这样应用角色不需要账户级的 s3:CreateBucket；只有明确允许应用自动创建新 Bucket 时才额外授予该权限。SSE-KMS 还需要 kms:GenerateDataKey、kms:Decrypt 权限。KMS key policy 还需允许 bucket 所在账号/角色使用密钥。配置加密主密钥必须从受控 Secret Manager 注入；不要提交存储凭据、主密钥到 CI 或仓库。
 
 Bucket 启用版本控制；`reconciliation/` 对账凭证当前对象和非当前版本按后台配置保留（默认 2555 天），`healthcheck/` 临时对象及非当前版本 1 天后清理，并清除过期 delete marker。应用当前不自动管理 `files/` 通用文件目录的保留/元数据清理。实际凭证期限须经法务、财务和数据保留政策审批。Bucket 必须预先确认无匿名 GetObject/ListBucket 权限；当前应用不会自动设置或验证 Public Access Block / Bucket Policy。对象双写不是事务性跨云复制：任何部分失败都会返回错误并尽力清理，运维必须监控失败并进行定期对账。
 

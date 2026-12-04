@@ -73,11 +73,13 @@ func TestS3PutSignsServerSideEncryptionHeaders(t *testing.T){
 
 func TestEnsureBucketLifecycleCleansHealthcheckVersions(t *testing.T){
  var lifecycle string
+ createCalls:=0
  server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.Method==http.MethodHead&&strings.Trim(r.URL.Path,"/")=="primary"{w.WriteHeader(200);return}
   if r.Method!=http.MethodPut{http.Error(w,"unexpected method",405);return}
   switch r.URL.RawQuery{
   case "":
-   w.WriteHeader(200)
+   createCalls++;w.WriteHeader(200)
   case "versioning=":
    w.WriteHeader(200)
   case "lifecycle=":
@@ -89,9 +91,25 @@ func TestEnsureBucketLifecycleCleansHealthcheckVersions(t *testing.T){
  defer server.Close()
  s:=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"primary",access:"test-access",secret:"test-secret",client:server.Client()}
  if err:=s.ensureBucket(context.Background(),"primary",2555);err!=nil{t.Fatal(err)}
+ if createCalls!=0{t.Fatalf("pre-provisioned bucket should not require CreateBucket permission, calls=%d",createCalls)}
  for _,want:=range []string{
   "<Prefix>reconciliation/</Prefix>","<Days>2555</Days>","<NoncurrentDays>2555</NoncurrentDays>",
   "<Prefix>healthcheck/</Prefix>","<Days>1</Days>","<NoncurrentDays>1</NoncurrentDays>",
   "<ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker>",
  }{if !strings.Contains(lifecycle,want){t.Errorf("lifecycle policy missing %q: %s",want,lifecycle)}}
+}
+
+func TestEnsureBucketCreatesOnlyWhenMissing(t *testing.T){
+ exists:=false
+ createCalls:=0
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.Method==http.MethodHead&&strings.Trim(r.URL.Path,"/")=="new-bucket"{if exists{w.WriteHeader(200)}else{http.NotFound(w,r)};return}
+  if r.Method==http.MethodPut&&r.URL.RawQuery==""{createCalls++;exists=true;w.WriteHeader(200);return}
+  if r.Method==http.MethodPut&&(r.URL.RawQuery=="versioning="||r.URL.RawQuery=="lifecycle="){io.Copy(io.Discard,r.Body);w.WriteHeader(200);return}
+  http.Error(w,"unexpected request",400)
+ }))
+ defer server.Close()
+ s:=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"new-bucket",access:"test-access",secret:"test-secret",client:server.Client()}
+ if err:=s.ensureBucket(context.Background(),"new-bucket",2555);err!=nil{t.Fatal(err)}
+ if !exists||createCalls!=1{t.Fatalf("missing bucket must be created once, exists=%v calls=%d",exists,createCalls)}
 }

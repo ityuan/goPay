@@ -96,8 +96,21 @@ func (s *s3EvidenceStore) check(resp *http.Response,allowed ...int)error{
 }
 func (s *s3EvidenceStore) ensureBucket(ctx context.Context,bucket string,retention int)error{
  empty:=sha256.Sum256(nil);hash:=hex.EncodeToString(empty[:])
- r,err:=s.signed(ctx,http.MethodPut,bucket,"","","",hash,"",strings.NewReader(""),0);if err!=nil{return err}
- if err=s.check(r,200,201,204,409);err!=nil{return err}
+ // Prefer pre-provisioned buckets so the runtime application role does not
+ // need the account-wide s3:CreateBucket permission. Create only on 404.
+ r,err:=s.signed(ctx,http.MethodHead,bucket,"","","",hash,"",nil,0);if err!=nil{return err}
+ if r.StatusCode==http.StatusNotFound{
+  r.Body.Close()
+  var createBody []byte
+  contentType:=""
+  if s.region!="us-east-1"{createBody=[]byte("<CreateBucketConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><LocationConstraint>"+s.region+"</LocationConstraint></CreateBucketConfiguration>");contentType="application/xml"}
+  createHash:=hexSHA(createBody)
+  r,err=s.signed(ctx,http.MethodPut,bucket,"","",contentType,createHash,"",strings.NewReader(string(createBody)),int64(len(createBody)));if err!=nil{return err}
+  if err=s.check(r,200,201,204,409);err!=nil{return err}
+  r,err=s.signed(ctx,http.MethodHead,bucket,"","","",hash,"",nil,0);if err!=nil{return err}
+ }
+ if r.StatusCode!=http.StatusOK{return fmt.Errorf("S3 bucket access check returned %s",r.Status)}
+ r.Body.Close()
  versionXML:=[]byte("<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>")
  vh:=hexSHA(versionXML);r,err=s.signed(ctx,http.MethodPut,bucket,"","versioning=","application/xml",vh,"",strings.NewReader(string(versionXML)),int64(len(versionXML)));if err!=nil{return err};if err=s.check(r,200,204);err!=nil{return err}
  life:=fmt.Sprintf("<LifecycleConfiguration>"+
