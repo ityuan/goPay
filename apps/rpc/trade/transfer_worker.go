@@ -150,7 +150,7 @@ func(rt *Runtime) applyTransferProviderResult(ctx context.Context,w transferWork
 }
 
 func(rt *Runtime) persistTransferResult(ctx context.Context,w transferWork,lease,state string,result contract.TransferResult,cause error)error{
- msg:="";if cause!=nil{msg=cause.Error()};if len(msg)>500{msg=msg[:500]}
+ msg:="";if cause!=nil{msg=cause.Error()};if runes:=[]rune(msg);len(runes)>500{msg=string(runes[:500])}
  nextAt:=time.Now().UTC().Add(transferRetrySeconds*time.Second)
  if state=="SUCCESS"||state=="FAILED"{nextAt=time.Now().UTC()}
  hash:=sha256.Sum256([]byte(w.TransferNo+":"+state+":"+strconv.FormatUint(w.Version+1,10)))
@@ -195,5 +195,5 @@ func(rt *Runtime) failTransferAfterHold(ctx context.Context,w transferWork,lease
 
 func nullTransferText(v string)any{if v==""{return nil};return v}
 func transferEventReason(state,message string)string{
- text:=strings.TrimSpace(message);if text==""{text=state};if len(text)>256{text=text[:256]};return text
+ text:=strings.TrimSpace(message);if text==""{text=state};if runes:=[]rune(text);len(runes)>256{text=string(runes[:256])};return text
 }
