@@ -97,4 +97,6 @@ func(n Native) transferFact(t contract.TransferOrder,raw []byte)(contract.Transf
 }
 
 var regexpAlphaNumeric = regexp.MustCompile(`^[A-Za-z0-9]{6,32}$`)
+func(n Native) TransferReady()bool{return n.TransferSceneID!=""&&n.TransferSceneInfoType!=""&&n.TransferSceneInfoContent!=""&&n.PlatformKey!=nil&&n.PlatformKeyID!=""&&n.PrivateKey!=nil&&n.AppID!=""&&n.MchID!=""}
+
 var _ contract.TransferAdapter = Native{}
