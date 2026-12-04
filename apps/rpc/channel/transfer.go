@@ -103,7 +103,9 @@ func (s Service) loadTransfer(ctx context.Context,no string)(transferExecution,e
 
 func (s Service) transferAdapter(ctx context.Context,v transferExecution)(contract.TransferAdapter,error) {
  providerCode:="alipay";if v.PluginCode=="wechat_api"{providerCode="wechat"}
- snap:=executionSnapshot{ChannelID:v.ChannelID,Code:fmt.Sprintf("transfer-%d",v.ChannelID),Plugin:v.PluginCode,Cipher:v.Cipher,TrustKeys:map[string]trustKeySnapshot{}}
+ var channelCode string
+ if err:=s.DB.QueryRowContext(ctx,"SELECT channel_code FROM payment_channel WHERE id=?",v.ChannelID).Scan(&channelCode);err!=nil{return nil,notFound(err,"transfer channel")}
+ snap:=executionSnapshot{ChannelID:v.ChannelID,Code:channelCode,Plugin:v.PluginCode,Cipher:v.Cipher,TrustKeys:map[string]trustKeySnapshot{}}
  rows,err:=s.DB.QueryContext(ctx,"SELECT key_id,public_key_pem,valid_from,valid_until FROM channel_provider_trust_key WHERE channel_id=? AND provider_code=? AND status=1 AND valid_from<=UTC_TIMESTAMP(6) AND (valid_until IS NULL OR valid_until>UTC_TIMESTAMP(6))",v.ChannelID,providerCode)
  if err!=nil{return nil,err};defer rows.Close()
  for rows.Next(){var id,pemValue string;var k trustKeySnapshot;if err=rows.Scan(&id,&pemValue,&k.ValidFrom,&k.ValidUntil);err!=nil{return nil,err};k.PEM=pemValue;snap.TrustKeys[id]=k}
