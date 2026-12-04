@@ -24,6 +24,7 @@ const gateway="https://api.mch.weixin.qq.com"
 type TrustedKey struct{PublicKey *rsa.PublicKey;ValidFrom time.Time;ValidUntil *time.Time}
 type Native struct{
  AppID,MchID,MerchantSerial,PlatformKeyID,NotifyURL string
+ TransferSceneID,TransferSceneInfoType,TransferSceneInfoContent string
  PrivateKey *rsa.PrivateKey
  PlatformKey *rsa.PublicKey
  PlatformKeys map[string]TrustedKey
@@ -45,11 +46,15 @@ func(n Native) verify(h http.Header,body []byte)error{
  return VerifyMessage(n.PlatformKey,timestamp,header(h,"Wechatpay-Nonce"),header(h,"Wechatpay-Signature"),body,time.Now())
 }
 func(n Native) request(ctx context.Context,method,path string,input any)(int,[]byte,error){
+ return n.requestSerial(ctx,method,path,input,"")
+}
+func(n Native) requestSerial(ctx context.Context,method,path string,input any,serial string)(int,[]byte,error){
  var body []byte;var e error
  if input!=nil{body,e=json.Marshal(input);if e!=nil{return 0,nil,e}}
  nonce,e:=auth.Random(18);if e!=nil{return 0,nil,e}
  sig,e:=SignRequest(n.PrivateKey,n.MchID,n.MerchantSerial,method,path,nonce,time.Now(),body);if e!=nil{return 0,nil,e}
  h:=http.Header{"Authorization":[]string{sig},"Accept":[]string{"application/json"},"Content-Type":[]string{"application/json"}}
+ if serial!=""{h.Set("Wechatpay-Serial",serial)}
  status,headers,b,e:=provider.Do(ctx,n.Transport,method,gateway+path,h,bytes.NewReader(body));if e!=nil{return 0,nil,e}
  // A close response may be empty. Never release quota based on its status
  // alone: the caller must follow with a signed query confirming CLOSED.
