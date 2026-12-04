@@ -115,7 +115,8 @@ func TestTransferChannelReserveCreateAndQueryAreIdempotent(t *testing.T) {
 		if err!=nil{return nil,err}
 		signature,err:=provider.SignRSA2(providerKey,response);if err!=nil{return nil,err}
 		methodKey:=strings.ReplaceAll(values.Get("method"),".","_")+"_response"
-		envelope,err:=json.Marshal(map[string]any{methodKey:json.RawMessage(response),"sign":signature});if err!=nil{return nil,err}
+		signatureJSON,err:=json.Marshal(signature);if err!=nil{return nil,err}
+		envelope,err:=json.Marshal(map[string]json.RawMessage{methodKey:json.RawMessage(response),"sign":signatureJSON});if err!=nil{return nil,err}
 		return &http.Response{StatusCode:http.StatusOK,Header:make(http.Header),Body:io.NopCloser(bytes.NewReader(envelope)),Request:req},nil
 	})
 	s:=Service{DB:db,Key:key,System:transferChannelSystem(t,true),testTransport:transport}
@@ -129,7 +130,7 @@ func TestTransferChannelReserveCreateAndQueryAreIdempotent(t *testing.T) {
 	conflict:=bytes.Replace(request,[]byte(`"amount":1234`),[]byte(`"amount":1235`),1)
 	if _,err=s.Execute(ctx,rpcwire.Command{Action:"transfer.reserve",Body:conflict});status.Code(err)!=codes.AlreadyExists{t.Fatalf("changed immutable snapshot accepted: %v",err)}
 	created,err:=s.Execute(ctx,rpcwire.Command{Action:"transfer.create",Body:[]byte(`{"transfer_no":"T_CHANNEL_001"}`)})
-	if err!=nil{t.Fatal(err)}
+	if err!=nil{t.Fatalf("create transfer provider call: %v (provider requests=%d)",err,httpCalls.Load())}
 	fact:=created.(contract.TransferResult)
 	if fact.Status!=contract.TransferSuccess||fact.ProviderTransferNo!="ALI_TRANSFER_001"{t.Fatalf("unexpected provider create fact: %+v",fact)}
 	if _,err=s.Execute(ctx,rpcwire.Command{Action:"transfer.create",Body:[]byte(`{"transfer_no":"T_CHANNEL_001"}`)});status.Code(err)!=codes.FailedPrecondition{t.Fatalf("second create must be fenced: %v",err)}
