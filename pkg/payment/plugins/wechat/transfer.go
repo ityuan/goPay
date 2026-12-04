@@ -33,7 +33,7 @@ func transferTime(raw string) time.Time {
 func (n Native) CreateTransfer(ctx context.Context, t contract.TransferOrder) (contract.TransferResult,error) {
  if t.TransferNo==""||len(t.TransferNo)>32||!regexpAlphaNumeric.MatchString(t.TransferNo)||
   t.AccountType!="WECHAT_OPENID"||strings.TrimSpace(t.Account)==""||len(t.Account)>64||
-  strings.TrimSpace(t.AccountName)==""||len(t.AccountName)>128||t.Amount<30||t.Currency!="CNY"||
+  strings.TrimSpace(t.AccountName)==""||len(t.AccountName)>128||t.Amount<=0||t.Currency!="CNY"||
   strings.TrimSpace(t.Reason)==""||len([]rune(t.Reason))>32||
   n.TransferSceneID==""||n.TransferSceneInfoType==""||n.TransferSceneInfoContent=="" {
   return contract.TransferResult{},errors.New("invalid WeChat merchant transfer configuration or beneficiary")
