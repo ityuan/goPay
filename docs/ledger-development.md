@@ -118,7 +118,7 @@
 ## 差异案件、SLA 与凭证
 
 - 管理后台经 System authorize 后按 ledger:reconcile:* 权限调用案件 RPC，actor_id/permissions 由可信网关注入。
-- 凭证通过 Admin API 上传，必须先经 ClamAV INSTREAM 扫描为 CLEAN，再同步写入主/备 S3；Ledger 记录 SHA-256、大小、对象 key 和扫描状态。
+- 凭证通过 Admin API 上传，经权限、文件名、大小及内容类型检查后同步写入主/备 S3；Ledger 记录 SHA-256、大小、对象 key。系统不提供恶意文件检测。
 - S3 bucket 开启版本控制及当前/非当前版本生命周期；下载按元数据校验 SHA-256，主存储异常或内容不符时回退备份对象。
 - ledger-sla-worker 按最近一次案件活动时间执行 60 分钟预警和 24 小时升级，使用持久化 outbox、租约、幂等键、HMAC Webhook 和指数退避。
 - 案件运营报表提供日新增、解决、待审批、超时及平均解决时长。
@@ -131,13 +131,13 @@
 - 幂等键和唯一约束保证同一申请最多产生一笔 Journal，同一源 Journal 最多一笔未取消的冲正申请。
 - 并发测试覆盖双请求重复过账、Journal 平衡、账户累计额、全额冲正镜像和重复冲正拒绝。
 
-当前仍需会计科目与关账规则评审、真实生产 S3/KMS、备份恢复演练、病毒库监控和高并发故障注入后，才能考虑生产启用。
+当前仍需会计科目与关账规则评审、真实生产 S3/KMS、备份恢复演练、对象存储监控和高并发故障注入后，才能考虑生产启用。
 
 
 ## 日终财务控制
 
 - Migration 017 引入金额阈值审批、科目级权限、月度会计期间、日终试算平衡快照和调账审计导出。
 - 过账要求当前日期存在 OPEN 会计期间；关账前须处理所有 APPROVED 未过账调账。
-- cmd/ledger-eod 按币种生成日终快照；cmd/evidence-storage-monitor 验证 S3 主备写读、KMS 授权及 ClamAV 数据库新鲜度。
+- cmd/ledger-eod 按币种生成日终快照；cmd/evidence-storage-monitor 验证 S3 主备写读与 KMS 授权，按后台配置动态读取。
 - 两个 worker 均提供 loopback 默认的 Prometheus 指标端点；生产应通过私网采集。
 - 生产配置、权限映射和灾备演练要求见 docs/production-controls.md。

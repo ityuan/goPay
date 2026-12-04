@@ -148,7 +148,8 @@ func (s *s3EvidenceStore) HealthCheck(ctx context.Context)error{
  key:=fmt.Sprintf("healthcheck/%d",time.Now().UTC().UnixNano())
  digest:=hexSHA(payload)
  if err:=s.Put(ctx,key,"text/plain",digest,int64(len(payload)),strings.NewReader(string(payload)));err!=nil{return errors.New("primary/backup storage write check failed")}
- defer func(){cleanup,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel();_ = s.Delete(cleanup,key)}()
+ cleaned:=false
+ defer func(){if !cleaned{cleanup,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel();_ = s.Delete(cleanup,key)}}()
  const emptyHash="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
  for i,target:=range []*s3EvidenceStore{s,s.backupStore}{
   resp,err:=target.signed(ctx,http.MethodGet,target.bucket,key,"","",emptyHash,"",nil,0)
@@ -157,5 +158,6 @@ func (s *s3EvidenceStore) HealthCheck(ctx context.Context)error{
   if err!=nil||resp.StatusCode!=http.StatusOK||int64(len(data))!=int64(len(payload))||!strings.EqualFold(hexSHA(data),digest){return fmt.Errorf("storage target %d integrity/read check failed",i+1)}
  }
  if err:=s.Delete(ctx,key);err!=nil{return errors.New("storage healthcheck cleanup failed")}
+ cleaned=true
  return nil
 }

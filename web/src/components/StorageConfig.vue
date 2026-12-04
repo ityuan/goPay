@@ -2,25 +2,22 @@
 import {computed,onMounted,onUnmounted,ref} from 'vue'
 import {NAlert,NButton,NCard,NCheckbox,NFormItem,NInput,NInputNumber,NSelect,NSpace,NSwitch,NTag} from 'naive-ui'
 import {api,has,type Identity} from '../api'
-type Target={endpoint:string;bucket:string;region:string;access_key:string;secret_key:string;encryption:string;kms_key_id:string}
-type Settings={enabled:boolean;primary:Target;backup:Target;inherit_credentials:boolean;retention_days:number|null;monitor_interval_seconds:number|null}
-type View={settings:Settings;revision:number;primary_access_configured:boolean;primary_secret_configured:boolean;backup_access_configured:boolean;backup_secret_configured:boolean}
+import {buildStorageRequest,storageLocationChanged,targets,type Settings,type View} from './storageForm'
 type Health={state:string;checked_at:string;interval_seconds:number}
 const props=defineProps<{identity:Identity;section:'storage'|'policy'|'monitor'}>()
 const view=ref<View|null>(null),draft=ref<Settings|null>(null),health=ref<Health|null>(null)
 const busy=ref(false),loading=ref(false),error=ref(''),notice=ref(''),confirmLocation=ref(false)
 const writable=computed(()=>has(props.identity,'system:config:storage:write'))
 const testable=computed(()=>has(props.identity,'system:config:storage:test'))
-const targets=['primary','backup'] as const
 const encryptionOptions=[{label:'AES256 (SSE-S3)',value:'AES256'},{label:'aws:kms (SSE-KMS)',value:'aws:kms'}]
 const states:Record<string,string>={READY:'运行正常',DISABLED:'未启用',UNAVAILABLE:'不可用',PENDING:'待检测'}
-const locationChanged=computed(()=>!!view.value&&!!draft.value&&targets.some(k=>draft.value![k].endpoint!==view.value!.settings[k].endpoint||draft.value![k].bucket!==view.value!.settings[k].bucket))
+const locationChanged=computed(()=>!!view.value&&!!draft.value&&storageLocationChanged(view.value.settings,draft.value))
 const dirty=computed(()=>!!view.value&&!!draft.value&&JSON.stringify(view.value.settings)!==JSON.stringify(draft.value))
 let disposed=false
 function apply(v:View){view.value=v;draft.value=JSON.parse(JSON.stringify(v.settings)) as Settings;confirmLocation.value=false}
 async function readHealth(){try{const h=await api<Health>('config.storage.status');if(!disposed)health.value=h}catch{if(!disposed)health.value={state:'UNAVAILABLE',checked_at:'',interval_seconds:0}}}
 async function load(){if(busy.value||loading.value)return;loading.value=true;error.value='';notice.value='';try{const v=await api<View>('config.storage.get');if(!disposed)apply(v);await readHealth()}catch(e){if(!disposed)error.value=(e as Error).message}finally{if(!disposed)loading.value=false}}
-function request(){if(!view.value||!draft.value)throw Error('请先读取配置');const settings=JSON.parse(JSON.stringify(draft.value)) as Settings;if(settings.retention_days===null||settings.monitor_interval_seconds===null)throw Error('保留期限与监控周期必填');if(settings.inherit_credentials){settings.backup.access_key='';settings.backup.secret_key=''}return {settings,revision:view.value.revision,confirm_location_change:confirmLocation.value}}
+function request(){if(!view.value||!draft.value)throw Error('请先读取配置');return buildStorageRequest(view.value,draft.value,confirmLocation.value)}
 function configured(kind:'primary'|'backup',field:'access'|'secret'){if(!view.value)return false;if(kind==='primary')return field==='access'?view.value.primary_access_configured:view.value.primary_secret_configured;return field==='access'?view.value.backup_access_configured:view.value.backup_secret_configured}
 async function save(){if(!writable.value||busy.value||loading.value||!dirty.value)return;busy.value=true;error.value='';notice.value='';try{const v=await api<View>('config.storage.save',request());if(!disposed){apply(v);notice.value='配置已保存；后续文件操作使用新配置，监控将在下一轮检查时更新。'}await readHealth()}catch(e){if(!disposed)error.value=(e as Error).message}finally{if(!disposed)busy.value=false}}
 async function test(){if(!testable.value||busy.value||loading.value)return;busy.value=true;error.value='';notice.value='';try{await api('config.storage.test',request());if(!disposed)notice.value='连接及主备读写校验通过。本次测试没有保存配置。'}catch(e){if(!disposed)error.value=(e as Error).message}finally{if(!disposed)busy.value=false}}
