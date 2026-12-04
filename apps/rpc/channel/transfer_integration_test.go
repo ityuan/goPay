@@ -108,7 +108,7 @@ func TestTransferChannelReserveCreateAndQueryAreIdempotent(t *testing.T) {
 		case "alipay.fund.trans.common.query":
 			var request struct{OutBizNo string `json:"out_biz_no"`}
 			if err=json.Unmarshal([]byte(values.Get("biz_content")),&request);err!=nil{return nil,err}
-			response,err=json.Marshal(map[string]string{"out_biz_no":request.OutBizNo,"order_id":"ALI_TRANSFER_001","status":"SUCCESS","trans_amount":"12.34","pay_date":"2026-12-04 09:00:00"})
+			response,err=json.Marshal(map[string]string{"out_biz_no":request.OutBizNo,"order_id":"ALI_TRANSFER_001","code":"10000","status":"SUCCESS","trans_amount":"12.34","pay_date":"2026-12-04 09:00:00"})
 		default:
 			t.Fatalf("unexpected Alipay method %s",values.Get("method"))
 		}
