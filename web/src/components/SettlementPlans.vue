@@ -16,15 +16,17 @@ const columns:DataTableColumns<Row>=[
  {title:'最低出款',key:'minimum_minor',render:r=>money(r.minimum_minor)},
  {title:'建议金额',key:'suggested_minor',render:r=>money(r.suggested_minor)},
  {title:'计划状态',key:'state',render:r=>h(NTag,{type:r.state==='REVIEW_REQUIRED'?'warning':'default',size:'small'},()=>r.state==='REVIEW_REQUIRED'?'待复核':'低于门槛')},
- {title:'复核/预占状态',key:'action_state',render:r=>h(NTag,{type:r.action_state==='PREPARED'?'success':r.action_state==='REVIEW_REQUIRED'?'error':'default',size:'small'},()=>String(r.action_state||'未处理'))},
+ {title:'复核/预占状态',key:'action_state',render:r=>h(NTag,{type:r.action_state==='PREPARED'?'success':r.action_state==='REVIEW_REQUIRED'?'error':r.action_state==='PREPARING'?'warning':'default',size:'small'},()=>String(r.action_state||'未处理'))},
  {title:'出款批次',key:'payout_batch_no',minWidth:160},
  {title:'操作',key:'actions',width:170,render:r=>h(NSpace,{size:6},()=>[
-  ...(canReview&&r.state==='REVIEW_REQUIRED'&&!r.action_state?[h(NButton,{text:true,type:'primary',size:'small',disabled:busy.value,onClick:()=>open(r,'PREPARE')},()=> '准备出款'),h(NButton,{text:true,type:'error',size:'small',disabled:busy.value,onClick:()=>open(r,'REJECT')},()=> '驳回')]:[])
+  ...(canReview&&r.state==='REVIEW_REQUIRED'&&!r.action_state?[h(NButton,{text:true,type:'primary',size:'small',disabled:busy.value,onClick:()=>open(r,'PREPARE')},()=> '准备出款'),h(NButton,{text:true,type:'error',size:'small',disabled:busy.value,onClick:()=>open(r,'REJECT')},()=> '驳回')]:[]),
+  ...(canReview&&r.action_state==='PREPARING'&&r.decision==='PREPARE'&&r.request_key?[h(NButton,{text:true,type:'warning',size:'small',disabled:busy.value,onClick:()=>resume(r)},()=> '恢复准备')]:[])
  ])}
 ]
 async function load(){if(!merchantId.value)return;loading.value=true;error.value='';try{rows.value=await api<Row[]>('ledger.settlement-plan.list',{merchant_id:merchantId.value})}catch(e){error.value=(e as Error).message;rows.value=[]}finally{loading.value=false}}
 async function init(){if(has(props.identity,'merchant:read')){try{merchants.value=await api<Row[]>('merchant.list');const first=merchants.value.find(m=>m.status===1);if(first&&!merchantId.value)merchantId.value=Number(first.id)}catch(e){error.value=(e as Error).message}}if(merchantId.value)await load()}
 function open(row:Row,choice:'PREPARE'|'REJECT'){selected.value=row;decision.value=choice;reason.value='';requestKey.value=crypto.randomUUID().replaceAll('-','');pending.value=null;error.value='';show.value=true}
+function resume(row:Row){selected.value=row;decision.value='PREPARE';reason.value=String(row.action_reason??'');requestKey.value=String(row.request_key??'');pending.value={merchant_id:merchantId.value,policy_version:row.policy_version,due_at:row.due_at,request_key:requestKey.value,decision:'PREPARE',reason:reason.value};error.value='';show.value=true}
 async function submit(){if(busy.value||!selected.value||!merchantId.value)return;if(!reason.value.trim()){error.value='请填写复核依据或驳回原因';return}if(!pending.value){pending.value={merchant_id:merchantId.value,policy_version:selected.value.policy_version,due_at:selected.value.due_at,request_key:requestKey.value,decision:decision.value,reason:reason.value.trim()}}busy.value=true;error.value='';try{await api('ledger.settlement-plan.review',pending.value);show.value=false;pending.value=null;await load()}catch(e){error.value=(e as Error).message+'；若结果未知，请使用原请求重试，不要重新生成申请。'}finally{busy.value=false}}
 function close(){if(busy.value)return;show.value=false;pending.value=null;selected.value=null}
 onMounted(init)
