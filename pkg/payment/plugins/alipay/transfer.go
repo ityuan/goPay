@@ -92,4 +92,6 @@ func (a Scan) QueryTransfer(ctx context.Context, t contract.TransferOrder) (cont
  return result,nil
 }
 
+func(a Scan) TransferReady()bool{return a.endpoint()!=""&&a.AppID!=""&&a.SellerID!=""&&a.PrivateKey!=nil&&(len(a.AlipayKeys)>0||a.AlipayKey!=nil)}
+
 var _ contract.TransferAdapter = Scan{}
