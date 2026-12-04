@@ -41,6 +41,7 @@ Ledger 集成测试新增：
 - RELEASED hold event 只写入一次；
 - 重放同一失败原因幂等成功，改变失败原因拒绝；
 - RELEASED hold 的 FrozenMinor 为 0。
+- 增加终态互斥断言：PAID 不可再 fail/release，FAILED 不可再 confirm/consume。
 
 ## 3. Ledger 资金一致性核对
 
