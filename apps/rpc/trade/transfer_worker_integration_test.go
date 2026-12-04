@@ -154,3 +154,46 @@ func TestTransferWorkerRejectsIncompleteProviderSuccessEvidence(t *testing.T) {
 	if err:=db.QueryRowContext(ctx,"SELECT state,lease_token FROM trade_transfer_request WHERE transfer_no=?",transferNo).Scan(&state,&lease);err!=nil{t.Fatal(err)}
 	if state!="UNKNOWN"||lease!=""{t.Fatalf("incomplete success evidence must remain queryable: state=%s lease=%q",state,lease)}
 }
+
+func TestTransferKillSwitchStopsNewDispatchButContinuesInFlightReconciliation(t *testing.T) {
+ t.Run("reviewed transfer is not dispatched",func(t *testing.T){
+  db:=transferWorkerTestDB(t)
+  no:="T_WORKER_KILLSWITCH_NEW"
+  insertTransferWorkerFixture(t,db,no,"REVIEWED_WAITING_EXECUTOR")
+  system:=startTransferWorkerRPC(t,func(_ context.Context,c rpcwire.Command)(any,error){
+   if c.Action!="config.list"{t.Fatalf("unexpected system action %q",c.Action)}
+   return []map[string]any{{"key":"transfer.enabled","value":false}},nil
+  })
+  rt:=&Runtime{DB:db,System:system}
+  ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+  if err:=rt.workTransfer(ctx);err!=nil{t.Fatal(err)}
+  var state,lease string;var attempts int
+  if err:=db.QueryRowContext(ctx,"SELECT state,lease_token,attempts FROM trade_transfer_request WHERE transfer_no=?",no).Scan(&state,&lease,&attempts);err!=nil{t.Fatal(err)}
+  if state!="REVIEWED_WAITING_EXECUTOR"||lease!=""||attempts!=0{t.Fatalf("disabled dispatch claimed new transfer: state=%s lease=%q attempts=%d",state,lease,attempts)}
+ })
+ t.Run("in-flight transfer is queried and ledger-confirmed",func(t *testing.T){
+  db:=transferWorkerTestDB(t)
+  no:="T_WORKER_KILLSWITCH_INFLIGHT"
+  insertTransferWorkerFixture(t,db,no,"EXECUTING")
+  system:=startTransferWorkerRPC(t,func(_ context.Context,c rpcwire.Command)(any,error){
+   if c.Action!="config.list"{t.Fatalf("unexpected system action %q",c.Action)}
+   return []map[string]any{{"key":"transfer.enabled","value":false}},nil
+  })
+  var queries,confirms atomic.Int32
+  execution:=startTransferWorkerRPC(t,func(_ context.Context,c rpcwire.Command)(any,error){
+   if c.Action!="transfer.query"{t.Fatalf("expected query of original transfer, got %q",c.Action)}
+   queries.Add(1)
+   return contract.TransferResult{TransferNo:no,ProviderTransferNo:"WX_KILL_SWITCH_001",Status:contract.TransferSuccess,ProviderState:"SUCCESS",SuccessAt:time.Date(2026,12,4,9,0,0,0,time.UTC)},nil
+  })
+  ledger:=startTransferWorkerRPC(t,func(_ context.Context,c rpcwire.Command)(any,error){
+   if c.Action!="ledger.merchant-payout.confirm"{t.Fatalf("expected Ledger confirm, got %q",c.Action)}
+   confirms.Add(1);return map[string]string{"status":"PAID"},nil
+  })
+  rt:=&Runtime{DB:db,System:system,Execution:execution,Ledger:ledger}
+  ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+  if err:=rt.workTransfer(ctx);err!=nil{t.Fatal(err)}
+  var state string
+  if err:=db.QueryRowContext(ctx,"SELECT state FROM trade_transfer_request WHERE transfer_no=?",no).Scan(&state);err!=nil{t.Fatal(err)}
+  if state!="SUCCESS"||queries.Load()!=1||confirms.Load()!=1{t.Fatalf("in-flight reconciliation stalled: state=%s queries=%d confirms=%d",state,queries.Load(),confirms.Load())}
+ })
+}
