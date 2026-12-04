@@ -73,6 +73,11 @@ async function submit(){if(busy.value)return;busy.value=true;error.value='';try{
  </template>
 </section>
 <n-modal :show="!!detail&&!action" preset="card" title="转账申请详情" style="width:min(720px,94vw)" :mask-closable="false" :closable="false">
+ <n-alert v-if="detail?.request?.state==='WAIT_USER_CONFIRM'&&detail?.request?.provider_package" type="info" style="margin-bottom:12px">
+  微信收款确认凭据已生成。请在收款人的微信小程序或微信内置浏览器中调用微信官方 requestMerchantTransfer 接口，传入与发起转账时一致的 mchId、appId 和 package。前端返回成功只代表页面展示成功，最终到账必须以本系统服务端查单状态为准。
+  <p>package_info</p>
+  <n-input :value="String(detail.request.provider_package)" readonly type="textarea" :autosize="{minRows:2,maxRows:4}"/>
+ </n-alert>
  <pre v-if="detail" class="response-pre">{{JSON.stringify(detail,null,2)}}</pre>
  <template #footer><n-space justify="end">
   <n-button v-if="canReview&&detail?.request.state==='REQUESTED'&&Number(detail?.request.beneficiary_id)>0" @click="start('review')">复核并执行</n-button>
