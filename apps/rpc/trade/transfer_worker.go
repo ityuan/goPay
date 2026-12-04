@@ -49,15 +49,21 @@ func(rt *Runtime) transferExecutionEnabled(ctx context.Context)(bool,error){
 
 func(rt *Runtime) workTransfer(ctx context.Context)error{
  if rt.System.Conn==nil{return nil}
- enabled,err:=rt.transferExecutionEnabled(ctx);if err!=nil{return err};if !enabled{return nil}
- return rt.workTransferEvent(ctx,"")
+ enabled,err:=rt.transferExecutionEnabled(ctx);if err!=nil{return err}
+ // The kill switch blocks new dispatches only. In-flight provider queries and
+ // Ledger settlement/release must continue so funds can reach a safe terminal state.
+ return rt.workTransferEventWithPolicy(ctx,"",enabled)
 }
 
 func(rt *Runtime) workTransferEvent(ctx context.Context,onlyTransferNo string)error{
+ return rt.workTransferEventWithPolicy(ctx,onlyTransferNo,true)
+}
+
+func(rt *Runtime) workTransferEventWithPolicy(ctx context.Context,onlyTransferNo string,allowNewDispatch bool)error{
  token,err:=auth.Random(24);if err!=nil{return err}
  tx,err:=rt.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return err};defer tx.Rollback()
  var w transferWork
- err=tx.QueryRowContext(ctx,"SELECT transfer_no,merchant_id,merchant_transfer_no,beneficiary_ref,beneficiary_id,beneficiary_version,channel_id,provider_code,account_type,amount,currency,reason,state,version,COALESCE(payout_batch_no,'') FROM trade_transfer_request WHERE state IN ('REVIEWED_WAITING_EXECUTOR','EXECUTING','WAIT_USER_CONFIRM','UNKNOWN') AND beneficiary_id IS NOT NULL AND next_at<=UTC_TIMESTAMP(6) AND (?='' OR transfer_no=?) ORDER BY next_at,transfer_no LIMIT 1 FOR UPDATE SKIP LOCKED",onlyTransferNo,onlyTransferNo).Scan(&w.TransferNo,&w.MerchantID,&w.MerchantTransferNo,&w.BeneficiaryRef,&w.BeneficiaryID,&w.BeneficiaryVersion,&w.ChannelID,&w.ProviderCode,&w.AccountType,&w.Amount,&w.Currency,&w.Reason,&w.State,&w.Version,&w.PayoutBatchNo)
+ err=tx.QueryRowContext(ctx,"SELECT transfer_no,merchant_id,merchant_transfer_no,beneficiary_ref,beneficiary_id,beneficiary_version,channel_id,provider_code,account_type,amount,currency,reason,state,version,COALESCE(payout_batch_no,'') FROM trade_transfer_request WHERE state IN ('REVIEWED_WAITING_EXECUTOR','EXECUTING','WAIT_USER_CONFIRM','UNKNOWN') AND beneficiary_id IS NOT NULL AND next_at<=UTC_TIMESTAMP(6) AND (?='' OR transfer_no=?) AND (?=1 OR state<>'REVIEWED_WAITING_EXECUTOR') ORDER BY next_at,transfer_no LIMIT 1 FOR UPDATE SKIP LOCKED",onlyTransferNo,onlyTransferNo,allowNewDispatch).Scan(&w.TransferNo,&w.MerchantID,&w.MerchantTransferNo,&w.BeneficiaryRef,&w.BeneficiaryID,&w.BeneficiaryVersion,&w.ChannelID,&w.ProviderCode,&w.AccountType,&w.Amount,&w.Currency,&w.Reason,&w.State,&w.Version,&w.PayoutBatchNo)
  if errors.Is(err,sql.ErrNoRows){return nil};if err!=nil{return err}
  res,err:=tx.ExecContext(ctx,"UPDATE trade_transfer_request SET next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)),attempts=attempts+1,lease_token=? WHERE transfer_no=? AND next_at<=UTC_TIMESTAMP(6)",transferWorkerLeaseSeconds,token,w.TransferNo);if err!=nil{return err}
  n,err:=res.RowsAffected();if err!=nil{return err};if n!=1{return nil}
