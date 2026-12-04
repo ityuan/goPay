@@ -2,7 +2,7 @@
 
 > 本文是 GoPay 项目当前唯一的总体进度基线。后续每轮开发、测试和复盘均应更新本文，不再以历史阶段文档中的旧状态作为当前事实。
 >
-> main 基线：`57613d4c05c63fec109fbc81f206b827dcc166c9`。PR #14 当前工作分支最新 head：`a08abeacf26b3e5f8aa7c2708c8655b1315b4213`（仅文档同步提交），相对 main 超前 29 commits、落后 0；PR 保持 Draft、未合并。CI #111（Run ID `47400572679`）通过的应用代码 head 为 `f036439378a3fda164eb176bffb1db26357245bd`；该 CI 后仅追加文档，不改变已验证代码。PR #14 新增 Migration 031。
+> main 基线：`57613d4c05c63fec109fbc81f206b827dcc166c9`。PR #14 工作分支包含 CI #111 已验证的应用代码 head `f036439378a3fda164eb176bffb1db26357245bd`，之后仅追加文档状态同步；PR 保持 Draft、未合并，分支相对 main 无落后提交。PR #14 新增 Migration 031。
 
 ## 1. 项目范围与明确决策
 
