@@ -148,7 +148,7 @@ func(x Executor) Dispatch(ctx context.Context,biz string)error{
  a.State=domain.Dispatching
  result,callErr:=x.Pay(ctx,a)
  saveCtx,cancel:=context.WithTimeout(context.WithoutCancel(ctx),10*time.Second);defer cancel()
- if callErr!=nil||result.Status!=contract.Paying||result.Presentation==""||len(result.Presentation)>4096||result.PresentationType!="qr"{
+ if callErr!=nil||result.Status!=contract.Paying||result.Presentation==""||len(result.Presentation)>4096||result.PresentationType!="qr"&&result.PresentationType!="app"&&result.PresentationType!="redirect"&&result.PresentationType!="jsapi"{
   _,e=x.advance(saveCtx,a,domain.Dispatching,domain.Unknown);if e!=nil{return e}
   return status.Error(codes.Unavailable,"upstream outcome unknown; query original payment")
  }
