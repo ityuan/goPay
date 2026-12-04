@@ -143,7 +143,7 @@ func (s Service) queryTransfer(ctx context.Context,raw []byte)(any,error) {
 func (s Service) persistTransferResult(ctx context.Context,no string,result contract.TransferResult)(any,error) {
  if result.TransferNo!=no{return nil,errors.New("provider transfer result identifier mismatch")}
  if len(result.ProviderTransferNo)>128||len(result.PackageInfo)>4096||len(result.FailureReason)>500{return nil,errors.New("provider transfer result exceeds limits")}
- _,err:=s.DB.ExecContext(ctx,"UPDATE channel_transfer_execution SET provider_ref=?,provider_state=?,provider_package=? WHERE transfer_no=?",result.ProviderTransferNo,result.ProviderState,nullText(result.PackageInfo),no)
+ _,err:=s.DB.ExecContext(ctx,"UPDATE channel_transfer_execution SET provider_ref=IF(?='',provider_ref,?),provider_state=IF(?='',provider_state,?),provider_package=IF(?='',provider_package,?) WHERE transfer_no=?",result.ProviderTransferNo,result.ProviderTransferNo,result.ProviderState,result.ProviderState,result.PackageInfo,nullText(result.PackageInfo),no)
  if err!=nil{return nil,err}
  return result,nil
 }
