@@ -4,8 +4,10 @@ import {NAlert,NButton,NDataTable,NInput,NModal,NSelect,NSpace,type DataTableCol
 import {api} from '../api'
 import {portal} from '../merchant/portal'
 import {money,type Row} from '../shared/operations'
+import {buildTransferPayload,createTransferSubmissionGate,type TransferPayload} from './transferForm'
 const props=defineProps<{admin?:boolean;token?:string;canCreate?:boolean;canReview?:boolean}>()
-const rows=ref<Row[]>([]),beneficiaries=ref<Row[]>([]),channels=ref<Row[]>([]),busy=ref(false),error=ref(''),detail=ref<Row|null>(null),action=ref(''),reference=ref(''),beneficiary=ref(''),amount=ref(''),reason=ref(''),password=ref(''),factor=ref(''),request=ref(''),selected=ref<Row|null>(null),selectedBeneficiary=ref<Row|null>(null),submitted=ref<Record<string,unknown>|null>(null)
+const rows=ref<Row[]>([]),beneficiaries=ref<Row[]>([]),channels=ref<Row[]>([]),busy=ref(false),error=ref(''),detail=ref<Row|null>(null),action=ref(''),reference=ref(''),beneficiary=ref(''),amount=ref(''),reason=ref(''),password=ref(''),factor=ref(''),request=ref(''),selected=ref<Row|null>(null),selectedBeneficiary=ref<Row|null>(null),submitted=ref<TransferPayload|null>(null)
+const submitGate=createTransferSubmissionGate()
 const beneficiaryRef=ref(''),providerCode=ref('alipay'),channelId=ref<number|null>(null),accountType=ref('ALIPAY_LOGONID'),account=ref(''),accountName=ref('')
 const providerOptions=computed(()=>Array.from(new Set(channels.value.filter(c=>c.configured_enabled&&(c.method==='alipay'||c.method==='wechat')).map(c=>String(c.method))).values()).map(v=>({label:v==='alipay'?'支付宝账户':'微信支付用户',value:v})))
 const channelOptions=computed(()=>channels.value.filter(c=>c.configured_enabled&&c.method===providerCode.value&&c.plugin_code===(providerCode.value==='alipay'?'alipay_api':'wechat_api')).map(c=>({label:String(c.channel_name)+' · #'+String(c.channel_id),value:Number(c.channel_id)})))
@@ -39,9 +41,9 @@ async function openDetail(r:Row){selected.value=r;error.value='';try{detail.valu
 function start(a:string){action.value=a;reason.value='';password.value='';factor.value='';submitted.value=null;request.value=crypto.randomUUID().replaceAll('-','');error.value='';if(a==='create'){reference.value='';beneficiary.value=beneficiaryOptions.value[0]?.value??'';amount.value=''}if(a==='beneficiary-create'){beneficiaryRef.value='';account.value='';accountName.value='';providerCode.value=providerOptions.value[0]?.value??'alipay';accountType.value=providerCode.value==='alipay'?'ALIPAY_LOGONID':'WECHAT_OPENID';channelId.value=null}}
 function startBeneficiaryRevoke(r:Row){selectedBeneficiary.value=r;action.value='beneficiary-revoke';password.value='';factor.value='';error.value=''}
 function providerChanged(value:string){providerCode.value=value;accountType.value=value==='alipay'?'ALIPAY_LOGONID':'WECHAT_OPENID';channelId.value=channelOptions.value[0]?.value??null}
-async function submit(){if(busy.value)return;busy.value=true;error.value='';try{
+async function submit(){if(busy.value||!submitGate.tryEnter())return;busy.value=true;error.value='';try{
  if(action.value==='create'){
-  if(!submitted.value){if(!/^[A-Za-z0-9_-]{1,128}$/.test(reference.value.trim())||!beneficiaryOptions.value.some(b=>b.value===beneficiary.value)||!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(amount.value)||!reason.value.trim())throw Error('请选择已登记收款账户，并填写有效申请号、金额和原因');const [a,b='']=amount.value.split('.');const cents=Number(a)*100+Number(b.padEnd(2,'0'));if(!Number.isSafeInteger(cents)||cents<=0)throw Error('无效金额');submitted.value={merchant_transfer_no:reference.value.trim(),beneficiary_ref:beneficiary.value,amount:cents,currency:'CNY',reason:reason.value.trim()}}
+  if(!submitted.value)submitted.value=buildTransferPayload({merchantTransferNo:reference.value,beneficiaryRef:beneficiary.value,amount:amount.value,reason:reason.value,activeBeneficiaryRefs:beneficiaryOptions.value.map(b=>b.value)})
   await portal('transfer.create',{...submitted.value,password:password.value,factor:factor.value.trim()},props.token)
  }else if(action.value==='beneficiary-revoke'){
   if(!selectedBeneficiary.value)throw Error('未选择收款账户')
@@ -55,7 +57,7 @@ async function submit(){if(busy.value)return;busy.value=true;error.value='';try{
   await api('transfer.process',{transfer_no:detail.value.request.transfer_no,version:detail.value.request.version,request_key:request.value,action:action.value,reason:reason.value.trim()})
  }
  action.value='';submitted.value=null;detail.value=null;busy.value=false;await load()
- }catch(e){error.value=(e as Error).message+'；结果未知请保留原申请号与参数。'}finally{busy.value=false;password.value='';factor.value=''}}
+ }catch(e){error.value=(e as Error).message+'；结果未知请保留原申请号与参数。'}finally{submitGate.leave();busy.value=false;password.value='';factor.value=''}}
 </script>
 <template>
 <section class="surface-card">
