@@ -17,6 +17,7 @@ func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "transfer.create":return s.transferCreate(ctx,c.Body)
  case "transfer.beneficiary.create":return s.transferBeneficiaryCreate(ctx,c.Body)
  case "transfer.beneficiary.list":return s.transferBeneficiaryList(ctx,c.Body)
+ case "transfer.beneficiary.revoke":return s.transferBeneficiaryRevoke(ctx,c.Body)
  case "transfer.list":return s.transferList(ctx,c.Body)
  case "transfer.get":return s.transferDetail(ctx,c.Body)
  case "transfer.process":return s.transferProcess(ctx,c.Body)
