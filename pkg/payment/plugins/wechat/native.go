@@ -64,6 +64,8 @@ func(n Native) requestSerial(ctx context.Context,method,path string,input any,se
 }
 func(n Native) Precreate(ctx context.Context,o contract.ScanOrder)(contract.Result,error){
  if !provider.ValidOrder(o)||o.Subject==""||!o.ExpiresAt.After(time.Now())||!strings.HasPrefix(n.NotifyURL,"https://")||n.AppID==""||n.MchID==""{return contract.Result{},errors.New("invalid native order")}
+ if o.PaymentScene=="APP"||o.PaymentScene=="H5"||o.PaymentScene=="JSAPI"{return n.mobilePrecreate(ctx,o)}
+ if o.PaymentScene!=""&&o.PaymentScene!="NATIVE"{return contract.Result{},errors.New("unsupported WeChat payment scene")}
  body:=map[string]any{"appid":n.AppID,"mchid":n.MchID,"description":o.Subject,"out_trade_no":o.PayNo,"time_expire":o.ExpiresAt.Format(time.RFC3339),"notify_url":n.NotifyURL,"amount":map[string]any{"total":o.Amount,"currency":"CNY"}}
  code,b,e:=n.request(ctx,"POST","/v3/pay/transactions/native",body);if e!=nil{return contract.Result{},e}
  var v struct{CodeURL string `json:"code_url"`}
@@ -112,7 +114,7 @@ func(n Native) fact(o contract.ScanOrder,b []byte)(contract.Result,error){
  result:=contract.Result{Amount:o.Amount,Currency:o.Currency,ChannelTradeNo:v.TradeNo}
  switch v.State{
  case "SUCCESS":
-  paid,e:=time.Parse(time.RFC3339,v.PaidAt);if e!=nil||v.TradeNo==""||v.TradeType!="NATIVE"{return contract.Result{},errors.New("invalid success evidence")};result.Status=contract.Success;result.PaidAt=paid
+  paid,e:=time.Parse(time.RFC3339,v.PaidAt);if e!=nil||v.TradeNo==""||v.TradeType!="NATIVE"&&v.TradeType!="JSAPI"&&v.TradeType!="APP"&&v.TradeType!="MWEB"{return contract.Result{},errors.New("invalid success evidence")};result.Status=contract.Success;result.PaidAt=paid
  case "NOTPAY","USERPAYING":result.Status=contract.Paying
  case "CLOSED":result.Status=contract.Closed
  default:result.Status=contract.Unknown
