@@ -5,7 +5,7 @@ import {api} from '../api'
 import {portal} from '../merchant/portal'
 import {money,type Row} from '../shared/operations'
 const props=defineProps<{admin?:boolean;token?:string;canCreate?:boolean;canReview?:boolean}>()
-const rows=ref<Row[]>([]),beneficiaries=ref<Row[]>([]),channels=ref<Row[]>([]),busy=ref(false),error=ref(''),detail=ref<Row|null>(null),action=ref(''),reference=ref(''),beneficiary=ref(''),amount=ref(''),reason=ref(''),password=ref(''),factor=ref(''),request=ref(''),selected=ref<Row|null>(null),submitted=ref<Record<string,unknown>|null>(null)
+const rows=ref<Row[]>([]),beneficiaries=ref<Row[]>([]),channels=ref<Row[]>([]),busy=ref(false),error=ref(''),detail=ref<Row|null>(null),action=ref(''),reference=ref(''),beneficiary=ref(''),amount=ref(''),reason=ref(''),password=ref(''),factor=ref(''),request=ref(''),selected=ref<Row|null>(null),selectedBeneficiary=ref<Row|null>(null),submitted=ref<Record<string,unknown>|null>(null)
 const beneficiaryRef=ref(''),providerCode=ref('alipay'),channelId=ref<number|null>(null),accountType=ref('ALIPAY_LOGONID'),account=ref(''),accountName=ref('')
 const providerOptions=computed(()=>Array.from(new Set(channels.value.filter(c=>c.configured_enabled&&(c.method==='alipay'||c.method==='wechat')).map(c=>String(c.method))).values()).map(v=>({label:v==='alipay'?'支付宝账户':'微信支付用户',value:v})))
 const channelOptions=computed(()=>channels.value.filter(c=>c.configured_enabled&&c.method===providerCode.value&&c.plugin_code===(providerCode.value==='alipay'?'alipay_api':'wechat_api')).map(c=>({label:String(c.channel_name)+' · #'+String(c.channel_id),value:Number(c.channel_id)})))
@@ -30,17 +30,22 @@ const beneficiaryColumns:DataTableColumns<Row>=[
  {title:'账户',key:'account_mask'},
  {title:'姓名',key:'account_name_mask'},
  {title:'核验状态',key:'verification_status'},
- {title:'状态',key:'status'}
+ {title:'状态',key:'status'},
+ {title:'操作',key:'op',width:70,render:r=>h(NButton,{text:true,type:'error',onClick:()=>startBeneficiaryRevoke(r)},()=> '停用')}
 ]
 onMounted(load);onUnmounted(()=>{password.value='';factor.value='';account.value='';accountName.value=''})
 async function load(){if(busy.value)return;busy.value=true;error.value='';try{if(props.admin){rows.value=await api<Row[]>('transfer.list')}else{const [t,b,c]=await Promise.all([portal<Row[]>('transfers',{},props.token),portal<Row[]>('beneficiaries',{},props.token),portal<Row[]>('collection-channels',{},props.token)]);rows.value=t;beneficiaries.value=b;channels.value=c;if(!channelId.value&&channelOptions.value.length)channelId.value=channelOptions.value[0].value}}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
 async function openDetail(r:Row){selected.value=r;error.value='';try{detail.value=props.admin?await api<Row>('transfer.get',{transfer_no:r.transfer_no}):await portal<Row>('transfer-detail',{transfer_no:r.transfer_no},props.token)}catch(e){error.value=(e as Error).message}}
 function start(a:string){action.value=a;reason.value='';password.value='';factor.value='';submitted.value=null;request.value=crypto.randomUUID().replaceAll('-','');error.value='';if(a==='create'){reference.value='';beneficiary.value=beneficiaryOptions.value[0]?.value??'';amount.value=''}if(a==='beneficiary-create'){beneficiaryRef.value='';account.value='';accountName.value='';providerCode.value=providerOptions.value[0]?.value??'alipay';accountType.value=providerCode.value==='alipay'?'ALIPAY_LOGONID':'WECHAT_OPENID';channelId.value=null}}
+function startBeneficiaryRevoke(r:Row){selectedBeneficiary.value=r;action.value='beneficiary-revoke';password.value='';factor.value='';error.value=''}
 function providerChanged(value:string){providerCode.value=value;accountType.value=value==='alipay'?'ALIPAY_LOGONID':'WECHAT_OPENID';channelId.value=channelOptions.value[0]?.value??null}
 async function submit(){if(busy.value)return;busy.value=true;error.value='';try{
  if(action.value==='create'){
   if(!submitted.value){if(!/^[A-Za-z0-9_-]{1,128}$/.test(reference.value.trim())||!beneficiaryOptions.value.some(b=>b.value===beneficiary.value)||!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(amount.value)||!reason.value.trim())throw Error('请选择已登记收款账户，并填写有效申请号、金额和原因');const [a,b='']=amount.value.split('.');const cents=Number(a)*100+Number(b.padEnd(2,'0'));if(!Number.isSafeInteger(cents)||cents<=0)throw Error('无效金额');submitted.value={merchant_transfer_no:reference.value.trim(),beneficiary_ref:beneficiary.value,amount:cents,currency:'CNY',reason:reason.value.trim()}}
   await portal('transfer.create',{...submitted.value,password:password.value,factor:factor.value.trim()},props.token)
+ }else if(action.value==='beneficiary-revoke'){
+  if(!selectedBeneficiary.value)throw Error('未选择收款账户')
+  await portal('beneficiary.revoke',{beneficiary_ref:selectedBeneficiary.value.beneficiary_ref,version:selectedBeneficiary.value.version,password:password.value,factor:factor.value.trim()},props.token)
  }else if(action.value==='beneficiary-create'){
   if(!beneficiaryRef.value.trim()||!providerCode.value||!channelId.value||!account.value.trim()||!accountName.value.trim())throw Error('请完整填写收款账户资料')
   await portal('beneficiary.create',{beneficiary_ref:beneficiaryRef.value.trim(),provider_code:providerCode.value,channel_id:channelId.value,account_type:accountType.value,account:account.value.trim(),account_name:accountName.value.trim(),password:password.value,factor:factor.value.trim()},props.token)
@@ -78,7 +83,8 @@ async function submit(){if(busy.value)return;busy.value=true;error.value='';try{
 </n-modal>
 <n-modal :show="!!action" preset="card" :title="action==='beneficiary-create'?'登记收款账户':action==='create'?'创建转账申请':'确认转账申请操作'" style="width:min(560px,94vw)" :closable="false" :mask-closable="false">
  <n-alert type="info">{{action==='beneficiary-create'?'账户信息加密存储。仅服务商在实际转账时返回的成功事实会将账户标记为已核验。':action==='create'?'申请创建后需由不同管理员复核；复核只启动受控 Worker，不直接标记到账。':'复核/驳回写入审计；复核后不可取消，后续以服务商查单为准。'}}</n-alert>
- <template v-if="action==='beneficiary-create'">
+ <template v-if="action==='beneficiary-revoke'"><p>将停用：{{selectedBeneficiary?.beneficiary_ref}} · {{selectedBeneficiary?.account_mask}}</p></template>
+ <template v-else-if="action==='beneficiary-create'">
   <p>收款账户业务引用</p><n-input v-model:value="beneficiaryRef" :disabled="busy"/>
   <p>支付服务商</p><n-select :value="providerCode" :options="providerOptions" :disabled="busy" @update:value="providerChanged"/>
   <p>支付渠道</p><n-select v-model:value="channelId" :options="channelOptions" :disabled="busy||!channelOptions.length" placeholder="选择已授权渠道"/>
