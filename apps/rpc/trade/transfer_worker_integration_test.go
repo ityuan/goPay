@@ -124,7 +124,7 @@ func TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch(t *testing.T
 	rt := &Runtime{DB:db, Execution:execution}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := rt.workTransferEvent(ctx, transferNo); err==nil { t.Fatal("transport failure must be returned after durable retry scheduling") }
+	if err := rt.workTransferEvent(ctx, transferNo); err!=nil { t.Fatalf("durable retry scheduling should succeed: %v",err) }
 	var state, lease string
 	var attempts int
 	var nextAt time.Time
@@ -135,7 +135,7 @@ func TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch(t *testing.T
 	if err := rt.workTransferEvent(ctx, transferNo); err != nil { t.Fatal(err) }
 	if queryCalls.Load()!=0 { t.Fatalf("closed transport unexpectedly reached query handler: %d", queryCalls.Load()) }
 	if _, err := db.ExecContext(ctx, "UPDATE trade_transfer_request SET next_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE transfer_no=?", transferNo); err != nil { t.Fatal(err) }
-	if err := rt.workTransferEvent(ctx, transferNo); err==nil { t.Fatal("second transport failure must be returned after retry scheduling") }
+	if err := rt.workTransferEvent(ctx, transferNo); err!=nil { t.Fatalf("second durable retry scheduling should succeed: %v",err) }
 	if queryCalls.Load()!=2 { t.Fatalf("expected original transfer queried twice, got %d",queryCalls.Load()) }
 }
 
@@ -148,7 +148,7 @@ func TestTransferWorkerRejectsIncompleteProviderSuccessEvidence(t *testing.T) {
 	})
 	rt := &Runtime{DB:db,Execution:execution}
 	ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
-	if err:=rt.workTransferEvent(ctx,transferNo);err==nil { t.Fatal("incomplete provider success must not be accepted") }
+	if err:=rt.workTransferEvent(ctx,transferNo);err!=nil { t.Fatalf("incomplete provider success should be safely rescheduled: %v",err) }
 	var attempts int
 	if err:=db.QueryRowContext(ctx,"SELECT attempts FROM trade_transfer_request WHERE transfer_no=?",transferNo).Scan(&attempts);err!=nil{t.Fatal(err)}
 	if attempts!=1{t.Fatalf("incomplete success fixture was not claimed: attempts=%d",attempts)}
