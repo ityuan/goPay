@@ -25,7 +25,7 @@ Admin 系统管理 / 系统配置保留原绿色主题：基础、支付、安�
 见 servbay-development.md。仅 Go 1.26、Node 24、MySQL 8.0 必须；MinIO 按需安装。旧 .env.servbay 需增加主密钥并删去无效的旧存储/扫描变量。运行 create-keys.sh 初始化独立 runtime key（dev.sh 会调用）。密钥和已有数据库都不要覆盖、重置。启动/停止/状态参数保持原样；无需 Redis 或 Docker 数据库。
 
 ## 验收
-CI #108（Commit `4d1227cb4ca8f2f38818faadfb7551ff660a12b5`）的 Go、MySQL Migration Runner、Web 三个 Job 均通过，包括 Go Race、Web 单元测试及 TypeScript/Vite 构建。其后新增探针版本生命周期清理、UI 扫描文案清理、运行期 RPC 回环绑定和密钥独立性校验，随后又增加 Bucket HeadBucket 预检：已预创建 Bucket 时不需要应用角色持有账户级 s3:CreateBucket，仅在 Bucket 不存在时才尝试创建；最新 head `f1c08a7bf4fe9893cb6444330e53b23018d0b5e8` 尚未经过 CI，须执行 CI #109。另需在 Mac + ServBay 验收无 MinIO 启动、真实 MinIO 配置连接、文件上传下载、换密钥、禁用及恢复。真实 MinIO SSE/KMS、Bucket 公共访问策略、独立备份恢复和真实渠道资金闭环仍待本地/预生产实测。
+CI #108（Commit `4d1227cb4ca8f2f38818faadfb7551ff660a12b5`）的 Go、MySQL Migration Runner、Web 三个 Job 均通过，包括 Go Race、Web 单元测试及 TypeScript/Vite 构建。其后新增探针版本生命周期清理、UI 扫描文案清理、运行期 RPC 回环绑定和密钥独立性校验，随后又增加 Bucket HeadBucket 预检：已预创建 Bucket 时不需要应用角色持有账户级 s3:CreateBucket，仅在 Bucket 不存在时才尝试创建；当前 PR 最新 head 尚未经过 CI，须在 GitHub PR 页面核对最新提交后执行 CI #109。另需在 Mac + ServBay 验收无 MinIO 启动、真实 MinIO 配置连接、文件上传下载、换密钥、禁用及恢复。真实 MinIO SSE/KMS、Bucket 公共访问策略、独立备份恢复和真实渠道资金闭环仍待本地/预生产实测。
 
 ### 已执行的独立单元测试
 
