@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS trade_transfer_beneficiary (
  account_mask VARCHAR(128) NOT NULL,
  account_cipher TEXT NOT NULL,
  account_name_mask VARCHAR(64) NOT NULL DEFAULT '',
- account_name_cipher TEXT NOT NULL DEFAULT '',
+ account_name_cipher TEXT NULL,
  status ENUM('ACTIVE','REVOKED') NOT NULL DEFAULT 'ACTIVE',
  verification_status ENUM('UNVERIFIED','PENDING','VERIFIED') NOT NULL DEFAULT 'UNVERIFIED',
  version BIGINT UNSIGNED NOT NULL DEFAULT 1,
