@@ -10,7 +10,7 @@ BIN="$ROOT/bin/dev"
 CONFIG="$ROOT/.env.servbay"
 export PATH="/Applications/ServBay/bin:$PATH"
 SERVICES=(system-rpc merchant-rpc channel-rpc ledger-rpc trade-rpc admin-api payment-api worker ledger-settlement-worker ledger-sla-worker ledger-eod evidence-storage-monitor web)
-PORTS=(9101 9102 9103 9113 9105 9104 9114 8080 8081 9091 9092 5173)
+PORTS=(9101 9115 9102 9103 9113 9105 9104 9114 8080 8081 9091 9092 5173)
 LOCK="$STATE/lock"
 ROOT_CNF=""
 ROLLBACK=0
@@ -20,7 +20,7 @@ die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 need(){ command -v "$1" >/dev/null 2>&1 || die "Missing $1. Check ServBay command-line tools/PATH."; }
 ports_for(){
   case "$1" in
-    system-rpc) echo 9101;; merchant-rpc) echo 9102;;
+    system-rpc) echo "9101 9115";; merchant-rpc) echo 9102;;
     channel-rpc) echo "9103 9113";; ledger-rpc) echo 9105;;
     trade-rpc) echo "9104 9114";; admin-api) echo 8080;;
     payment-api) echo 8081;; ledger-sla-worker) echo 9091;;
@@ -134,7 +134,7 @@ load_config(){
   if [[ ! -f "$CONFIG" ]]; then
     cp "$ROOT/deploy/dev/servbay.env.example" "$CONFIG"
     chmod 600 "$CONFIG"
-    die "Created .env.servbay; fill local MinIO credentials and check MySQL/ClamAV, then run start again."
+    die "Created .env.servbay; set GOPAY_CONFIG_ENCRYPTION_KEY using openssl rand -base64 32, then run start again."
   fi
   # Trusted local shell configuration; never source downloaded or untrusted files.
   set -a
@@ -146,16 +146,13 @@ load_config(){
   export GOPAY_METRICS_ADDR=127.0.0.1:9091
   export GOPAY_EVIDENCE_METRICS_ADDR=127.0.0.1:9092
   export GOPAY_ALERT_WEBHOOK_URL="" GOPAY_ALERT_WEBHOOK_SECRET=""
-  [[ -n "${GOPAY_S3_ACCESS_KEY:-}" && -n "${GOPAY_S3_SECRET_KEY:-}" ]] || die "Fill local MinIO credentials in .env.servbay"
-  [[ -n "${GOPAY_S3_BUCKET:-}" && -n "${GOPAY_S3_BACKUP_BUCKET:-}" && "$GOPAY_S3_BUCKET" != "$GOPAY_S3_BACKUP_BUCKET" ]] || die "Configure distinct local primary/backup buckets"
-  export GOPAY_S3_BACKUP_ENDPOINT="${GOPAY_S3_BACKUP_ENDPOINT:-$GOPAY_S3_ENDPOINT}"
-  export GOPAY_CLAMAV_ADDR="${GOPAY_CLAMAV_ADDR:-127.0.0.1:3310}"
-  # Require loopback endpoints: this launcher is not a production deployment tool.
-  local endpoint
-  for endpoint in "$GOPAY_S3_ENDPOINT" "$GOPAY_S3_BACKUP_ENDPOINT" "$GOPAY_CLAMAV_ADDR"; do
-    [[ "$endpoint" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]] || die "Use local 127.0.0.1:PORT endpoints (no URL scheme)"
-    nc -z -w 2 127.0.0.1 "${BASH_REMATCH[1]}" >/dev/null 2>&1 || die "Local dependency not listening: $endpoint"
-  done
+  # Keep the configuration master key only in the launcher and System RPC.
+  # Never generate a replacement automatically if the original is missing.
+  unset CONFIG_KEY
+  CONFIG_KEY="${GOPAY_CONFIG_ENCRYPTION_KEY:-}"
+  unset GOPAY_CONFIG_ENCRYPTION_KEY
+  [[ "$CONFIG_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]] || die "Set GOPAY_CONFIG_ENCRYPTION_KEY in .env.servbay (openssl rand -base64 32); keep and back up the same key"
+  export GOPAY_STORAGE_ALLOWED_ENDPOINTS="${GOPAY_STORAGE_ALLOWED_ENDPOINTS:-http://127.0.0.1:9000}"
   nc -z -w 2 127.0.0.1 "$DB_PORT" >/dev/null 2>&1 || die "Start MySQL in ServBay first (127.0.0.1:$DB_PORT)"
 }
 mysql_root(){
@@ -215,6 +212,7 @@ launch(){
       set -a; . "$ROOT/secrets/$db.db.env"; set +a
       export DB_HOST=127.0.0.1 DB_PORT="$DEV_DB_PORT"
     fi
+    if [[ "$name" == system-rpc ]]; then export GOPAY_CONFIG_ENCRYPTION_KEY="$CONFIG_KEY"; fi
     if [[ "$name" == web ]]; then cd "$ROOT/web"; fi
     exec nohup "$@"
   ) >> "$LOG/$name.log" 2>&1 < /dev/null &
@@ -225,7 +223,7 @@ launch(){
     kill -0 "$p" 2>/dev/null || die "$name exited; see $LOG/$name.log"
     if pid_of "$name" >/dev/null && owns_ports "$name" "$p"; then
       # The evidence monitor may report unhealthy until its initial full check.
-      # Its status will still show UNREADY; never bypass malware/storage checks.
+      # Disabled storage is a valid standby state; failures remain UNREADY.
       if [[ "$name" == evidence-storage-monitor ]] || http_ready "$name"; then
         if [[ -z "$(ports_for "$name")" ]]; then sleep 1; pid_of "$name" >/dev/null || die "$name exited"; fi
         return 0

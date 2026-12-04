@@ -6,25 +6,20 @@
 
 生产主备必须使用不同故障域，推荐主存储和备份存储位于不同 AWS 账号/Region，使用独立 IAM Role、bucket 和 KMS CMK。不要把两个 bucket 放在同一 MinIO 节点上当作灾备。
 
-必需配置：
-- GOPAY_S3_ENDPOINT、GOPAY_S3_REGION、GOPAY_S3_BUCKET、GOPAY_S3_ACCESS_KEY、GOPAY_S3_SECRET_KEY
-- GOPAY_S3_BACKUP_ENDPOINT、GOPAY_S3_BACKUP_REGION、GOPAY_S3_BACKUP_BUCKET、GOPAY_S3_BACKUP_ACCESS_KEY、GOPAY_S3_BACKUP_SECRET_KEY
-- GOPAY_S3_ENCRYPTION=aws:kms、GOPAY_S3_KMS_KEY_ID
-- GOPAY_S3_BACKUP_ENCRYPTION=aws:kms、GOPAY_S3_BACKUP_KMS_KEY_ID
-- GOPAY_S3_USE_TLS=true、GOPAY_S3_BACKUP_USE_TLS=true
+在 Admin 系统配置的对象存储页面分别填写主备 Endpoint、Region、Bucket、Access Key、Secret Key、SSE-KMS 和 KMS Key ID；生产必须使用 HTTPS。配置存储于 sys_config，敏感字段加密；部署环境提供独立 GOPAY_CONFIG_ENCRYPTION_KEY 及 GOPAY_STORAGE_ALLOWED_ENDPOINTS（精确 HTTPS origin 列表），并限制网络出口。
 
-S3 上传对每个对象签名并发送 SSE-KMS headers。主备 KMS key 可以不同；对应 IAM principal 需要最小化的 s3:PutObject/GetObject/DeleteObject、s3:ListBucket（运维所需）以及 kms:GenerateDataKey、kms:Decrypt 权限。KMS key policy 还需允许 bucket 所在账号/角色使用密钥。凭证必须从 Secret Manager 注入，不要提交到 .env、CI 或仓库。
+S3 上传对每个对象签名并发送 SSE-KMS headers。主备 KMS key 可以不同；对应 IAM principal 需要最小化的 s3:PutObject/GetObject/DeleteObject、s3:ListBucket（运维所需）以及 kms:GenerateDataKey、kms:Decrypt 权限。KMS key policy 还需允许 bucket 所在账号/角色使用密钥。配置加密主密钥必须从受控 Secret Manager 注入；不要提交存储凭据、主密钥到 CI 或仓库。
 
 Bucket 启用版本控制、当前对象/非当前版本保留和未完成分段上传清理。默认保留 2555 天；实际期限须经法务、财务和数据保留政策审批。对象双写不是事务性跨云复制：任何部分失败都会返回错误并尽力清理，运维必须监控失败并进行定期对账。
 
-## 2. 备份恢复与安全扫描监控
+## 2. 备份恢复与存储健康监控
 
 启动：
     bash deploy/dev/run-evidence-storage-monitor.sh
 
-默认只监听 127.0.0.1:9092，可由 GOPAY_EVIDENCE_METRICS_ADDR 配置为受控私网地址。/healthz 在 S3 主/备写入、主对象读取、备份对象独立读取校验和 ClamAV 检查都成功时返回 200；/metrics 暴露 S3 健康、ClamAV 健康、病毒库年龄和最近成功检查时间。
+默认只监听 127.0.0.1:9092，可由 GOPAY_EVIDENCE_METRICS_ADDR 配置为受控私网地址。/healthz 在主备写入和独立读取校验成功时返回 200；文件模块关闭时返回 DISABLED（200）。/status 返回最近检测状态，/metrics 暴露 S3 健康、关闭状态和最近检查时间。后台默认查询本机 127.0.0.1:9092。
 
-监控器每五分钟写入一份临时健康对象，验证主备复制、SHA-256 和备份读取，再删除临时对象；ClamAV 通过 VERSION 检查签名数据库更新时间（超过 72 小时视为过期），并执行 INSTREAM 健康扫描。应将 /healthz 和指标接入 Prometheus/Alertmanager，并对健康失败、数据库过期、指标长期无更新报警。
+监控器按后台设置周期（默认五分钟）读取最新配置，写入临时健康对象，验证主备复制、SHA-256 和双方独立读取，再删除临时对象。应将 /healthz 和指标接入 Prometheus/Alertmanager，并对已启用存储的健康失败及指标长期无更新报警。系统不提供恶意文件检测，仅授权运营人员上传、私有 Bucket、强制附件下载。
 
 恢复演练：每月从独立备份端点抽样读取真实凭证对象，核验对象长度/SHA-256、权限、KMS 解密和恢复授权；每季度在隔离环境恢复一组案件凭证并由审计人员确认。健康探针仅验证基础路径，不替代真实恢复演练。
 
@@ -67,7 +62,7 @@ ledger-sla-worker 默认监听 127.0.0.1:9091，提供 /healthz 和 Prometheus /
 - PENDING / DEAD Outbox 持续增长
 - Webhook 失败次数增加或告警投递延迟
 - SLA 扫描失败、worker 健康检查失败
-- S3 / ClamAV 健康检查失败或病毒库年龄超过 72 小时
+- 启用 S3 后健康检查失败或监控数据过期
 
 两个指标端点默认只监听回环地址；生产环境应通过 sidecar/私网采集，不要暴露到公网。
 
@@ -88,7 +83,7 @@ CI 的 MySQL 集成测试覆盖：
 ## 8. 生产启用门槛
 
 1. 生产 S3 主备端点、KMS CMK、IAM 与生命周期规则由云平台团队审核。
-2. 完成真实对象恢复演练、ClamAV 更新监控和告警接收端验收。
+2. 完成真实对象恢复演练、存储监控和告警接收端验收。
 3. 财务批准金额阈值、科目权限、期间关账日历、外币和试算平衡口径。
 4. 在预生产执行 MySQL 并发、死锁、故障转移和响应丢失测试。
 5. 安全、财务和运维共同签署验收后，才允许启用生产调账权限。

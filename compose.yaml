@@ -16,10 +16,11 @@ services:
       timeout: 3s
       retries: 30
   minio:
+    profiles: [storage]
     image: minio/minio:RELEASE.2025-09-07T16-13-09Z
     environment:
-      MINIO_ROOT_USER: ${GOPAY_S3_ACCESS_KEY:?set GOPAY_S3_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${GOPAY_S3_SECRET_KEY:?set GOPAY_S3_SECRET_KEY}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-gopay-dev-access}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-this-minio-secret-at-least-16-chars}
     command: ["server", "/data", "--console-address", ":9001"]
     volumes:
       - minio_data:/data

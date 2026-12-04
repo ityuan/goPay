@@ -4,14 +4,16 @@
 
 在 ServBay 中启用 MySQL 8.0（项目 CI 使用 8.0.46；8.4 可尝试，尚未做兼容验收）、Go 1.26.x、Node.js 24，配置 ServBay CLI，使 go、node、npm、mysql 可用。不要使用 MariaDB 代替 MySQL。MySQL 必须是专用本地开发实例，脚本使用固定的 mpay_* schema 名称，不允许连接远程数据库；不要与其他项目共享这些库。既有数据库先备份。
 
-Admin API 强制依赖 S3 对象存储主/备 bucket 和 ClamAV；启动前需在 ServBay 启用 MinIO（或者单独运行本地 S3 服务），另行安装和启动本地 ClamAV clamd，确保病毒库已更新、TCP 监听 127.0.0.1:3310。MinIO 默认 API 端口 9000（非控制台 9001），以实际配置为准。需具有创建 bucket、配置版本控制/生命周期及读写对象的权限。凭证上传仍要求服务器端加密能力（AES256 等），不能通过本脚本绕过；必要时配置本地 KMS。Redis 不是当前 Go 进程的启动依赖，本脚本不管理 Redis。
+只需 Go、Node.js 和 MySQL 即可启动核心系统。MinIO 是可选的附件存储；启用时在 ServBay 或其他本地 S3 服务启动 API 端口（通常 9000，不是控制台 9001），再进入 Admin → 系统管理 → 系统配置 → 对象存储填写主备 Bucket 与访问凭据。服务端加密（AES256 或 aws:kms）、主备双写和 SHA-256 仍为必需。系统不提供恶意文件检测，仅授权运营人员上传。Redis 不是本启动器的强制依赖。
 
 ## 启动 / 停止 / 状态
 
 ```bash
 cp deploy/dev/servbay.env.example .env.servbay
 chmod 600 .env.servbay
-# 编辑 .env.servbay，填写本地 MinIO access key / secret key 和实际端口
+# 生成一次并将结果填入 GOPAY_CONFIG_ENCRYPTION_KEY，勿重复生成
+openssl rand -base64 32
+# 编辑 .env.servbay，填写加密密钥及实际 MySQL 端口
 ./dev.sh start
 ./dev.sh status
 ./dev.sh stop
@@ -19,7 +21,7 @@ chmod 600 .env.servbay
 
 首次启动会静默提示 ServBay MySQL root 密码，从 ServBay 控制面板获取。也可在仅本地使用的 .env.servbay 中设置 GOPAY_DEV_ROOT_PASSWORD；建议不保存 root 密码。配置文件为可信 Bash 语法，字符串含特殊字符时请正确引用。脚本用临时 0600 MySQL client option file 运行原迁移检查，退出时删除。每次启动校验迁移记录和 checksum，并创建/复用五个最小权限 RPC 数据库用户（包含 ledger），不会自动重置已有用户密码；密钥只在不存在时生成，务必备份已有 secrets。
 
-默认启动 13 个 GoPay 进程：system/merchant/channel/ledger/trade RPC、Admin API、Payment API、交易 Worker、Ledger settlement worker、SLA worker、EOD、evidence monitor、Vite。管理与商户/收银台共用 Vite 多页面入口；服务均使用 loopback。ServBay 依赖由 ServBay 或用户管理，stop 不关闭 MySQL、MinIO、ClamAV，不删除数据、密钥或日志。
+默认启动 13 个 GoPay 进程：system/merchant/channel/ledger/trade RPC、Admin API、Payment API、交易 Worker、Ledger settlement worker、SLA worker、EOD、evidence monitor、Vite。管理与商户/收银台共用 Vite 多页面入口；服务均使用 loopback。ServBay 依赖由 ServBay 或用户管理，stop 不关闭 MySQL 或 MinIO，不删除数据、密钥或日志。
 
 | 入口 | 地址 |
 |---|---|
@@ -31,7 +33,7 @@ chmod 600 .env.servbay
 | Ledger SLA | http://127.0.0.1:9091/healthz |
 | Evidence monitor | http://127.0.0.1:9092/healthz |
 
-RPC 端口 9101–9105、9113、9114；Vite 5173。端口冲突直接报错，不杀其他应用。状态检查包含 PID、启动时间、命令、端口归属及可用的 HTTP 健康接口；无监听端口的 Worker 只能检测进程存活，不等于业务就绪。证据监控首次检查可能暂为 UNREADY，请查看日志。
+RPC 端口 9101–9105、9113、9114、9115（专用存储 RPC）；Vite 5173。端口冲突直接报错，不杀其他应用。状态检查包含 PID、启动时间、命令、端口归属及可用的 HTTP 健康接口；无监听端口的 Worker 只能检测进程存活，不等于业务就绪。对象存储关闭时监控待机，/healthz 返回 DISABLED（200）；启用但不可用时状态为 UNREADY，不影响其他服务。
 
 ## 初始化管理员（仅全新库）
 
@@ -65,3 +67,11 @@ mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u root -p < deploy/dev/seed-admin.sql
 - 运行状态属于本机，不等价于生产就绪；ServBay 的实际安装、权限及依赖需在你的 Mac 上验证。
 
 ServBay 文档：[命令行工具](https://support.servbay.com/zh-CN/basic-usage/command-line-support)、[MySQL 连接信息](https://support.servbay.com/zh-CN/database-management/getting-started/database-account-and-connection-info)。
+
+## 系统配置中心 V2
+
+- 配置密钥仅 System RPC 使用，必须长期保存及备份。新增 secrets/storage-runtime.key 由 create-keys.sh 生成，独立于普通 RPC 密钥。
+- 已有 .env.servbay 不会被模板覆盖；请自行补充 GOPAY_CONFIG_ENCRYPTION_KEY（生成一次），移除无效的旧 S3/扫描环境变量。没有业务数据时直接在后台填写 MinIO 配置即可。
+- 对象存储地址必须在 GOPAY_STORAGE_ALLOWED_ENDPOINTS 中（默认 http://127.0.0.1:9000）；后续在允许范围内修改运行配置无需重启。改变部署网络白名单或主密钥本身属于部署操作，不能热更新。
+- 测试连接需要已存在的主备 bucket，执行临时对象双写、独立读取及删除。保存本身不要求连接通过；下一次文件操作或监控会尝试初始化 bucket 和策略。
+- 详见 [系统配置中心 V2](system-config-v2.md)。

@@ -5,14 +5,15 @@
 ## 本地依赖启动
 
     cp .env.example .env
-    # 修改数据库、Redis、MinIO 凭据；开发凭据不得用于生产。
-    docker compose -f compose.yaml -f compose.dev.yaml up -d mysql redis minio clamav
+    # 修改数据库、Redis 凭据，生成一次 GOPAY_CONFIG_ENCRYPTION_KEY；开发凭据不得用于生产。
+    openssl rand -base64 32
+    docker compose -f compose.yaml -f compose.dev.yaml up -d mysql redis
     bash deploy/dev/migrate.sh
     bash deploy/dev/provision-db.sh
     bash deploy/dev/create-keys.sh
     go mod tidy
 
-Migration 018 为当前最新迁移。MinIO 和 ClamAV 端口仅绑定到 127.0.0.1；ClamAV 首次启动需要完成病毒库更新后才能接受凭证上传。
+Migration 031 为本次配置中心迁移。MinIO 为可选组件，按需执行 docker compose -f compose.yaml -f compose.dev.yaml up -d minio；API 端口绑定到 127.0.0.1。
 
 ## 服务启动
 
@@ -32,15 +33,14 @@ Migration 018 为当前最新迁移。MinIO 和 ClamAV 端口仅绑定到 127.0.
 
 前端：进入 web 目录执行 npm install 和 npm run dev，浏览器访问 Vite 本地地址。
 
-Admin API 启动时会检查并初始化主/备 S3 bucket、版本控制和生命周期策略；没有 S3 主备桶或 GOPAY_CLAMAV_ADDR 时启动失败。凭证上传在病毒扫描不可用时 fail-closed。
+Admin API 启动不依赖 MinIO；文件模块默认关闭。后台保存配置后，在下一次文件操作中读取最新快照并按需初始化主备 bucket、版本控制和生命周期策略。
 
 ## 凭证对象存储
 
-- GOPAY_S3_ENDPOINT / GOPAY_S3_BUCKET 是主存储。
-- GOPAY_S3_BACKUP_ENDPOINT / GOPAY_S3_BACKUP_BUCKET 是备份存储；备份端点、区域和凭据可独立配置。未设置备份端点/凭据时开发环境回退到主端点/凭据，但使用不同 bucket。
+- 在 Admin → 系统配置 → 对象存储设置主备 Endpoint、Bucket、Region、访问凭据和加密参数。可以显式继承主存储凭据，但必须使用不同 bucket。密钥使用 .env 中独立的加密主密钥加密保存到 sys_config。
 - 每次上传同步写入主、备对象，并通过 HEAD 校验长度及 SHA-256 元数据；任一副本失败会触发清理并拒绝登记。
-- Bucket 开启版本控制；生命周期对当前对象和非当前版本应用保留期限，默认 2555 天（约七年），可通过 GOPAY_EVIDENCE_RETENTION_DAYS 配置，范围 365–36500 天。
-- ClamAV 使用 INSTREAM 协议扫描文件；只有 CLEAN 才登记到 Ledger。下载先从主对象读取，若主对象不可用或完整性不符则尝试备份对象，并再次校验长度和 SHA-256。
+- Bucket 开启版本控制；生命周期对当前对象和非当前版本应用保留期限，默认 2555 天（约七年），可通过 Admin 存储策略配置，范围 365–36500 天。
+- 文件经权限、文件名、大小、内容类型及 SHA-256 校验后登记，不执行病毒检测。下载先从主对象读取，若主对象不可用或完整性不符则尝试备份对象，并再次校验长度和 SHA-256。
 - MinIO 单节点开发环境的两个 bucket 不是物理隔离备份。生产必须配置独立账号/端点、独立故障域或异地 S3、服务端加密、访问审计、恢复演练和生命周期审批；不要仅依赖同一 MinIO 节点的双 bucket。
 
 ## 案件 SLA 与运营报表
@@ -63,15 +63,15 @@ RPC 通过 Admin Gateway 的 System authorize 和 ledger:adjustment:* RBAC，Gat
 
 ## 并发与验收
 
-CI 通过 GOPAY_TEST_ADMIN_DSN 对 MySQL 8 执行 Ledger 集成测试，包括双人审批、并发重复过账、唯一 Journal、账户累计额与 Journal 平衡、全额冲正镜像和重复冲正拒绝。对象存储单元测试覆盖 SigV4 请求、主备同步写、备份读取回退和 ClamAV INSTREAM 协议。
+CI 通过 GOPAY_TEST_ADMIN_DSN 对 MySQL 8 执行 Ledger 集成测试，包括双人审批、并发重复过账、唯一 Journal、账户累计额与 Journal 平衡、全额冲正镜像和重复冲正拒绝。对象存储单元测试覆盖 SigV4 请求、主备同步写、备份读取回退及动态配置。
 
-正式启用前还需完成生产 S3/KMS 配置、备份恢复演练、ClamAV 病毒库更新监控、Webhook 告警接收端部署、会计期间/关账规则评审及真实并发压测。所有金额调整仍必须保留审批与审计轨迹。
+正式启用前还需完成生产 S3/KMS 配置、备份恢复演练、存储健康监控、Webhook 告警接收端部署、会计期间/关账规则评审及真实并发压测。所有金额调整仍必须保留审批与审计轨迹。
 
 
 ## 生产化财务控制（Migration 017）
 
-- S3 上传支持 SSE-S3（AES256）或 SSE-KMS（aws:kms）；生产主备建议使用不同 Region/账号和独立 KMS CMK。配置 GOPAY_S3_ENCRYPTION/GOPAY_S3_KMS_KEY_ID 与 GOPAY_S3_BACKUP_ENCRYPTION/GOPAY_S3_BACKUP_KMS_KEY_ID，密钥通过 Secret Manager 注入。
-- evidence-storage-monitor 每五分钟验证主备对象写入、主对象读取、备份独立读取、SHA-256、ClamAV VERSION 数据库年龄（72 小时阈值）和 INSTREAM 扫描；Prometheus 默认 127.0.0.1:9092。
+- S3 上传支持 SSE-S3（AES256）或 SSE-KMS（aws:kms）；生产主备建议使用不同 Region/账号和独立 KMS CMK。在 Admin 对象存储中分别配置主备加密模式和 KMS Key ID；配置加密主密钥由部署 Secret 注入。
+- evidence-storage-monitor 默认每五分钟验证主备对象写入、主备独立读取、SHA-256，周期由后台配置；Prometheus 默认 127.0.0.1:9092。
 - Ledger 调账金额达到 ledger_adjustment_control_policy.high_value_threshold 时需要额外 ledger:adjustment:approve:high-value 权限。科目权限由 ledger_adjustment_account_policy 控制；默认权益、收入、费用科目需要各自权限。
 - ledger_accounting_period 支持按月创建、关账和受控重开；每次调账过账都在事务内锁定当前 OPEN 期间，关账期间禁止过账。
 - ledger-eod 每日 23:55 UTC 按币种生成日终试算平衡快照；必须将 GOPAY_EOD_TIMEZONE 与 MySQL 会计时区保持一致。报表接口读取快照，借贷不平衡时快照为 FAILED。
