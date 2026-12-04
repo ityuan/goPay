@@ -34,6 +34,10 @@ type ExecRequest struct{
  Method string `json:"method"`
  FeeBP int `json:"fee_bp"`
  Subject string `json:"subject"`
+ PaymentScene string `json:"payment_scene"`
+ PayerOpenID string `json:"payer_openid"`
+ ClientIP string `json:"client_ip"`
+ ReturnURL string `json:"return_url"`
  ExpiresAt time.Time `json:"expires_at"`
 }
 var execNo=regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
@@ -53,7 +57,11 @@ func(s Service) paymentSettings(ctx context.Context)(bool,string,error){
  return enabled,strings.TrimRight(base,"/"),nil
 }
 func(s Service) reserveExecution(ctx context.Context,r ExecRequest)(any,error){
- o:=contract.ScanOrder{PayNo:r.PayNo,Subject:r.Subject,Amount:r.Amount,Currency:r.Currency,ExpiresAt:r.ExpiresAt}
+ o:=contract.ScanOrder{PayNo:r.PayNo,Subject:r.Subject,PaymentScene:r.PaymentScene,PayerOpenID:r.PayerOpenID,ClientIP:r.ClientIP,ReturnURL:r.ReturnURL,Amount:r.Amount,Currency:r.Currency,ExpiresAt:r.ExpiresAt}
+ if o.PaymentScene==""{o.PaymentScene="NATIVE"}
+ if o.PaymentScene!="NATIVE"&&o.PaymentScene!="APP"&&o.PaymentScene!="H5"&&o.PaymentScene!="JSAPI"{return nil,rpcwire.Bad("invalid payment scene")}
+ if o.PaymentScene=="JSAPI"&&(r.Method!="wechat"||o.PayerOpenID==""){return nil,rpcwire.Bad("WeChat JSAPI payer context required")}
+ if o.PaymentScene=="H5"&&(o.ClientIP==""||o.ReturnURL==""){return nil,rpcwire.Bad("H5 client context required")}
  if !provider.ValidOrder(o)||r.MerchantID==0||r.ChannelID==0||r.Version==0||r.Subject==""||len(r.Subject)>128{return nil,rpcwire.Bad("invalid payment attempt")}
  enabled,base,e:=s.paymentSettings(ctx);if e!=nil{return nil,e}
  if !enabled{return nil,status.Error(codes.FailedPrecondition,"payment disabled")}
@@ -77,8 +85,10 @@ func(s Service) reserveExecution(ctx context.Context,r ExecRequest)(any,error){
   if errors.Is(e,sql.ErrNoRows){return status.Error(codes.Aborted,"reservation rejected before hold")};if e!=nil{return e}
   p,ok:=pluginByCode(plugin)
   if !ok||!p.Implemented||plugin!=r.PluginCode||version!=r.Version||method!=r.Method||fee!=r.FeeBP||strategy=="FIXED"&&(!fixed.Valid||uint64(fixed.Int64)!=r.ChannelID){return status.Error(codes.Aborted,"reservation rejected before hold")}
+  payerCipher:=""
+  if o.PayerOpenID!=""{payerCipher,e=secret.Seal(s.Key,[]byte(o.PayerOpenID),[]byte(r.PayNo+":payer-openid"));if e!=nil{return e}}
   snap:=executionSnapshot{Order:o,ChannelID:r.ChannelID,Code:code,Plugin:plugin,Cipher:cipher,Callback:base+"/callback/v1/"+r.PayNo,TrustKeys:map[string]trustKeySnapshot{}}
-  _,e=tx.ExecContext(ctx,"INSERT INTO channel_payment_execution(pay_no,channel_id,merchant_id,amount,currency,channel_code,plugin_code,config_version,config_cipher,subject,expires_at,callback_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",r.PayNo,r.ChannelID,r.MerchantID,r.Amount,r.Currency,code,plugin,version,cipher,r.Subject,r.ExpiresAt.UTC().Truncate(time.Microsecond),snap.Callback)
+  _,e=tx.ExecContext(ctx,"INSERT INTO channel_payment_execution(pay_no,channel_id,merchant_id,amount,currency,channel_code,plugin_code,config_version,config_cipher,subject,payment_scene,payer_openid,client_ip,return_url,expires_at,callback_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",r.PayNo,r.ChannelID,r.MerchantID,r.Amount,r.Currency,code,plugin,version,cipher,r.Subject,o.PaymentScene,payerCipher,r.ClientIP,r.ReturnURL,r.ExpiresAt.UTC().Truncate(time.Microsecond),snap.Callback)
   if e!=nil{return e}
   providerCode:="wechat";if plugin=="alipay_api"{providerCode="alipay"}
   rows,e:=tx.QueryContext(ctx,`SELECT key_id,public_key_pem,valid_from,valid_until FROM channel_provider_trust_key WHERE channel_id=? AND provider_code=? AND status=1 AND (valid_until IS NULL OR valid_until>UTC_TIMESTAMP(6)) ORDER BY valid_from,key_id`,r.ChannelID,providerCode);if e!=nil{return e}
@@ -98,9 +108,10 @@ func(s Service) reserveExecution(ctx context.Context,r ExecRequest)(any,error){
  return map[string]string{"status":"RESERVED"},nil
 }
 func(s Service) loadExecution(ctx context.Context,no string)(executionSnapshot,error){
- var v executionSnapshot;v.Order.PayNo=no
- e:=s.DB.QueryRowContext(ctx,"SELECT channel_id,amount,currency,subject,expires_at,channel_code,plugin_code,config_cipher,callback_url,pay_started FROM channel_payment_execution WHERE pay_no=?",no).Scan(&v.ChannelID,&v.Order.Amount,&v.Order.Currency,&v.Order.Subject,&v.Order.ExpiresAt,&v.Code,&v.Plugin,&v.Cipher,&v.Callback,&v.Phase)
+ var v executionSnapshot;v.Order.PayNo=no;var payerCipher string
+ e:=s.DB.QueryRowContext(ctx,"SELECT channel_id,amount,currency,subject,payment_scene,payer_openid,client_ip,return_url,expires_at,channel_code,plugin_code,config_cipher,callback_url,pay_started FROM channel_payment_execution WHERE pay_no=?",no).Scan(&v.ChannelID,&v.Order.Amount,&v.Order.Currency,&v.Order.Subject,&v.Order.PaymentScene,&payerCipher,&v.Order.ClientIP,&v.Order.ReturnURL,&v.Order.ExpiresAt,&v.Code,&v.Plugin,&v.Cipher,&v.Callback,&v.Phase)
  if e!=nil{return v,notFound(e,"execution")}
+ if payerCipher!=""{plain,openErr:=secret.Open(s.Key,payerCipher,[]byte(no+":payer-openid"));if openErr!=nil{return v,openErr};v.Order.PayerOpenID=string(plain);clear(plain)}
  v.TrustKeys=map[string]trustKeySnapshot{}
  rows,e:=s.DB.QueryContext(ctx,"SELECT key_id,public_key_pem,valid_from,valid_until FROM channel_payment_trust_snapshot WHERE pay_no=?",no);if e!=nil{return v,e};defer rows.Close()
  for rows.Next(){var id string;var k trustKeySnapshot;if e=rows.Scan(&id,&k.PEM,&k.ValidFrom,&k.ValidUntil);e!=nil{return v,e};v.TrustKeys[id]=k};return v,rows.Err()
