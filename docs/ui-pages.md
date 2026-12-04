@@ -220,7 +220,7 @@
 - **54 APP/H5/JSAPI**：支付宝 APP/WAP 参数签名、微信 APP/JSAPI 客户端签名及 H5 安全跳转；微信 H5 应用名称改为通道配置项。JSAPI 仅允许微信并要求格式有效的 payer_openid；H5 要求 HTTPS return_url 与合法 payer_client_ip。新增支付场景验证测试。
 - **S25 转账账户核验及执行适配**：账户及实名分开加密保存、仅回显脱敏值；请求绑定 beneficiary_id/version，账户停用与新申请通过同一行锁串行化；旧版无收款账户快照的转账不得复核/执行。支付宝使用 `alipay.fund.trans.uni.transfer` / `alipay.fund.trans.common.query`；微信使用商家转账 API，支持完整多字段场景报备及 WAIT_USER_CONFIRM package_info。
 - **资金安全边界**：渠道适配器在 dispatch marker 之前完成本地配置校验；轮询不得清空已取得的服务商单号/用户确认 package；失败释放 Ledger 预占失败时保持可重试状态；缺少服务商成功时间时不伪造 paid_at。账户核验状态只有服务商返回成功事实后才标记 VERIFIED。
-- **测试与验收**：已新增支付宝统一转账签名响应/场景配置测试、微信转账确认凭据与成功事实测试、收款账户校验及脱敏测试、APP/H5/JSAPI 场景验证测试；`go test -race ./...` 已通过。当前仍缺 Transfer Worker 状态机/恢复的专用集成测试、channel transfer RPC 边界测试，以及前端组件/交互自动化测试。`web/package.json` 目前只有 `build` 脚本，CI 的 Web Job 执行 `vue-tsc --noEmit && vite build`，不能称为前端自动化测试。尚未连接真实支付宝/微信商户沙箱；因此四项仍为“部分实现”，不得视为生产验收完成。
+- **测试与验收**：已新增支付宝统一转账签名响应/场景配置测试、微信转账确认凭据与成功事实测试、收款账户校验及脱敏测试、APP/H5/JSAPI 场景验证测试；`transfers_test.go` 覆盖申请人自审/自拒、独立复核、申请取消窗口及终态锁定；`go test -race ./...` 已通过。当前仍缺 Transfer Worker 与 channel transfer RPC 的数据库/服务集成测试，以及前端组件/交互自动化测试。`web/package.json` 目前只有 `build` 脚本，CI 的 Web Job 执行 `vue-tsc --noEmit && vite build`，不能称为前端自动化测试。尚未连接真实支付宝/微信商户沙箱；因此四项仍为“部分实现”，不得视为生产验收完成。
 - **上线前置条件**：完成 Go build/race tests、migration-runner 和 web build；配置真实商户证书、公钥、支付宝转账场景名称、微信商家转账场景 ID 及完整报备字段；由财务/商户在沙箱完成真实转账申请、用户确认、查单、失败释放和重复请求验收后，才可通过受控变更开启 `transfer.enabled`。
 
 
@@ -229,5 +229,5 @@
 - 复核四项功能的资金状态边界：保持“预占成功后才派发、派发不确定时查原单、服务商成功事实齐备才确认 Ledger”；未知状态不得自动释放余额，缺少成功时间/交易单号不得伪造成功。收款账户按 ID+版本绑定，停用/更新与申请通过事务行锁串行化。
 - 修复 Migration 030 的 MySQL TEXT 默认值和字段依赖顺序；迁移版本计数按 migrations/002–030 共 29 条记录核对。迁移 CI 覆盖 clean install、legacy adoption、partial-schema refusal。
 - 修复测试夹具边界：cashier selection 明确传 payment_scene；Alipay 签名成功响应包含业务成功 code；channel 乐观锁测试使用明确过期版本。Go build 与 race tests 均通过。
-- **手动 CI #96**：https://github.com/ityuan/goPay/actions/runs/47302117614；提交 `c7c537ef2477c4c1f0213b99e21ebf7a52f1d8d7`；Go、migration-runner、web 三个 Job 全部 success。Go Job 完成 `go build ./...` 与 `go test -race ./...`；Migration Job 完成 clean、legacy 与 partial-schema 测试；Web Job 完成 `npm ci` 与 `npm run build`。
+- **手动 CI #97**：https://github.com/ityuan/goPay/actions/runs/47302813090；提交 `b82dd6e683f2b44ffac3bc939f2b1d5530754d99`；Go、migration-runner、web 三个 Job 全部 success。Go Job 完成 `go build ./...` 与 `go test -race ./...`；Migration Job 完成 clean、legacy 与 partial-schema 测试；Web Job 完成 `npm ci` 与 `npm run build`。
 - **尚未完成**：前端自动化测试框架与 UI 交互测试；Transfer Worker/渠道转账 RPC 的专用集成测试；真实支付宝/微信沙箱、用户确认、异步查单、失败释放与幂等重试验收；生产转账开关仍保持关闭。四个视图/功能仍标记为部分实现，不提升 94/6 统计，不代表视觉逐页验收。
