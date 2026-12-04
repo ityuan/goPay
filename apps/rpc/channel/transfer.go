@@ -63,7 +63,6 @@ func (s Service) reserveTransfer(ctx context.Context,raw []byte)(any,error) {
  if err!=nil{return nil,err}
  if plugin!=providerPlugin||cipher==""{return nil,status.Error(codes.FailedPrecondition,"transfer provider does not match channel")}
  p,ok:=pluginByCode(plugin);if !ok||!p.Implemented{return nil,status.Error(codes.Unimplemented,"transfer provider adapter unavailable")}
- order:=contract.TransferOrder{TransferNo:q.TransferNo,AccountType:q.AccountType,Account:q.Account,AccountName:q.AccountName,Amount:q.Amount,Currency:q.Currency,Reason:q.Reason}
  if q.ProviderCode=="alipay"{
   if q.AccountType!="ALIPAY_USERID"&&q.AccountType!="ALIPAY_LOGONID"{return nil,rpcwire.Bad("invalid Alipay beneficiary type")}
  }else if q.AccountType!="WECHAT_OPENID"{return nil,rpcwire.Bad("invalid WeChat beneficiary type")}
