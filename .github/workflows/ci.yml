@@ -93,6 +93,11 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/029_settlement_plan_review.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/030_transfer_execution_and_payment_scenes.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/031_system_config_storage.sql
+      - name: Validate development launchers
+        run: |
+          bash -n dev.sh
+          for script in deploy/dev/*.sh; do bash -n "$script"; done
+          bash deploy/dev/test-launcher.sh
       - run: go mod download
       - run: go build ./...
       - run: go test -race ./...

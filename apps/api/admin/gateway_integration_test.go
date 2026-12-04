@@ -41,7 +41,7 @@ func TestAdminRPCMySQL(t *testing.T){
  }
  sysDB,merDB,chDB,trDB,ledgerDB:=open("mpay_system"),open("mpay_merchant"),open("mpay_channel"),open("mpay_trade"),open("mpay_ledger")
  key:=[]byte("0123456789abcdef0123456789abcdef")
- sys:=system.Service{DB:sysDB,JWTKey:key}
+ sys:=system.Service{DB:sysDB,JWTKey:key,ConfigKey:bytes.Repeat([]byte{7},32)}
  ctx,cancel:=context.WithTimeout(context.Background(),90*time.Second);defer cancel()
  if e=sys.Install(ctx,"ci_root","ci-only-password-123");e!=nil{t.Fatal(e)}
  if e=sys.Install(ctx,"another_root","ci-only-password-123");e==nil{t.Fatal("second installation accepted")}
@@ -127,6 +127,14 @@ func TestAdminRPCMySQL(t *testing.T){
  call(token,"channel.stats",map[string]any{"channel_id":chID,"platform_only":true},200)
  call(token,"channel.stats",map[string]any{"channel_id":chID,"platform_only":true,"merchant_id":mid},400)
  call(reader,"config.update-batch",map[string]any{},403)
+ call(reader,"config.storage.get",struct{}{},403)
+ call(reader,"config.storage.save",struct{}{},403)
+ call(reader,"config.storage.test",struct{}{},403)
+ call(token,"config.runtime.storage",struct{}{},404)
+ rawStorage:=call(token,"config.storage.get",struct{}{},200)
+ if bytes.Contains(rawStorage,[]byte("enc:v1:")){t.Fatal("storage credentials leaked to HTTP")}
+ if !bytes.Contains(rawStorage,[]byte("\"enabled\":false")){t.Fatal("storage should start disabled")}
+ call(token,"config.storage.status",struct{}{},200)
  call(reader,"merchant.get",map[string]any{"id":mid},200)
  call(token,"ledger.settlement.list",map[string]any{"channel_id":chID},200)
  call(token,"ledger.settlement.get",map[string]any{"batch_no":"NOT_FOUND_CI"},404)
