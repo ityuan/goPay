@@ -76,9 +76,11 @@ func(s Service) transferBeneficiaryCreate(ctx context.Context,raw []byte)(any,er
  if len(s.Key)!=32{return nil,status.Error(codes.FailedPrecondition,"trade encryption key unavailable")}
  canonical,err:=json.Marshal(struct{MerchantID,ChannelID uint64;Ref,Provider,Type,Account,Name string}{q.MerchantID,q.ChannelID,q.BeneficiaryRef,q.ProviderCode,q.AccountType,q.Account,q.AccountName})
  if err!=nil{return nil,err};hash:=sha256.Sum256(canonical)
- payload,err:=json.Marshal(map[string]string{"account":q.Account,"account_name":q.AccountName});if err!=nil{return nil,err}
- cipher,err:=secret.Seal(s.Key,payload,[]byte(fmt.Sprintf("%d:%s:%s",q.MerchantID,q.BeneficiaryRef,q.ProviderCode)));if err!=nil{return nil,err}
- res,err:=s.DB.ExecContext(ctx,"INSERT INTO trade_transfer_beneficiary(merchant_id,beneficiary_ref,request_hash,channel_id,provider_code,account_type,account_mask,account_cipher,account_name_mask,status,verification_status) VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE','UNVERIFIED')",q.MerchantID,q.BeneficiaryRef,hash[:],q.ChannelID,q.ProviderCode,q.AccountType,maskBeneficiaryAccount(q.ProviderCode,q.AccountType,q.Account),cipher,maskBeneficiaryName(q.AccountName))
+ accountPlain:=[]byte(q.Account);defer clear(accountPlain)
+ namePlain:=[]byte(q.AccountName);defer clear(namePlain)
+ accountCipher,err:=secret.Seal(s.Key,accountPlain,[]byte(fmt.Sprintf("%d:%s:%s:account",q.MerchantID,q.BeneficiaryRef,q.ProviderCode)));if err!=nil{return nil,err}
+ nameCipher,err:=secret.Seal(s.Key,namePlain,[]byte(fmt.Sprintf("%d:%s:%s:name",q.MerchantID,q.BeneficiaryRef,q.ProviderCode)));if err!=nil{return nil,err}
+ res,err:=s.DB.ExecContext(ctx,"INSERT INTO trade_transfer_beneficiary(merchant_id,beneficiary_ref,request_hash,channel_id,provider_code,account_type,account_mask,account_cipher,account_name_cipher,account_name_mask,status,verification_status) VALUES(?,?,?,?,?,?,?,?,?,?,'ACTIVE','UNVERIFIED')",q.MerchantID,q.BeneficiaryRef,hash[:],q.ChannelID,q.ProviderCode,q.AccountType,maskBeneficiaryAccount(q.ProviderCode,q.AccountType,q.Account),accountCipher,nameCipher,maskBeneficiaryName(q.AccountName))
  if err!=nil{
   var old BeneficiaryView;var oldHash []byte
   scanErr:=s.DB.QueryRowContext(ctx,"SELECT id,merchant_id,beneficiary_ref,request_hash,channel_id,provider_code,account_type,account_mask,account_name_mask,status,verification_status,version,created_at,updated_at FROM trade_transfer_beneficiary WHERE merchant_id=? AND beneficiary_ref=?",q.MerchantID,q.BeneficiaryRef).Scan(&old.ID,&old.MerchantID,&old.BeneficiaryRef,&oldHash,&old.ChannelID,&old.ProviderCode,&old.AccountType,&old.AccountMask,&old.AccountNameMask,&old.Status,&old.VerificationStatus,&old.Version,&old.CreatedAt,&old.UpdatedAt)
