@@ -258,3 +258,12 @@
 - 本次 Go 仅剩 `TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch` 一项失败。日志表明模拟 RPC handler 已按预期收到首次查询（计数为 1），而测试仍保留了上一版“关闭连接后 handler 不应被调用”的过期断言。首次查询和到期后的第二次查询均应由模拟 handler 收到；退避期间立即重入不应产生额外调用。
 - 已修复测试断言：确认首次查询计数为 1、退避期间立即重入后仍为 1、将 `next_at` 置为到期后第二次查询计数为 2。该修正提交 `f1c7f1b`，尚待 CI #102 验证。
 - CI #101 未通过，不得标记三个测试缺口全部验收，不合并 main，不开启真实转账执行。
+
+
+### CI #102 最终复验结果（2026-12-04）
+
+- Run #102：https://github.com/ityuan/goPay/actions/runs/47308490451，提交 `ea1d61b78f3111ffbdbc0c31ad2a6b7e081c348f`，结论 **success**。
+- Go Job：`go build ./...` 与 `go test -race ./...` 全部通过，包含新增 Transfer Worker 与 Channel Transfer RPC 集成测试。
+- Migration Runner：clean install、legacy adoption、partial-schema refusal 全部通过。
+- Web：`npm ci`、`npm test`、`npm run build` 全部通过。
+- 结论：本轮补齐的三类自动化测试已通过 CI #102。该结论仅代表代码构建、自动化测试与迁移测试通过，不代表真实支付宝/微信商户沙箱、真实用户确认、生产资金执行、银行出款或逐视图视觉验收完成。四项业务仍按真实验收情况标记，`transfer.enabled` 保持关闭；未合并 main。
