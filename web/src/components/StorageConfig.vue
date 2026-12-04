@@ -9,7 +9,6 @@ const view=ref<View|null>(null),draft=ref<Settings|null>(null),health=ref<Health
 const busy=ref(false),loading=ref(false),error=ref(''),notice=ref(''),confirmLocation=ref(false)
 const writable=computed(()=>has(props.identity,'system:config:storage:write'))
 const testable=computed(()=>has(props.identity,'system:config:storage:test'))
-const targetRows=[{key:'primary' as const,label:'主存储'},{key:'backup' as const,label:'备份存储'}]
 const encryptionOptions=[{label:'AES256 (SSE-S3)',value:'AES256'},{label:'aws:kms (SSE-KMS)',value:'aws:kms'}]
 const states:Record<string,string>={READY:'运行正常',DISABLED:'未启用',UNAVAILABLE:'不可用',PENDING:'待检测'}
 const locationChanged=computed(()=>!!view.value&&!!draft.value&&storageLocationChanged(view.value.settings,draft.value))
@@ -33,18 +32,28 @@ onUnmounted(()=>{disposed=true;if(draft.value){for(const k of targets){draft.val
   <template v-if="section==='storage'">
    <n-alert type="info" class="page-notice">未启用时核心系统仍可运行。启用前配置两个不同的 Bucket。服务地址必须属于部署端允许的地址列表；HTTP 仅允许本机回环地址。</n-alert>
    <div class="storage-grid">
-    <section v-for="target in targetRows" :key="target.key" class="storage-target">
-     <h3>{{target.label}}</h3>
-     <n-form-item label="服务地址 Endpoint"><n-input v-model:value="draft[target.key].endpoint" placeholder="http://127.0.0.1:9000" :disabled="busy||!writable"/></n-form-item>
-     <n-form-item label="Bucket"><n-input v-model:value="draft[target.key].bucket" :disabled="busy||!writable"/></n-form-item>
-     <n-form-item label="Region"><n-input v-model:value="draft[target.key].region" :disabled="busy||!writable"/></n-form-item>
-     <n-checkbox v-if="target.key==='backup'" v-model:checked="draft.inherit_credentials" :disabled="busy||!writable" class="page-notice">使用主存储凭据</n-checkbox>
-     <template v-if="target.key==='primary'||!draft.inherit_credentials">
-      <n-form-item label="Access Key"><n-input v-model:value="draft[target.key].access_key" type="password" :input-props="{autocomplete:'new-password'}" :placeholder="configured(target.key,'access')?'已配置 · 留空不修改':'输入新 Access Key'" :disabled="busy||!writable"/></n-form-item>
-      <n-form-item label="Secret Key"><n-input v-model:value="draft[target.key].secret_key" type="password" :input-props="{autocomplete:'new-password'}" :placeholder="configured(target.key,'secret')?'已配置 · 留空不修改':'输入新 Secret Key'" :disabled="busy||!writable"/></n-form-item>
+    <section class="storage-target">
+     <h3>主存储</h3>
+     <n-form-item label="服务地址 Endpoint"><n-input v-model:value="draft!.primary.endpoint" placeholder="http://127.0.0.1:9000" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="Bucket"><n-input v-model:value="draft!.primary.bucket" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="Region"><n-input v-model:value="draft!.primary.region" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="Access Key"><n-input v-model:value="draft!.primary.access_key" type="password" :input-props="{autocomplete:'new-password'}" :placeholder="configured('primary','access')?'已配置 · 留空不修改':'输入新 Access Key'" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="Secret Key"><n-input v-model:value="draft!.primary.secret_key" type="password" :input-props="{autocomplete:'new-password'}" :placeholder="configured('primary','secret')?'已配置 · 留空不修改':'输入新 Secret Key'" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="服务端加密"><n-select v-model:value="draft!.primary.encryption" :options="encryptionOptions" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item v-if="draft!.primary.encryption==='aws:kms'" label="KMS Key ID"><n-input v-model:value="draft!.primary.kms_key_id" :disabled="busy||!writable"/></n-form-item>
+    </section>
+    <section class="storage-target">
+     <h3>备份存储</h3>
+     <n-form-item label="服务地址 Endpoint"><n-input v-model:value="draft!.backup.endpoint" placeholder="http://127.0.0.1:9000" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="Bucket"><n-input v-model:value="draft!.backup.bucket" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="Region"><n-input v-model:value="draft!.backup.region" :disabled="busy||!writable"/></n-form-item>
+     <n-checkbox v-model:checked="draft!.inherit_credentials" :disabled="busy||!writable" class="page-notice">使用主存储凭据</n-checkbox>
+     <template v-if="!draft!.inherit_credentials">
+      <n-form-item label="Access Key"><n-input v-model:value="draft!.backup.access_key" type="password" :input-props="{autocomplete:'new-password'}" :placeholder="configured('backup','access')?'已配置 · 留空不修改':'输入新 Access Key'" :disabled="busy||!writable"/></n-form-item>
+      <n-form-item label="Secret Key"><n-input v-model:value="draft!.backup.secret_key" type="password" :input-props="{autocomplete:'new-password'}" :placeholder="configured('backup','secret')?'已配置 · 留空不修改':'输入新 Secret Key'" :disabled="busy||!writable"/></n-form-item>
      </template>
-     <n-form-item label="服务端加密"><n-select v-model:value="draft[target.key].encryption" :options="encryptionOptions" :disabled="busy||!writable"/></n-form-item>
-     <n-form-item v-if="draft[target.key].encryption==='aws:kms'" label="KMS Key ID"><n-input v-model:value="draft[target.key].kms_key_id" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="服务端加密"><n-select v-model:value="draft!.backup.encryption" :options="encryptionOptions" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item v-if="draft!.backup.encryption==='aws:kms'" label="KMS Key ID"><n-input v-model:value="draft!.backup.kms_key_id" :disabled="busy||!writable"/></n-form-item>
     </section>
    </div>
    <n-alert v-if="locationChanged" type="warning" class="page-notice">更换已使用的 Endpoint 或 Bucket 前，必须先关闭文件模块、等待在途请求结束，迁移并校验已有文件后再保存新地址。</n-alert>
