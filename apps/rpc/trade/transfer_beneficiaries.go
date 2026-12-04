@@ -5,6 +5,7 @@ import (
  "crypto/sha256"
  "database/sql"
  "encoding/json"
+ "fmt"
  "regexp"
  "strings"
  "time"
@@ -83,7 +84,7 @@ func(s Service) transferBeneficiaryCreate(ctx context.Context,raw []byte)(any,er
   if scanErr==nil{if len(oldHash)==32&&string(oldHash)==string(hash[:]){return old,nil};return nil,status.Error(codes.AlreadyExists,"beneficiary reference already used with different details")}
   return nil,err
  }
- id,err:=res.LastInsertId();if err!=nil{return nil,err}
+ if _,err=res.LastInsertId();err!=nil{return nil,err}
  return s.transferBeneficiaryGet(ctx,q.MerchantID,q.BeneficiaryRef)
 }
 
