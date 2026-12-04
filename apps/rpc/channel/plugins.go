@@ -32,8 +32,9 @@ var plugins=[]Plugin{
   {Key:"platform_public_key",Label:"平台公钥",Secret:true,Required:true},
   {Key:"platform_key_id",Label:"微信支付公钥 ID / 证书序列号",Required:true},
   {Key:"transfer_scene_id",Label:"商家转账场景 ID（启用转账时必填）"},
-  {Key:"transfer_scene_info_type",Label:"转账场景报备类型（启用转账时必填）"},
-  {Key:"transfer_scene_info_content",Label:"转账场景报备内容（启用转账时必填）"},
+  {Key:"transfer_scene_report_infos",Label:"转账场景报备信息 JSON 数组（启用转账时必填）"},
+  {Key:"transfer_scene_info_type",Label:"旧版单项报备类型（兼容字段）"},
+  {Key:"transfer_scene_info_content",Label:"旧版单项报备内容（兼容字段）"},
  }},
 }
 func pluginByCode(code string)(Plugin,bool){for _,p:=range plugins{if p.Code==code{return p,true}};return Plugin{},false}
