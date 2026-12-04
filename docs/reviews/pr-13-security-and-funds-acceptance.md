@@ -9,28 +9,17 @@ PR：[#13](https://github.com/ityuan/goPay/pull/13)
 PR #13 汇总的范围为 56 个文件，约 2,803 行新增、105 行删除，包含 182 个提交（以本报告生成时 GitHub PR 元数据为准）。覆盖 Trade、Channel、Ledger、支付宝/微信适配器、APP/H5/JSAPI、商户门户、管理端、迁移和 Web UI。
 
 - CI #103（2026-12-04）曾对当时 head `7a543eaa92eb4a5191b69d686d13cdbbbd840940` 的 Go / Migration Runner / Web 三个 Job 全部通过。
-- 本次专项审查后又新增了支付签名修复、微信金额边界、Worker 状态机和 Ledger 释放测试；因此 CI #103 **不是当前最新 head 的验证**，必须重新手动运行 CI。
+- 本次专项审查后又新增了微信金额边界、Worker 状态机和 Ledger 释放测试，并核对 APP 签名与官方规范一致；因此 CI #103 **不是当前最新 head 的验证**，必须重新手动运行 CI。
 - PR 目前保持 Draft，未合并；当前没有提交的外部 review。
 - 不使用真实生产凭据，不开启真实转账。
 
 ## 2. 本轮发现并修复
 
-### P1：微信 APP 客户端签名串错误（已修复，待新 CI）
+### 微信 APP 客户端签名（核验后确认原实现符合规范）
 
 文件：`pkg/payment/plugins/wechat/mobile.go`、`pkg/payment/plugins/wechat/mobile_test.go`
 
-旧实现把 APP 支付签名串写成了 JSAPI 风格字段顺序，缺少 partnerid/package，导致 APP SDK 端签名无法按微信 APP SDK 规范验签。已修正为：
-
-```text
-appid
-partnerid
-prepayid
-package
-noncestr
-timestamp
-```
-
-每行末尾均为换行符；package 固定为 `Sign=WXPay`。测试现在按该独立规范构造签名串，不再复用错误实现。官方规范见 [微信支付 APP 调起支付文档](https://pay.wechatpay.cn/doc/v3/partner/4013080233)。
+审查过程中曾怀疑 APP 签名字段顺序；核对微信官方 APP 调起支付签名规范后确认，V3 APP 签名串应为四行：`appId\ntimeStamp\nnonceStr\nprepayId\n`，每行以换行符结束。当前代码保持该正确实现，测试按官方四行签名串独立验签。SDK 参数仍包含 partnerid 和固定 package=`Sign=WXPay`，但二者不进入该签名串。官方依据：[APP 调起支付签名规范](https://pay.wechatpay.cn/doc/v3/partner/4012365868)。
 
 ### P1：微信转账非成功状态金额未校验（已修复，待新 CI）
 
