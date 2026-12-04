@@ -12,18 +12,54 @@ func scanTransfer(row interface{Scan(...any)error})(transferRow,error){var v tra
 // remains REQUESTED until a different operator approves it; only the worker
 // can reserve Ledger funds and call the provider execution adapter.
 func(s Service) transferCreate(ctx context.Context,raw []byte)(any,error){
- var q TransferRequest;if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};q.Reason=strings.TrimSpace(q.Reason)
- if q.MerchantID==0||!orderCode.MatchString(q.MerchantTransferNo)||!orderCode.MatchString(q.BeneficiaryRef)||q.Amount<=0||q.Amount>9007199254740991||q.Currency!="CNY"||q.Reason==""||len(q.Reason)>256||!notifyActorPattern.MatchString(q.ActorID){return nil,rpcwire.Bad("invalid transfer request")}
- actor:=q.ActorID;q.ActorID="";payload,e:=json.Marshal(q);if e!=nil{return nil,e};hash:=sha256.Sum256(payload);q.ActorID=actor
- id:=make([]byte,15);if _,e:=rand.Read(id);e!=nil{return nil,e};no:="T"+hex.EncodeToString(id)
- var beneficiaryID,beneficiaryVersion,channelID uint64;var providerCode,accountType,accountMask,accountNameMask,beneficiaryStatus string
- e:=s.DB.QueryRowContext(ctx,"SELECT id,version,channel_id,provider_code,account_type,account_mask,account_name_mask,status FROM trade_transfer_beneficiary WHERE merchant_id=? AND beneficiary_ref=?",q.MerchantID,q.BeneficiaryRef).Scan(&beneficiaryID,&beneficiaryVersion,&channelID,&providerCode,&accountType,&accountMask,&accountNameMask,&beneficiaryStatus)
- if e==sql.ErrNoRows{return nil,status.Error(codes.FailedPrecondition,"active transfer beneficiary required")};if e!=nil{return nil,e};if beneficiaryStatus!="ACTIVE"{return nil,status.Error(codes.FailedPrecondition,"active transfer beneficiary required")}
- tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
- // Duplicate merchant reference returns the original only if payload matches.
- _,e=tx.ExecContext(ctx,"INSERT INTO trade_transfer_request(transfer_no,merchant_id,merchant_transfer_no,request_hash,beneficiary_ref,beneficiary_id,beneficiary_version,channel_id,provider_code,account_type,account_mask,account_name_mask,amount,currency,reason,requester) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE transfer_no=transfer_no",no,q.MerchantID,q.MerchantTransferNo,hash[:],q.BeneficiaryRef,beneficiaryID,beneficiaryVersion,channelID,providerCode,accountType,accountMask,accountNameMask,q.Amount,q.Currency,q.Reason,q.ActorID);if e!=nil{return nil,e}
- var existing []byte;if e=tx.QueryRowContext(ctx,"SELECT request_hash FROM trade_transfer_request WHERE merchant_id=? AND merchant_transfer_no=? FOR UPDATE",q.MerchantID,q.MerchantTransferNo).Scan(&existing);e!=nil{return nil,e};if !equalHash(existing,hash){return nil,status.Error(codes.AlreadyExists,"transfer reference conflict")}
- v,e:=scanTransfer(tx.QueryRowContext(ctx,"SELECT "+transferCols+" FROM trade_transfer_request WHERE merchant_id=? AND merchant_transfer_no=?",q.MerchantID,q.MerchantTransferNo));if e!=nil{return nil,e};return v,tx.Commit()
+ var q TransferRequest
+ if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e}
+ q.Reason=strings.TrimSpace(q.Reason)
+ if q.MerchantID==0||!orderCode.MatchString(q.MerchantTransferNo)||!orderCode.MatchString(q.BeneficiaryRef)||q.Amount<=0||q.Amount>9007199254740991||q.Currency!="CNY"||q.Reason==""||len(q.Reason)>256||!notifyActorPattern.MatchString(q.ActorID){
+  return nil,rpcwire.Bad("invalid transfer request")
+ }
+ actor:=q.ActorID
+ q.ActorID=""
+ payload,e:=json.Marshal(q);if e!=nil{return nil,e}
+ hash:=sha256.Sum256(payload)
+ q.ActorID=actor
+ tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e}
+ defer tx.Rollback()
+
+ // Resolve a retry before checking the current beneficiary status. An
+ // already accepted request remains idempotent after the beneficiary is
+ // later revoked; a new request must still use an active beneficiary.
+ var existing []byte
+ e=tx.QueryRowContext(ctx,"SELECT request_hash FROM trade_transfer_request WHERE merchant_id=? AND merchant_transfer_no=? FOR UPDATE",q.MerchantID,q.MerchantTransferNo).Scan(&existing)
+ if e==nil{
+  if !equalHash(existing,hash){return nil,status.Error(codes.AlreadyExists,"transfer reference conflict")}
+  v,scanErr:=scanTransfer(tx.QueryRowContext(ctx,"SELECT "+transferCols+" FROM trade_transfer_request WHERE merchant_id=? AND merchant_transfer_no=?",q.MerchantID,q.MerchantTransferNo))
+  if scanErr!=nil{return nil,scanErr}
+  return v,tx.Commit()
+ }
+ if e!=sql.ErrNoRows{return nil,e}
+
+ // Serialize request creation with beneficiary revocation. Revoke takes the
+ // same row lock before checking for outstanding transfers.
+ var beneficiaryID,beneficiaryVersion,channelID uint64
+ var providerCode,accountType,accountMask,accountNameMask,beneficiaryStatus string
+ e=tx.QueryRowContext(ctx,"SELECT id,version,channel_id,provider_code,account_type,account_mask,account_name_mask,status FROM trade_transfer_beneficiary WHERE merchant_id=? AND beneficiary_ref=? FOR UPDATE",q.MerchantID,q.BeneficiaryRef).Scan(&beneficiaryID,&beneficiaryVersion,&channelID,&providerCode,&accountType,&accountMask,&accountNameMask,&beneficiaryStatus)
+ if e==sql.ErrNoRows{return nil,status.Error(codes.FailedPrecondition,"active transfer beneficiary required")}
+ if e!=nil{return nil,e}
+ if beneficiaryStatus!="ACTIVE"{return nil,status.Error(codes.FailedPrecondition,"active transfer beneficiary required")}
+
+ id:=make([]byte,15)
+ if _,e=rand.Read(id);e!=nil{return nil,e}
+ no:="T"+hex.EncodeToString(id)
+ _,e=tx.ExecContext(ctx,"INSERT INTO trade_transfer_request(transfer_no,merchant_id,merchant_transfer_no,request_hash,beneficiary_ref,beneficiary_id,beneficiary_version,channel_id,provider_code,account_type,account_mask,account_name_mask,amount,currency,reason,requester) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE transfer_no=transfer_no",no,q.MerchantID,q.MerchantTransferNo,hash[:],q.BeneficiaryRef,beneficiaryID,beneficiaryVersion,channelID,providerCode,accountType,accountMask,accountNameMask,q.Amount,q.Currency,q.Reason,q.ActorID)
+ if e!=nil{return nil,e}
+ // The unique merchant reference also arbitrates concurrent requests that
+ // arrived with different beneficiary row locks.
+ if e=tx.QueryRowContext(ctx,"SELECT request_hash FROM trade_transfer_request WHERE merchant_id=? AND merchant_transfer_no=? FOR UPDATE",q.MerchantID,q.MerchantTransferNo).Scan(&existing);e!=nil{return nil,e}
+ if !equalHash(existing,hash){return nil,status.Error(codes.AlreadyExists,"transfer reference conflict")}
+ v,e:=scanTransfer(tx.QueryRowContext(ctx,"SELECT "+transferCols+" FROM trade_transfer_request WHERE merchant_id=? AND merchant_transfer_no=?",q.MerchantID,q.MerchantTransferNo))
+ if e!=nil{return nil,e}
+ return v,tx.Commit()
 }
 func transferTransition(state,action,requester,actor string)(string,bool){
  switch action{case "review":if state=="REQUESTED"&&actor!=requester{return "REVIEWED_WAITING_EXECUTOR",true};case "reject":if state=="REQUESTED"&&actor!=requester{return "REJECTED",true};case "cancel":if state=="REQUESTED"{return "CANCELLED",true}};return state,false
