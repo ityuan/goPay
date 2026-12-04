@@ -26,3 +26,11 @@ Admin 系统管理 / 系统配置保留原绿色主题：基础、支付、安�
 
 ## 验收
 本轮新增配置校验、加密/脱敏/字段 AAD、MySQL 持久化/CAS、运行期 RPC 隔离、预览不保存、热加载/关闭/失败不回退、监控状态、脚本冒烟及迁移检查。必须对本分支手动运行 GoPay CI（Go build/race、MySQL migration runner、Web test/build），另在 Mac + ServBay 验收无 MinIO 启动、配置连接、文件上传下载、换密钥、禁用及恢复。真实 MinIO SSE/KMS、独立备份恢复和真实渠道资金闭环仍待本地实测。本轮提交不代表上述测试已经执行通过。
+
+### 已执行的独立单元测试
+
+本轮在 Linux 独立临时目录执行以下测试，源码及测试文件的 Git blob SHA 与工作分支逐一一致：
+- Go 1.23.2（仅依赖标准库的 pkg/storageconfig）：go test -race -v ./pkg/storageconfig，2 个用例通过。
+- Node 22.16.0（仅纯 TypeScript 表单逻辑）：node --experimental-strip-types --test web/tests/storageForm.test.ts，3 个用例通过。
+
+当前容器无法解析 github.com，无法克隆完整仓库；上述是隔离单元测试，不是项目要求的 Go 1.26 / Node 24 完整 CI。加密持久化 MySQL 集成、runtime ACL、上传下载、监控和脚本测试已写入 CI 范围，仍待手动执行。不得将其标为通过。
