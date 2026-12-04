@@ -2,7 +2,7 @@
 
 > 本文是 GoPay 项目当前唯一的总体进度基线。后续每轮开发、测试和复盘均应更新本文，不再以历史阶段文档中的旧状态作为当前事实。
 >
-> main 基线：`57613d4c05c63fec109fbc81f206b827dcc166c9`。配置中心 V2 / 移除 ClamAV 在 PR #14 工作分支 `f036439378a3fda164eb176bffb1db26357245bd`；相对 main 超前 28 commits、落后 0，PR #14 保持 Draft、未合并。CI #111（Run ID `47400572679`）已在该代码提交通过；PR #14 新增 Migration 031。
+> main 基线：`57613d4c05c63fec109fbc81f206b827dcc166c9`。PR #14 当前工作分支最新 head：`a08abeacf26b3e5f8aa7c2708c8655b1315b4213`（仅文档同步提交），相对 main 超前 29 commits、落后 0；PR 保持 Draft、未合并。CI #111（Run ID `47400572679`）通过的应用代码 head 为 `f036439378a3fda164eb176bffb1db26357245bd`；该 CI 后仅追加文档，不改变已验证代码。PR #14 新增 Migration 031。
 
 ## 1. 项目范围与明确决策
 
@@ -57,7 +57,7 @@ main 已包含管理后台、商户/通道配置、支付订单与执行相关�
 | 子模块 | 当前状态 | 说明/剩余工作 |
 |---|---|---|
 | Go 服务与 gRPC 基础 | 已完成（CI） | system、merchant、channel、trade、ledger 服务及启动入口已存在 |
-| MySQL Migration 管理 | 已完成（CI） | 002–029 共 28 个迁移；Migration 029 结算计划复核表已通过 CI #83 干净安装、重复执行及迁移器检查 |
+| MySQL Migration 管理 | 已完成（CI） | main 已包含 Migration 002–030；PR #14 新增 Migration 031，CI #111 Migration Runner 已验证干净安装、重复执行、legacy adoption 与 partial-schema refusal |
 | 独立服务数据库边界 | 已实现 | 检查所有服务只写各自 Schema |
 | 管理员登录/JWT/会话 | 已实现（待集成） | System RPC 校验会话、管理员状态和 token_version；管理员 TOTP MFA、一次性恢复码、防重放及会话撤销已接入（CI #81） |
 | RBAC/角色权限 | 已实现（待集成） | 完成全管理页面及每个写接口权限矩阵验收 |
