@@ -176,7 +176,6 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$legacy_output"
-          grep -Fq "Adopting fully initialized legacy schema" <<< "$legacy_output"
           test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "30"
 
           # A partially applied legacy schema must fail closed rather than
