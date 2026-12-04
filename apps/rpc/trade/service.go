@@ -28,6 +28,8 @@ func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "callback.list":return s.callbackAudit(ctx,c.Body)
  case "notify.attempts":return s.notificationAttempts(ctx,c.Body)
  case "exception.list":return s.exceptionList(ctx,c.Body)
+ case "exception.get":return s.exceptionDetail(ctx,c.Body)
+ case "exception.process":return s.exceptionProcess(ctx,c.Body)
  case "notify.retry":return s.retryNotification(ctx,c.Body)
  case "notify.retry.history":return s.notificationRetryHistory(ctx,c.Body)
  case "payorder.list":return s.paymentOrderList(ctx,c.Body)

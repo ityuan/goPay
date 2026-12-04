@@ -1,0 +1,23 @@
+USE mpay_trade;
+CREATE TABLE IF NOT EXISTS trade_exception_case (
+ event_key VARCHAR(128) PRIMARY KEY,
+ state ENUM('OPEN','INVESTIGATING','ESCALATED','REVIEWED') NOT NULL DEFAULT 'OPEN',
+ version BIGINT UNSIGNED NOT NULL DEFAULT 1,
+ assignee VARCHAR(128) NOT NULL DEFAULT '',
+ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ FOREIGN KEY(event_key) REFERENCES trade_exception(event_key)
+);
+CREATE TABLE IF NOT EXISTS trade_exception_case_event (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ event_key VARCHAR(128) NOT NULL,
+ request_key VARCHAR(128) NOT NULL,
+ actor_id VARCHAR(128) NOT NULL,
+ action VARCHAR(32) NOT NULL,
+ reason VARCHAR(512) NOT NULL,
+ from_state VARCHAR(24) NOT NULL,
+ to_state VARCHAR(24) NOT NULL,
+ resulting_version BIGINT UNSIGNED NOT NULL,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ UNIQUE KEY uk_case_request(event_key,request_key),
+ FOREIGN KEY(event_key) REFERENCES trade_exception(event_key)
+);

@@ -69,6 +69,8 @@ var routes=map[string]Route{
  "callback.list":{"trade","trade:read",false},
  "notify.attempts":{"trade","trade:read",false},
  "exception.list":{"trade","trade:read",false},
+ "exception.get":{"trade","trade:read",false},
+ "exception.process":{"trade","trade:exception:manage",false},
  "refund.list":{"trade","trade:read",false},
  "refund.get":{"trade","trade:read",false},
  "notify.list":{"trade","trade:read",false},
@@ -215,7 +217,7 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  }
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
  if action=="health.overview"{respond(w,200,g.healthOverview(ctx),"ok");return}
- if route.Service=="trade" && (action=="notify.retry"||action=="payorder.query-upstream") {
+ if route.Service=="trade" && (action=="notify.retry"||action=="payorder.query-upstream"||action=="exception.process") {
   var payload map[string]json.RawMessage
   if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
   actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID))
