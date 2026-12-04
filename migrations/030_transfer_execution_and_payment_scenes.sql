@@ -35,6 +35,10 @@ SET @has_col := (SELECT COUNT(*) FROM information_schema.columns WHERE table_sch
 SET @ddl := IF(@has_col=0,'ALTER TABLE trade_transfer_request ADD COLUMN channel_id BIGINT UNSIGNED NOT NULL DEFAULT 0 AFTER beneficiary_version','SELECT 1');
 PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
 
+SET @has_col := (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_trade' AND table_name='trade_transfer_request' AND column_name='provider_code');
+SET @ddl := IF(@has_col=0,'ALTER TABLE trade_transfer_request ADD COLUMN provider_code VARCHAR(16) NOT NULL DEFAULT '''' AFTER channel_id','SELECT 1');
+PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
+
 SET @has_col := (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_trade' AND table_name='trade_transfer_request' AND column_name='account_type');
 SET @ddl := IF(@has_col=0,'ALTER TABLE trade_transfer_request ADD COLUMN account_type VARCHAR(32) NOT NULL DEFAULT '''' AFTER provider_code','SELECT 1');
 PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
@@ -43,10 +47,6 @@ SET @ddl := IF(@has_col=0,'ALTER TABLE trade_transfer_request ADD COLUMN account
 PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
 SET @has_col := (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_trade' AND table_name='trade_transfer_request' AND column_name='account_name_mask');
 SET @ddl := IF(@has_col=0,'ALTER TABLE trade_transfer_request ADD COLUMN account_name_mask VARCHAR(64) NOT NULL DEFAULT '''' AFTER account_mask','SELECT 1');
-PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
-
-SET @has_col := (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_trade' AND table_name='trade_transfer_request' AND column_name='provider_code');
-SET @ddl := IF(@has_col=0,'ALTER TABLE trade_transfer_request ADD COLUMN provider_code VARCHAR(16) NOT NULL DEFAULT '''' AFTER channel_id','SELECT 1');
 PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
 
 SET @has_col := (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_trade' AND table_name='trade_transfer_request' AND column_name='payout_batch_no');
