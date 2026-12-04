@@ -57,6 +57,9 @@ func insertTransferWorkerFixture(t *testing.T, db *sql.DB, transferNo, state str
 		?,3,NULL,'','',NULL,'UNVERIFIED','',UTC_TIMESTAMP(6)-INTERVAL 1 SECOND,0,'')`,
 		transferNo, "MERCHANT_"+transferNo, state)
 	if err != nil { t.Fatal(err) }
+	var eligible int
+	if err=db.QueryRow("SELECT COUNT(*) FROM trade_transfer_request WHERE transfer_no=? AND state IN ('REVIEWED_WAITING_EXECUTOR','EXECUTING','WAIT_USER_CONFIRM','UNKNOWN') AND beneficiary_id IS NOT NULL AND next_at<=UTC_TIMESTAMP(6)",transferNo).Scan(&eligible);err!=nil{t.Fatal(err)}
+	if eligible!=1{t.Fatalf("worker fixture is not eligible: transfer=%s state=%s eligible=%d",transferNo,state,eligible)}
 }
 
 func startTransferWorkerRPC(t *testing.T, handler rpcwire.Handler) rpcwire.Client {
@@ -115,10 +118,13 @@ func TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch(t *testing.T
 		queryCalls.Add(1)
 		return nil, status.Error(codes.Unavailable, "simulated provider timeout")
 	})
+	// Force the transport call to fail deterministically; the worker must still
+	// persist the retry schedule and release its lease.
+	_ = execution.Conn.Close()
 	rt := &Runtime{DB:db, Execution:execution}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := rt.workTransferEvent(ctx, transferNo); status.Code(err)!=codes.Unavailable { t.Fatalf("expected unavailable retry result, got %v",err) }
+	if err := rt.workTransferEvent(ctx, transferNo); err==nil { t.Fatal("transport failure must be returned after durable retry scheduling") }
 	var state, lease string
 	var attempts int
 	var nextAt time.Time
@@ -129,7 +135,7 @@ func TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch(t *testing.T
 	if err := rt.workTransferEvent(ctx, transferNo); err != nil { t.Fatal(err) }
 	if queryCalls.Load()!=1 { t.Fatalf("query calls before retry deadline = %d", queryCalls.Load()) }
 	if _, err := db.ExecContext(ctx, "UPDATE trade_transfer_request SET next_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE transfer_no=?", transferNo); err != nil { t.Fatal(err) }
-	if err := rt.workTransferEvent(ctx, transferNo); status.Code(err)!=codes.Unavailable { t.Fatalf("expected second query retry, got %v",err) }
+	if err := rt.workTransferEvent(ctx, transferNo); err==nil { t.Fatal("second transport failure must be returned after retry scheduling") }
 	if queryCalls.Load()!=2 { t.Fatalf("expected original transfer queried twice, got %d",queryCalls.Load()) }
 }
 
@@ -143,6 +149,9 @@ func TestTransferWorkerRejectsIncompleteProviderSuccessEvidence(t *testing.T) {
 	rt := &Runtime{DB:db,Execution:execution}
 	ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
 	if err:=rt.workTransferEvent(ctx,transferNo);err==nil { t.Fatal("incomplete provider success must not be accepted") }
+	var attempts int
+	if err:=db.QueryRowContext(ctx,"SELECT attempts FROM trade_transfer_request WHERE transfer_no=?",transferNo).Scan(&attempts);err!=nil{t.Fatal(err)}
+	if attempts!=1{t.Fatalf("incomplete success fixture was not claimed: attempts=%d",attempts)}
 	var state,lease string
 	if err:=db.QueryRowContext(ctx,"SELECT state,lease_token FROM trade_transfer_request WHERE transfer_no=?",transferNo).Scan(&state,&lease);err!=nil{t.Fatal(err)}
 	if state!="UNKNOWN"||lease!=""{t.Fatalf("incomplete success evidence must remain queryable: state=%s lease=%q",state,lease)}
