@@ -105,13 +105,24 @@ func(rt *Runtime) processTransfer(ctx context.Context,w transferWork,lease strin
 
 type transferBeneficiaryPlain struct{Account string `json:"account"`;AccountName string `json:"account_name"`}
 func(rt *Runtime) transferBeneficiarySnapshot(ctx context.Context,w transferWork)(transferBeneficiaryPlain,error){
- var out transferBeneficiaryPlain;var cipher string;var version uint64;var statusValue string
- err:=rt.DB.QueryRowContext(ctx,"SELECT account_cipher,version,status FROM trade_transfer_beneficiary WHERE id=? AND merchant_id=? AND beneficiary_ref=?",w.BeneficiaryID,w.MerchantID,w.BeneficiaryRef).Scan(&cipher,&version,&statusValue)
+ var out transferBeneficiaryPlain;var accountCipher,nameCipher string;var version uint64;var statusValue string
+ err:=rt.DB.QueryRowContext(ctx,"SELECT account_cipher,COALESCE(account_name_cipher,''),version,status FROM trade_transfer_beneficiary WHERE id=? AND merchant_id=? AND beneficiary_ref=?",w.BeneficiaryID,w.MerchantID,w.BeneficiaryRef).Scan(&accountCipher,&nameCipher,&version,&statusValue)
  if err!=nil{return out,err}
  if statusValue!="ACTIVE"||version!=w.BeneficiaryVersion{return out,status.Error(codes.FailedPrecondition,"beneficiary changed or revoked after transfer request")}
  if len(rt.Key)!=32{return out,status.Error(codes.FailedPrecondition,"trade encryption key unavailable")}
- plain,err:=secret.Open(rt.Key,cipher,[]byte(fmt.Sprintf("%d:%s:%s",w.MerchantID,w.BeneficiaryRef,w.ProviderCode)));if err!=nil{return out,err};defer clear(plain)
- err=json.Unmarshal(plain,&out);return out,err
+ if nameCipher!=""{
+  accountPlain,openErr:=secret.Open(rt.Key,accountCipher,[]byte(fmt.Sprintf("%d:%s:%s:account",w.MerchantID,w.BeneficiaryRef,w.ProviderCode)));if openErr!=nil{return out,openErr};defer clear(accountPlain)
+  namePlain,openErr:=secret.Open(rt.Key,nameCipher,[]byte(fmt.Sprintf("%d:%s:%s:name",w.MerchantID,w.BeneficiaryRef,w.ProviderCode)));if openErr!=nil{return out,openErr};defer clear(namePlain)
+  out.Account=string(accountPlain);out.AccountName=string(namePlain)
+  if out.Account==""||out.AccountName==""{return transferBeneficiaryPlain{},errors.New("decrypted beneficiary snapshot is incomplete")}
+  return out,nil
+ }
+ // Compatibility for beneficiary rows written by the first development
+ // revision, where account and name shared one encrypted JSON payload.
+ legacyPlain,openErr:=secret.Open(rt.Key,accountCipher,[]byte(fmt.Sprintf("%d:%s:%s",w.MerchantID,w.BeneficiaryRef,w.ProviderCode)));if openErr!=nil{return out,openErr};defer clear(legacyPlain)
+ openErr=json.Unmarshal(legacyPlain,&out);if openErr!=nil{return out,openErr}
+ if out.Account==""||out.AccountName==""{return transferBeneficiaryPlain{},errors.New("decrypted beneficiary snapshot is incomplete")}
+ return out,nil
 }
 
 func(rt *Runtime) applyTransferProviderResult(ctx context.Context,w transferWork,lease string,result contract.TransferResult)error{
