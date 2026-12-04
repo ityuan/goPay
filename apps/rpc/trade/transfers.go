@@ -47,6 +47,8 @@ func(s Service) transferCreate(ctx context.Context,raw []byte)(any,error){
  if e==sql.ErrNoRows{return nil,status.Error(codes.FailedPrecondition,"active transfer beneficiary required")}
  if e!=nil{return nil,e}
  if beneficiaryStatus!="ACTIVE"{return nil,status.Error(codes.FailedPrecondition,"active transfer beneficiary required")}
+ if providerCode=="alipay"&&(q.Amount<10||len(q.Reason)>200){return nil,rpcwire.Bad("Alipay transfer amount or remark is outside provider limits")}
+ if providerCode=="wechat"&&(q.Amount<30||len([]rune(q.Reason))>32){return nil,rpcwire.Bad("WeChat transfer requires at least CNY 0.30 and a remark of at most 32 characters")}
 
  id:=make([]byte,15)
  if _,e=rand.Read(id);e!=nil{return nil,e}
