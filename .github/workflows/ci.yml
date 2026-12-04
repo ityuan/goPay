@@ -152,7 +152,7 @@ jobs:
           compose gopay-clean up -d --wait mysql
           run_migrator gopay-clean
           run_migrator gopay-clean
-          test "$(query gopay-clean "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "29"
+          test "$(query gopay-clean "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "30"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_reconciliation_case','ledger_reconciliation_case_event','ledger_reconciliation_case_approval','ledger_reconciliation_case_evidence')")" = "4"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='mpay_ledger' AND table_name='ledger_reconciliation_case' AND index_name='uk_recon_case_source'")" = "2"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_adjustment_request','ledger_adjustment_line','ledger_adjustment_approval','ledger_adjustment_event')")" = "4"
@@ -174,7 +174,7 @@ jobs:
           legacy_output="$(run_migrator gopay-legacy)"
           printf '%s\n' "$legacy_output"
           grep -Fq "Adopting fully initialized legacy schema" <<< "$legacy_output"
-          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "29"
+          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "30"
 
           # A partially applied legacy schema must fail closed rather than
           # replaying non-idempotent DDL.
