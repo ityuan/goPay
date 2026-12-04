@@ -43,6 +43,18 @@ bash -c 'set -a; . secrets/system.db.env; set +a; read -r -s -p "Initial admin p
 
 使用数据库实际端口；若后续更改 DB_PORT，请同步已有 secrets/*.db.env 中的端口供单独运行命令使用。密码不写入命令历史。
 
+### 可选：本地开发固定账号 SQL
+
+仅在隔离、全新开发库中，完成全部迁移后，可不使用上面的 CLI 安装方式，改为手动执行：
+
+```bash
+mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u root -p < deploy/dev/seed-admin.sql
+```
+
+端口按 ServBay 实际 MySQL 配置调整。开发运营端账号为 `admin`，密码为 `admin123456`。SQL 保存的是系统兼容的 Argon2id 哈希，并同步安装标记；已有管理员或已安装的库会跳过，不会重置密码、权限或 MFA。
+
+此固定密码公开且不足系统正常设置密码的 12 字节下限，仅供本地测试。SQL 不属于自动 migration，也不会由 `dev.sh start` 自动运行；生产、共享测试环境必须使用上面的 CLI 初始化独立强密码。不要将已知默认账号暴露到网络。
+
 ## 调试及限制
 
 - 每个进程日志在 .gopay-dev/logs/<服务>.log；Go 二进制位于 bin/dev/。
