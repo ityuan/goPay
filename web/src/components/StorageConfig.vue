@@ -61,9 +61,9 @@ onUnmounted(()=>{disposed=true;if(draft.value){for(const k of targets){draft.val
    <p class="muted">凭据加密保存，不返回原始密钥。测试连接使用当前编辑值，要求目标 Bucket 已存在，并写入、读取及清理临时测试对象。</p>
   </template>
   <template v-else-if="section==='policy'">
-   <n-form-item label="文件保留期限（天）"><n-input-number v-model:value="draft!.retention_days" :min="365" :max="36500" :precision="0" :disabled="busy||!writable"/></n-form-item>
+   <n-form-item label="对账凭证保留期限（天）"><n-input-number v-model:value="draft!.retention_days" :min="365" :max="36500" :precision="0" :disabled="busy||!writable"/></n-form-item>
    <dl class="detail-grid"><dt>Bucket 版本控制</dt><dd>固定启用</dd><dt>主备存储</dt><dd>固定双副本</dd><dt>完整性校验</dt><dd>SHA-256</dd><dt>通用文件大小上限</dt><dd>10 MiB</dd><dt>财务凭证大小上限</dt><dd>50 MiB</dd><dt>文件类型</dt><dd>PDF、PNG、JPEG、文本（含 CSV）</dd></dl>
-   <n-alert type="warning">缩短保留期限会更新主备 Bucket 生命周期策略，可能导致旧对象到期删除。请先确认财务及合规要求。</n-alert>
+   <n-alert type="warning">此期限仅作用于 reconciliation/ 下的对账凭证对象。通用文件中心 files/ 暂无自动过期与目录清理流程，不会随此设置删除。缩短凭证保留期限可能导致旧对象到期删除，请先确认财务及合规要求。</n-alert>
   </template>
   <template v-else>
    <n-form-item label="存储健康检查周期（秒）"><n-input-number v-model:value="draft!.monitor_interval_seconds" :min="30" :max="3600" :precision="0" :disabled="busy||!writable"/></n-form-item>

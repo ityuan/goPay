@@ -10,7 +10,7 @@
 
 S3 上传对每个对象签名并发送 SSE-KMS headers。主备 KMS key 可以不同；对应 IAM principal 需要最小化的 s3:PutObject/GetObject/DeleteObject、s3:ListBucket（运维所需）以及 kms:GenerateDataKey、kms:Decrypt 权限。KMS key policy 还需允许 bucket 所在账号/角色使用密钥。配置加密主密钥必须从受控 Secret Manager 注入；不要提交存储凭据、主密钥到 CI 或仓库。
 
-Bucket 启用版本控制、当前对象/非当前版本保留和未完成分段上传清理。默认保留 2555 天；实际期限须经法务、财务和数据保留政策审批。对象双写不是事务性跨云复制：任何部分失败都会返回错误并尽力清理，运维必须监控失败并进行定期对账。
+Bucket 启用版本控制；`reconciliation/` 对账凭证当前对象和非当前版本按后台配置保留（默认 2555 天），`healthcheck/` 临时对象及非当前版本 1 天后清理，并清除过期 delete marker。应用当前不自动管理 `files/` 通用文件目录的保留/元数据清理。实际凭证期限须经法务、财务和数据保留政策审批。Bucket 必须预先确认无匿名 GetObject/ListBucket 权限；当前应用不会自动设置或验证 Public Access Block / Bucket Policy。对象双写不是事务性跨云复制：任何部分失败都会返回错误并尽力清理，运维必须监控失败并进行定期对账。
 
 ## 2. 备份恢复与存储健康监控
 

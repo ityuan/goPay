@@ -70,3 +70,28 @@ func TestS3PutSignsServerSideEncryptionHeaders(t *testing.T){
  if err:=s.Put(context.Background(),"evidence/object","application/pdf",digest,int64(len(data)),bytes.NewReader(data));err!=nil{t.Fatal(err)}
 }
 
+
+func TestEnsureBucketLifecycleCleansHealthcheckVersions(t *testing.T){
+ var lifecycle string
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.Method!=http.MethodPut{http.Error(w,"unexpected method",405);return}
+  switch r.URL.RawQuery{
+  case "":
+   w.WriteHeader(200)
+  case "versioning=":
+   w.WriteHeader(200)
+  case "lifecycle=":
+   body,e:=io.ReadAll(r.Body);if e!=nil{t.Error(e)}
+   lifecycle=string(body);w.WriteHeader(200)
+  default:http.Error(w,"unexpected bucket query",400)
+  }
+ }))
+ defer server.Close()
+ s:=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"primary",access:"test-access",secret:"test-secret",client:server.Client()}
+ if err:=s.ensureBucket(context.Background(),"primary",2555);err!=nil{t.Fatal(err)}
+ for _,want:=range []string{
+  "<Prefix>reconciliation/</Prefix>","<Days>2555</Days>","<NoncurrentDays>2555</NoncurrentDays>",
+  "<Prefix>healthcheck/</Prefix>","<Days>1</Days>","<NoncurrentDays>1</NoncurrentDays>",
+  "<ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker>",
+ }{if !strings.Contains(lifecycle,want){t.Errorf("lifecycle policy missing %q: %s",want,lifecycle)}}
+}
