@@ -127,7 +127,7 @@ func TestEnsureBucketRejectsOverlappingLifecycleRules(t *testing.T){
  lifecyclePuts:=0
  server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if r.Method==http.MethodHead{w.WriteHeader(200);return}
-  if r.Method==http.MethodGet&&r.URL.RawQuery=="lifecycle="{io.WriteString(w,`<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ID>operator-global-expiration</ID><Prefix></Prefix><Status>Enabled</Status><Expiration><Days>30</Days></Expiration></Rule></LifecycleConfiguration>`);return}
+  if r.Method==http.MethodGet&&r.URL.RawQuery=="lifecycle="{io.WriteString(w,`<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ID>operator-tag-only-expiration</ID><Filter><Tag><Key>retention</Key><Value>short</Value></Tag></Filter><Status>Enabled</Status><Expiration><Days>30</Days></Expiration></Rule></LifecycleConfiguration>`);return}
   if r.Method==http.MethodPut&&r.URL.RawQuery=="versioning="{w.WriteHeader(200);return}
   if r.Method==http.MethodPut&&r.URL.RawQuery=="lifecycle="{lifecyclePuts++;w.WriteHeader(200);return}
   http.Error(w,"unexpected request",400)

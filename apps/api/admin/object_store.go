@@ -107,17 +107,13 @@ type lifecycleConfigRaw struct {
  Rules []lifecycleRuleRaw `xml:"Rule"`
  Other []lifecycleOtherRaw `xml:",any"`
 }
-func lifecycleRuleDetails(inner string)(id,prefix string,tagFiltered bool,err error){
+func lifecycleRuleDetails(inner string)(id,prefix string,err error){
  var rule struct{
   ID string `xml:"ID"`
   Prefix string `xml:"Prefix"`
   Filter struct{
    Prefix string `xml:"Prefix"`
-   Tag *struct{} `xml:"Tag"`
-   And struct{
-    Prefix string `xml:"Prefix"`
-    Tags []struct{} `xml:"Tag"`
-   } `xml:"And"`
+   And struct{Prefix string `xml:"Prefix"`} `xml:"And"`
   } `xml:"Filter"`
  }
  if err=xml.Unmarshal([]byte("<Rule>"+inner+"</Rule>"),&rule);err!=nil{return}
@@ -125,7 +121,6 @@ func lifecycleRuleDetails(inner string)(id,prefix string,tagFiltered bool,err er
  prefix=rule.Filter.Prefix
  if prefix==""{prefix=rule.Filter.And.Prefix}
  if prefix==""{prefix=rule.Prefix}
- tagFiltered=rule.Filter.Tag!=nil||len(rule.Filter.And.Tags)>0
  return
 }
 func lifecyclePrefixesOverlap(existing,managed string)bool{
@@ -155,9 +150,11 @@ func (s *s3EvidenceStore) lifecycleConfiguration(ctx context.Context,bucket stri
  var out strings.Builder
  out.WriteString(`<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">`)
  for _,rule:=range existing.Rules{
-  id,prefix,tagFiltered,parseErr:=lifecycleRuleDetails(rule.Inner);if parseErr!=nil{return nil,fmt.Errorf("parse existing S3 lifecycle rule: %w",parseErr)}
+  id,prefix,parseErr:=lifecycleRuleDetails(rule.Inner);if parseErr!=nil{return nil,fmt.Errorf("parse existing S3 lifecycle rule: %w",parseErr)}
   switch id{case "evidence-retention","healthcheck-retention","healthcheck-expired-delete-markers":continue}
-  if (lifecyclePrefixesOverlap(prefix,"reconciliation/")||lifecyclePrefixesOverlap(prefix,"healthcheck/"))&&!tagFiltered{
+  // Tag filters are not an exemption: an operator can tag an evidence object
+  // later, so any rule with an empty or overlapping prefix must fail closed.
+  if lifecyclePrefixesOverlap(prefix,"reconciliation/")||lifecyclePrefixesOverlap(prefix,"healthcheck/"){
    return nil,fmt.Errorf("existing S3 lifecycle rule %q overlaps GoPay-managed object prefixes",id)
   }
   out.WriteString("<Rule>");out.WriteString(rule.Inner);out.WriteString("</Rule>")
