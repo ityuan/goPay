@@ -85,7 +85,7 @@ func (g *Gateway) uploadEvidence(w http.ResponseWriter,r *http.Request){
  body,_:=json.Marshal(payload)
  ctx,cancel:=context.WithTimeout(context.WithoutCancel(r.Context()),15*time.Second);defer cancel()
  var out json.RawMessage
- if err=g.Clients["ledger"].Call(ctx,"ledger.reconcile.case.add-evidence",body,&out);err!=nil{respond(w,503,nil,"evidence registration not confirmed; check case before retrying");return}
+ if err=g.Clients["ledger"].Call(ctx,"ledger.reconcile.case.add-evidence",json.RawMessage(body),&out);err!=nil{respond(w,503,nil,"evidence registration not confirmed; check case before retrying");return}
  respond(w,201,out,"uploaded")
 }
 func (g *Gateway) downloadEvidence(w http.ResponseWriter,r *http.Request){
@@ -98,7 +98,7 @@ func (g *Gateway) downloadEvidence(w http.ResponseWriter,r *http.Request){
  body,_:=json.Marshal(payload)
  ctx,cancel:=context.WithTimeout(r.Context(),10*time.Second);defer cancel()
  var out []struct{ID uint64 `json:"id"`;ObjectKey string `json:"object_key"`;Filename string `json:"filename"`;MIME string `json:"mime_type"`;Size uint64 `json:"byte_size"`;SHA256 string `json:"sha256"`}
- if err=g.Clients["ledger"].Call(ctx,"ledger.reconcile.case.evidence",body,&out);err!=nil{fail(w,err);return}
+ if err=g.Clients["ledger"].Call(ctx,"ledger.reconcile.case.evidence",json.RawMessage(body),&out);err!=nil{fail(w,err);return}
  var item *struct{ID uint64 `json:"id"`;ObjectKey string `json:"object_key"`;Filename string `json:"filename"`;MIME string `json:"mime_type"`;Size uint64 `json:"byte_size"`;SHA256 string `json:"sha256"`}
  for i:=range out{if out[i].ID==id{item=&out[i];break}}
  if item==nil{respond(w,404,nil,"evidence not found");return}

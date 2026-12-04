@@ -9,6 +9,7 @@ const view=ref<View|null>(null),draft=ref<Settings|null>(null),health=ref<Health
 const busy=ref(false),loading=ref(false),error=ref(''),notice=ref(''),confirmLocation=ref(false)
 const writable=computed(()=>has(props.identity,'system:config:storage:write'))
 const testable=computed(()=>has(props.identity,'system:config:storage:test'))
+const targetRows=[{key:'primary' as const,label:'主存储'},{key:'backup' as const,label:'备份存储'}]
 const encryptionOptions=[{label:'AES256 (SSE-S3)',value:'AES256'},{label:'aws:kms (SSE-KMS)',value:'aws:kms'}]
 const states:Record<string,string>={READY:'运行正常',DISABLED:'未启用',UNAVAILABLE:'不可用',PENDING:'待检测'}
 const locationChanged=computed(()=>!!view.value&&!!draft.value&&storageLocationChanged(view.value.settings,draft.value))
@@ -18,7 +19,7 @@ function apply(v:View){view.value=v;draft.value=JSON.parse(JSON.stringify(v.sett
 async function readHealth(){try{const h=await api<Health>('config.storage.status');if(!disposed)health.value=h}catch{if(!disposed)health.value={state:'UNAVAILABLE',checked_at:'',interval_seconds:0}}}
 async function load(){if(busy.value||loading.value)return;loading.value=true;error.value='';notice.value='';try{const v=await api<View>('config.storage.get');if(!disposed)apply(v);await readHealth()}catch(e){if(!disposed)error.value=(e as Error).message}finally{if(!disposed)loading.value=false}}
 function request(){if(!view.value||!draft.value)throw Error('请先读取配置');return buildStorageRequest(view.value,draft.value,confirmLocation.value)}
-function configured(kind:'primary'|'backup',field:'access'|'secret'){if(!view.value)return false;if(kind==='primary')return field==='access'?view.value.primary_access_configured:view.value.primary_secret_configured;return field==='access'?view.value.backup_access_configured:view.value.backup_secret_configured}
+function configured(kind:'primary'|'backup',field:'access'|'secret'){if(!view.value)return false;if(target.key==='primary')return field==='access'?view.value.primary_access_configured:view.value.primary_secret_configured;return field==='access'?view.value.backup_access_configured:view.value.backup_secret_configured}
 async function save(){if(!writable.value||busy.value||loading.value||!dirty.value)return;busy.value=true;error.value='';notice.value='';try{const v=await api<View>('config.storage.save',request());if(!disposed){apply(v);notice.value='配置已保存；后续文件操作使用新配置，监控将在下一轮检查时更新。'}await readHealth()}catch(e){if(!disposed)error.value=(e as Error).message}finally{if(!disposed)busy.value=false}}
 async function test(){if(!testable.value||busy.value||loading.value)return;busy.value=true;error.value='';notice.value='';try{await api('config.storage.test',request());if(!disposed)notice.value='连接及主备读写校验通过。本次测试没有保存配置。'}catch(e){if(!disposed)error.value=(e as Error).message}finally{if(!disposed)busy.value=false}}
 onMounted(load)
@@ -32,18 +33,18 @@ onUnmounted(()=>{disposed=true;if(draft.value){for(const k of targets){draft.val
   <template v-if="section==='storage'">
    <n-alert type="info" class="page-notice">未启用时核心系统仍可运行。启用前配置两个不同的 Bucket。服务地址必须属于部署端允许的地址列表；HTTP 仅允许本机回环地址。</n-alert>
    <div class="storage-grid">
-    <section v-for="kind in targets" :key="kind" class="storage-target">
-     <h3>{{kind==='primary'?'主存储':'备份存储'}}</h3>
-     <n-form-item label="服务地址 Endpoint"><n-input v-model:value="draft[kind].endpoint" placeholder="http://127.0.0.1:9000" :disabled="busy||!writable"/></n-form-item>
-     <n-form-item label="Bucket"><n-input v-model:value="draft[kind].bucket" :disabled="busy||!writable"/></n-form-item>
-     <n-form-item label="Region"><n-input v-model:value="draft[kind].region" :disabled="busy||!writable"/></n-form-item>
-     <n-checkbox v-if="kind==='backup'" v-model:checked="draft.inherit_credentials" :disabled="busy||!writable" class="page-notice">使用主存储凭据</n-checkbox>
-     <template v-if="kind==='primary'||!draft.inherit_credentials">
-      <n-form-item label="Access Key"><n-input v-model:value="draft[kind].access_key" type="password" :input-props="{autocomplete:'new-password'}" :placeholder="configured(kind,'access')?'已配置 · 留空不修改':'输入新 Access Key'" :disabled="busy||!writable"/></n-form-item>
-      <n-form-item label="Secret Key"><n-input v-model:value="draft[kind].secret_key" type="password" :input-props="{autocomplete:'new-password'}" :placeholder="configured(kind,'secret')?'已配置 · 留空不修改':'输入新 Secret Key'" :disabled="busy||!writable"/></n-form-item>
+    <section v-for="target in targetRows" :key="target.key" class="storage-target">
+     <h3>{{target.label}}</h3>
+     <n-form-item label="服务地址 Endpoint"><n-input v-model:value="draft[target.key].endpoint" placeholder="http://127.0.0.1:9000" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="Bucket"><n-input v-model:value="draft[target.key].bucket" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="Region"><n-input v-model:value="draft[target.key].region" :disabled="busy||!writable"/></n-form-item>
+     <n-checkbox v-if="target.key==='backup'" v-model:checked="draft.inherit_credentials" :disabled="busy||!writable" class="page-notice">使用主存储凭据</n-checkbox>
+     <template v-if="target.key==='primary'||!draft.inherit_credentials">
+      <n-form-item label="Access Key"><n-input v-model:value="draft[target.key].access_key" type="password" :input-props="{autocomplete:'new-password'}" :placeholder="configured(target.key,'access')?'已配置 · 留空不修改':'输入新 Access Key'" :disabled="busy||!writable"/></n-form-item>
+      <n-form-item label="Secret Key"><n-input v-model:value="draft[target.key].secret_key" type="password" :input-props="{autocomplete:'new-password'}" :placeholder="configured(target.key,'secret')?'已配置 · 留空不修改':'输入新 Secret Key'" :disabled="busy||!writable"/></n-form-item>
      </template>
-     <n-form-item label="服务端加密"><n-select v-model:value="draft[kind].encryption" :options="encryptionOptions" :disabled="busy||!writable"/></n-form-item>
-     <n-form-item v-if="draft[kind].encryption==='aws:kms'" label="KMS Key ID"><n-input v-model:value="draft[kind].kms_key_id" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item label="服务端加密"><n-select v-model:value="draft[target.key].encryption" :options="encryptionOptions" :disabled="busy||!writable"/></n-form-item>
+     <n-form-item v-if="draft[target.key].encryption==='aws:kms'" label="KMS Key ID"><n-input v-model:value="draft[target.key].kms_key_id" :disabled="busy||!writable"/></n-form-item>
     </section>
    </div>
    <n-alert v-if="locationChanged" type="warning" class="page-notice">更换已使用的 Endpoint 或 Bucket 前，必须先关闭文件模块、等待在途请求结束，迁移并校验已有文件后再保存新地址。</n-alert>
@@ -51,12 +52,12 @@ onUnmounted(()=>{disposed=true;if(draft.value){for(const k of targets){draft.val
    <p class="muted">凭据加密保存，不返回原始密钥。测试连接使用当前编辑值，要求目标 Bucket 已存在，并写入、读取及清理临时测试对象。</p>
   </template>
   <template v-else-if="section==='policy'">
-   <n-form-item label="文件保留期限（天）"><n-input-number v-model:value="draft.retention_days" :min="365" :max="36500" :precision="0" :disabled="busy||!writable"/></n-form-item>
+   <n-form-item label="文件保留期限（天）"><n-input-number v-model:value="draft!.retention_days" :min="365" :max="36500" :precision="0" :disabled="busy||!writable"/></n-form-item>
    <dl class="detail-grid"><dt>Bucket 版本控制</dt><dd>固定启用</dd><dt>主备存储</dt><dd>固定双副本</dd><dt>完整性校验</dt><dd>SHA-256</dd><dt>通用文件大小上限</dt><dd>10 MiB</dd><dt>财务凭证大小上限</dt><dd>50 MiB</dd><dt>文件类型</dt><dd>PDF、PNG、JPEG、文本（含 CSV）</dd></dl>
    <n-alert type="warning">缩短保留期限会更新主备 Bucket 生命周期策略，可能导致旧对象到期删除。请先确认财务及合规要求。</n-alert>
   </template>
   <template v-else>
-   <n-form-item label="存储健康检查周期（秒）"><n-input-number v-model:value="draft.monitor_interval_seconds" :min="30" :max="3600" :precision="0" :disabled="busy||!writable"/></n-form-item>
+   <n-form-item label="存储健康检查周期（秒）"><n-input-number v-model:value="draft!.monitor_interval_seconds" :min="30" :max="3600" :precision="0" :disabled="busy||!writable"/></n-form-item>
    <n-alert type="info">监控进程在关闭文件模块时待机；启用后每轮读取最新配置并检查主备写入、独立读取及完整性。状态为最近检测结果，不代表刚保存的配置已通过测试。</n-alert>
    <n-button class="page-notice" :disabled="busy||loading" @click="readHealth">刷新监控状态</n-button>
   </template>
