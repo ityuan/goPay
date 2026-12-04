@@ -5,7 +5,6 @@ import (
  "crypto/rsa"
  "encoding/json"
  "net/url"
- "strings"
  "testing"
  "time"
 
@@ -44,7 +43,4 @@ func TestAlipayTransferRequiresRecipientIdentityAndMinimumAmount(t *testing.T) {
  if validTransferOrder(base){t.Fatal("below minimum transfer amount accepted")}
  base.Amount=100;base.AccountType="BANK_CARD"
  if validTransferOrder(base){t.Fatal("unsupported beneficiary type accepted")}
- if strings.Contains(maskTransferForTest(base.Account),"@"){t.Fatal("not used")}
 }
-
-func maskTransferForTest(v string)string{if len(v)<4{return "****"};return v[:2]+"***"}
