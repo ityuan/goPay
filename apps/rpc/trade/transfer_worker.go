@@ -48,6 +48,7 @@ func(rt *Runtime) transferExecutionEnabled(ctx context.Context)(bool,error){
 }
 
 func(rt *Runtime) workTransfer(ctx context.Context)error{
+ if rt.System.Conn==nil{return nil}
  enabled,err:=rt.transferExecutionEnabled(ctx);if err!=nil{return err};if !enabled{return nil}
  return rt.workTransferEvent(ctx,"")
 }
