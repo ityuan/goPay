@@ -125,7 +125,7 @@ func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
   if c["app_id"]==""||c["seller_id"]==""{return nil,errors.New("missing Alipay identity")}
   trusted:=map[string]alipay.TrustedKey{};for id,k:=range v.TrustKeys{pub,e:=provider.PublicPEM(k.PEM);if e!=nil{return nil,e};var until *time.Time;if k.ValidUntil.Valid{t:=k.ValidUntil.Time;until=&t};trusted[id]=alipay.TrustedKey{PublicKey:pub,ValidFrom:k.ValidFrom,ValidUntil:until}}
   var pub *rsa.PublicKey;if len(trusted)==0{pub,e=provider.PublicPEM(c["alipay_public_key"]);if e!=nil{return nil,e};trusted["legacy"]=alipay.TrustedKey{PublicKey:pub}}
-  return alipay.Scan{AppID:c["app_id"],SellerID:c["seller_id"],NotifyURL:v.Callback,PrivateKey:key,AlipayKey:pub,AlipayKeys:trusted,Transport:s.testTransport},nil
+  return alipay.Scan{AppID:c["app_id"],SellerID:c["seller_id"],NotifyURL:v.Callback,TransferSceneName:c["transfer_scene_name"],PrivateKey:key,AlipayKey:pub,AlipayKeys:trusted,Transport:s.testTransport},nil
  case "wechat_api":
   if len(c["api_v3_key"])!=32||c["app_id"]==""||c["mch_id"]==""||c["serial_no"]==""{return nil,errors.New("missing WeChat identity or API v3 key")}
   trusted:=map[string]wechat.TrustedKey{};for id,k:=range v.TrustKeys{pub,e:=provider.PublicPEM(k.PEM);if e!=nil{return nil,e};var until *time.Time;if k.ValidUntil.Valid{t:=k.ValidUntil.Time;until=&t};trusted[id]=wechat.TrustedKey{PublicKey:pub,ValidFrom:k.ValidFrom,ValidUntil:until}}
