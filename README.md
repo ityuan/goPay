@@ -11,6 +11,7 @@
 - [macOS / ServBay 一键调试](docs/servbay-development.md)：`./dev.sh start|stop|status`，直接使用本地 MySQL，无需 Docker 数据库。
 - [项目总体完成度与剩余开发任务清单](docs/PROJECT_STATUS.md)：当前唯一项目进度基线及后续迭代顺序
 - [运行手册](docs/admin-development.md)：数据库、独立账号、密钥、服务启动
+- [系统配置中心 V2](docs/system-config-v2.md)：可选 MinIO、加密配置、保存后按需生效
 - [支付开发与 API](docs/payment-development.md)
 - [架构](docs/architecture.md)
 - [UI 原型实现清单](docs/ui-pages.md)

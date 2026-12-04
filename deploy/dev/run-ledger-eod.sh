@@ -5,4 +5,5 @@ set -a
 . ./.env
 . ./secrets/ledger.db.env
 set +a
+unset GOPAY_CONFIG_ENCRYPTION_KEY
 exec go run ./cmd/ledger-eod "$@"

@@ -2,6 +2,7 @@ package admin
 import(
  "context"
  "fmt"
+ "log"
  "encoding/json"
  "io"
  "mime"
@@ -12,6 +13,7 @@ import(
 
  "github.com/ityuan/goPay/apps/rpc/system"
  "github.com/ityuan/goPay/pkg/rpcwire"
+ "github.com/ityuan/goPay/pkg/storageconfig"
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
@@ -19,6 +21,10 @@ type Route struct{Service,Permission string;Root bool}
 var routes=map[string]Route{
  "health.overview":{"system","system:health:read",false},
  "config.list":{"system","system:config:read",false},
+ "config.storage.get":{"system","system:config:storage:read",false},
+ "config.storage.save":{"system","system:config:storage:write",false},
+ "config.storage.test":{"system","system:config:storage:test",false},
+ "config.storage.status":{"system","system:config:storage:read",false},
  "channel.connection-test":{"channel","channel:write",false},
  "channel.connection-preflight":{"channel","channel:write",false},
  "file.list":{"system","system:file:read",false},
@@ -151,7 +157,7 @@ func ledgerOperatorAction(action string)bool{
 type Gateway struct{
  Clients map[string]rpcwire.Client
  EvidenceStore EvidenceObjectStore
- ClamAVAddress string
+ Storage *StorageManager
  mu sync.Mutex
  loginWindow time.Time
  loginCount int
@@ -199,7 +205,8 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  b,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,256*1024));if e!=nil{respond(w,400,nil,"invalid or oversized body");return}
  var body json.RawMessage
  if e=json.Unmarshal(b,&body);e!=nil||len(body)==0||body[0]!='{'{respond(w,400,nil,"JSON object required");return}
- ctx,cancel:=context.WithTimeout(r.Context(),12*time.Second);defer cancel()
+ timeout:=12*time.Second;if action=="config.storage.test"{timeout=65*time.Second}
+ ctx,cancel:=context.WithTimeout(r.Context(),timeout);defer cancel()
  sys:=g.Clients["system"]
  var out json.RawMessage
  if action=="login"{
@@ -225,6 +232,12 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  }
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
  if action=="health.overview"{respond(w,200,g.healthOverview(ctx),"ok");return}
+ if action=="config.storage.status"{respond(w,200,g.storageStatus(ctx),"ok");return}
+ if action=="config.storage.test"{
+  var q storageconfig.SaveRequest;if e=rpcwire.Decode(body,&q);e!=nil{fail(w,e);return}
+  if e=g.Storage.Test(ctx,q);e!=nil{respond(w,503,nil,"storage test failed; verify endpoint, existing buckets, permissions, credentials and encryption");return}
+  respond(w,200,map[string]string{"status":"READY"},"storage connection verified; settings not saved");return
+ }
  if action=="ledger.settlement-task.create"||action=="ledger.settlement-plan.review"{var payload map[string]json.RawMessage;if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return};actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID));payload["actor_id"]=actor;body,e=json.Marshal(payload);if e!=nil{respond(w,400,nil,"invalid request");return}}
  if route.Service=="trade" && (action=="notify.retry"||action=="payorder.query-upstream"||action=="exception.process"||action=="transfer.process") {
   var payload map[string]json.RawMessage
@@ -270,5 +283,6 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   body,e=json.Marshal(payload);if e!=nil{respond(w,400,nil,"invalid request");return}
  }
  if e=g.Clients[route.Service].Call(ctx,action,body,&out);e!=nil{fail(w,e);return}
+ if action=="config.storage.save"{log.Printf("storage configuration saved actor_id=%d",identity.ID)}
  respond(w,200,out,"ok")
 }

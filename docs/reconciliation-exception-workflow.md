@@ -118,7 +118,7 @@
 - System RPC 校验 JWT、数据库会话、管理员状态和 token_version；Admin Gateway 对每个案件动作重新授权，并按 ledger:reconcile:read/create/manage/approve/evidence 映射权限。
 - 浏览器提交的 actor_id / permissions 会被覆盖；Ledger 操作人 ID 和权限由可信 Gateway 从已验证管理员身份映射。
 - 管理后台提供案件列表/详情、认领、调查备注、提交审批、批准/驳回、解决/重开、审计事件、凭证和日运营报表。
-- 凭证只通过受控 Admin API 上传；文件先经 ClamAV INSTREAM 扫描，只有 CLEAN 才同步写入 S3 主/备对象存储。Ledger 只登记私有 object key、SHA-256、大小、MIME、上传者及 scan_status。
+- 凭证只通过受控 Admin API 上传；通过权限、大小、文件名及内容类型校验后同步写入 S3 主/备对象存储。Ledger 登记私有 object key、SHA-256、大小、MIME 和上传者；系统不提供恶意文件检测。
 - S3 主备端点、bucket、region 和凭据可独立配置；bucket 启用版本控制，并对当前及非当前版本应用配置的保留期限。下载前验证长度和 SHA-256；主对象异常时尝试备份对象。单节点 MinIO 的双 bucket 不是物理隔离备份，生产需使用独立故障域/异地 S3、服务端加密和恢复演练。
 - Migration 016 创建 SLA policy 和 alert outbox。默认最近一次活动 60 分钟预警、24 小时升级；ledger-sla-worker 使用租约、幂等键、HMAC Webhook 和指数退避。未配置 webhook 时事件保留在 outbox。
 - 运营日报按日展示新增、已解决、待审批、超时数量及平均解决时长；实时指标包括待审批、1 小时/24 小时超时和最老未解决时长。

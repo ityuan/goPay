@@ -80,7 +80,7 @@ func TestReconciliationCaseWorkflowMySQL(t *testing.T) {
 	digest:=sha256.Sum256([]byte("test-evidence"))
 	evidence:=map[string]any{"actor_id":maker["actor_id"],"permissions":admin,"case_no":caseNo,
 		"request_key":"evidence_"+suffix,"expected_version":2,"object_key":"reconciliation/"+caseNo+"/proof.pdf",
-		"filename":"proof.pdf","mime_type":"application/pdf","byte_size":int64(128),"sha256":hex.EncodeToString(digest[:]),"scan_status":"CLEAN"}
+		"filename":"proof.pdf","mime_type":"application/pdf","byte_size":int64(128),"sha256":hex.EncodeToString(digest[:])}
 	if _,err=call("ledger.reconcile.case.add-evidence",evidence);err!=nil{t.Fatal("add evidence metadata",err)}
 	evidenceReplay,err:=call("ledger.reconcile.case.add-evidence",evidence)
 	if err!=nil || evidenceReplay.(map[string]any)["idempotent"]!=true { t.Fatal("evidence retry must be idempotent",evidenceReplay,err) }
