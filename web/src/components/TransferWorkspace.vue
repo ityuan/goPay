@@ -95,6 +95,6 @@ async function submit(){if(busy.value)return;busy.value=true;error.value='';try{
  <p>当前密码</p><n-input v-model:value="password" type="password" :disabled="busy"/>
  <p>MFA 验证码 / 恢复码（未启用可留空）</p><n-input v-model:value="factor" :disabled="busy"/>
  <n-alert v-if="error" type="error">{{error}}</n-alert>
- <template #footer><n-space justify="end"><n-button :disabled="busy" @click="action='';password='';factor='';account='';accountName=''">关闭</n-button><n-button :loading="busy" :disabled="!password||action==='create'&&!reason.trim()||action==='beneficiary-create'&&(!beneficiaryRef.trim()||!channelId||!account.trim()||!accountName.trim())" type="primary" @click="submit">确认</n-button></n-space></template>
+ <template #footer><n-space justify="end"><n-button :disabled="busy" @click="action='';password='';factor='';account='';accountName=''">关闭</n-button><n-button :loading="busy" :disabled="!props.admin&&!password||action==='create'&&!reason.trim()||action==='beneficiary-create'&&(!beneficiaryRef.trim()||!channelId||!account.trim()||!accountName.trim())" type="primary" @click="submit">确认</n-button></n-space></template>
 </n-modal>
 </template>
