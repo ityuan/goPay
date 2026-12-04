@@ -32,6 +32,11 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  replay,e:=s.importSettlement(ctx,imp);if e!=nil||replay.(map[string]any)["idempotent"]!=true{t.Fatal("same settlement batch must be idempotent",replay,e)}
  conflictImport:=imp;conflictImport.Lines=append([]SettlementLine(nil),imp.Lines...);conflictImport.Lines[0].Amount++
  if _,e=s.importSettlement(ctx,conflictImport);status.Code(e)!=codes.AlreadyExists{t.Fatal("settlement content conflict accepted",e)}
+ taskRaw,e:=json.Marshal(map[string]any{"batch_no":imp.BatchNo,"actor_id":"admin_ci","reason":"CI matched statement","due_at":time.Now().UTC().Add(-time.Second)});if e!=nil{t.Fatal(e)}
+ if _,e=s.settlementTask(ctx,"ledger.settlement-task.create",taskRaw);e!=nil{t.Fatal("schedule",e)}
+ if _,e=s.settlementTask(ctx,"ledger.settlement-task.create",taskRaw);e!=nil{t.Fatal("schedule replay",e)}
+ if e=s.RunSettlementTask(ctx);e!=nil{t.Fatal("run scheduled settlement",e)}
+ var taskState string;if e=db.QueryRow("SELECT state FROM ledger_settlement_task WHERE batch_no=?",imp.BatchNo).Scan(&taskState);e!=nil||taskState!="SETTLED"{t.Fatal("task state",taskState,e)}
  if _,e=s.postSettlement(ctx,[]byte(`{"batch_no":"S`+suffix+`"}`));e!=nil{t.Fatal(e)}
  rec:=ReconciliationRun{RunNo:"C"+suffix,Source:"provider",ChannelID:cid,StatementDate:now,Lines:[]ReconciliationLine{{EventType:"PAYMENT",ExternalRef:p2.ProviderTradeNo,PayNo:p2.PayNo,Amount:p2.Amount,Currency:p2.Currency},{EventType:"PAYMENT",ExternalRef:"missing"+suffix,PayNo:"missing"+suffix,Amount:100,Currency:"CNY"}}}
  payout:=PayoutPrepare{BatchNo:"MP"+suffix,IdempotencyKey:"payout-idem-"+suffix,MerchantID:mid,Amount:500,Currency:"CNY"}
@@ -51,6 +56,8 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  conflicting:=conf;conflicting.BankReference="OTHER"+suffix
  conflictingRaw,e:=json.Marshal(conflicting);if e!=nil{t.Fatal(e)}
  if _,e=s.confirmPayout(ctx,conflictingRaw);status.Code(e)!=codes.AlreadyExists{t.Fatal("conflicting bank reference accepted",e)}
+ var holdEvents int;if e=db.QueryRow("SELECT COUNT(*) FROM ledger_payout_hold_event WHERE batch_no=?",payout.BatchNo).Scan(&holdEvents);e!=nil||holdEvents!=2{t.Fatal("hold event count",holdEvents,e)}
+ holdRaw,_:=json.Marshal(map[string]string{"batch_no":payout.BatchNo});hold,e:=s.holdQuery(ctx,"ledger.hold.get",holdRaw);if e!=nil||hold.(map[string]any)["hold"].(holdRow).FrozenMinor!=0{t.Fatal("consumed hold",e)}
  rec.Lines=append(rec.Lines,ReconciliationLine{EventType:"PAYOUT",ExternalRef:conf.BankReference,Amount:500,Currency:"CNY"})
  rec.Lines=append(rec.Lines,ReconciliationLine{EventType:"PAYMENT",ExternalRef:p2.ProviderTradeNo,PayNo:p2.PayNo,Amount:p2.Amount,Currency:p2.Currency})
  rv,e:=s.reconcile(ctx,rec);if e!=nil{t.Fatal(e)};if rv.(map[string]any)["status"]!="MISMATCH"||rv.(map[string]any)["matched_lines"]!=uint32(2){t.Fatal(rv)}
