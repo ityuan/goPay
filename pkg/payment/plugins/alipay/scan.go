@@ -48,7 +48,7 @@ func(a Scan) request(ctx context.Context,method string,biz any,notify bool)(json
  if len(response)==0||json.Unmarshal(envelope["sign"],&signature)!=nil{return nil,errors.New("missing signed response")}
  if e=a.verify(response,signature,time.Now());e!=nil{return nil,e}
  var result struct{Code string `json:"code"`}
- if e=json.Unmarshal(response,&result);e!=nil||result.Code!="10000"{return nil,errors.New("Alipay business result not confirmed")}
+ if e=json.Unmarshal(response,&result);e!=nil{return nil,e};if result.Code!="10000"{return nil,fmt.Errorf("Alipay business result not confirmed (code=%q)",result.Code)}
  return response,nil
 }
 func(a Scan) Precreate(ctx context.Context,o contract.ScanOrder)(contract.Result,error){
