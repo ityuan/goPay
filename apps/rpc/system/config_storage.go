@@ -65,12 +65,15 @@ func(s Service) prepareStorage(current storageconfig.Settings,req storageconfig.
 func(s Service) storageGet(ctx context.Context)(any,error){
  cfg,rev,e:=s.loadStorage(ctx);if e!=nil{return nil,e};return storageView(cfg,rev),nil
 }
+func hasStorageCredentials(cfg storageconfig.Settings)bool{
+ return cfg.Primary.AccessKey!=""||cfg.Primary.SecretKey!=""||cfg.Backup.AccessKey!=""||cfg.Backup.SecretKey!=""
+}
 func(s Service) storageSave(ctx context.Context,raw []byte)(any,error){
  var q storageconfig.SaveRequest
  if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e}
  current,rev,e:=s.loadStorage(ctx);if e!=nil{return nil,e}
  if q.Revision!=rev||rev==0{return nil,status.Error(codes.Aborted,"configuration changed; reload before saving")}
- if storageconfig.LocationChanged(current,q.Settings)&&(current.Enabled||current.Primary.AccessKey!=""||current.Primary.SecretKey!=""){
+ if storageconfig.LocationChanged(current,q.Settings)&&(current.Enabled||hasStorageCredentials(current)){
   if current.Enabled||!q.ConfirmLocationChange{return nil,status.Error(codes.FailedPrecondition,"disable storage, drain requests, migrate existing objects and confirm before changing storage location")}
  }
  _,persisted,e:=s.prepareStorage(current,q);if e!=nil{return nil,e}

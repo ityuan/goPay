@@ -23,6 +23,10 @@ func sampleStorage()storageconfig.Settings{
  b:=p;b.Bucket="gopay-backup"
  return storageconfig.Settings{Primary:p,Backup:b,InheritCredentials:true,RetentionDays:2555,MonitorIntervalSeconds:300}
 }
+func TestStorageLocationChangeDetectsBackupOnlyCredentials(t *testing.T){
+ cfg:=storageconfig.Settings{Backup:storageconfig.Target{SecretKey:"backup-only-secret"}}
+ if !hasStorageCredentials(cfg){t.Fatal("backup credentials must protect existing storage location")}
+}
 func TestStorageEncryptionAndMasking(t *testing.T){
  s:=Service{ConfigKey:bytes.Repeat([]byte{7},32)}
  initial:=sampleStorage();q:=storageconfig.SaveRequest{Settings:initial,Revision:1}
