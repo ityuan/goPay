@@ -67,7 +67,8 @@ func (r CreateRequest) validate()error{
  if scene!="NATIVE"&&scene!="APP"&&scene!="H5"&&scene!="JSAPI"{return rpcwire.Bad("invalid payment scene")}
  if p.PaymentMethod=="cashier"&&scene!="NATIVE"||p.PaymentMethod!="alipay"&&p.PaymentMethod!="wechat"&&p.PaymentMethod!="cashier"{return rpcwire.Bad("payment method and scene mismatch")}
  if p.PaymentMethod=="alipay"&&scene=="JSAPI"{return rpcwire.Bad("Alipay JSAPI is not supported")}
- if scene=="JSAPI"&&(p.PaymentMethod!="wechat"||strings.TrimSpace(p.PayerOpenID)==""){return rpcwire.Bad("WeChat JSAPI requires payer openid")}
+ if scene=="JSAPI"&&(p.PaymentMethod!="wechat"||!wechatOpenIDPattern.MatchString(p.PayerOpenID)){return rpcwire.Bad("WeChat JSAPI requires a valid payer openid")}
+ if scene!="JSAPI"&&p.PayerOpenID!=""{return rpcwire.Bad("payer openid is only accepted for WeChat JSAPI")}
  if scene=="H5"&&(p.ReturnURL==""||p.PayerClientIP==""){return rpcwire.Bad("H5 payment requires return url and payer client IP")}
  if scene=="H5"{ip,err:=netip.ParseAddr(p.PayerClientIP);if err!=nil||ip.Zone()!=""{return rpcwire.Bad("invalid payer client IP")}}
  return nil
