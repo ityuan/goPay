@@ -60,6 +60,7 @@ func maskBeneficiaryName(name string)string{
 func validBeneficiary(q BeneficiaryCreateRequest)bool{
  if q.MerchantID==0||q.ChannelID==0||!beneficiaryRefPattern.MatchString(q.BeneficiaryRef)||strings.TrimSpace(q.AccountName)==""||len([]rune(q.AccountName))>64{return false}
  if q.ProviderCode=="alipay"{
+  if len(q.AccountName)>100{return false}
   if q.AccountType=="ALIPAY_USERID"{return alipayUserIDPattern.MatchString(q.Account)}
   if q.AccountType=="ALIPAY_LOGONID"{return len(q.Account)>=6&&len(q.Account)<=100&&!strings.ContainsAny(q.Account," \r\n")}
   return false
