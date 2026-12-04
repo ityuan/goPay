@@ -1,5 +1,5 @@
 package main
-import("context";"flag";"log";"net";"net/http";"time"
+import("os";"flag";"log";"net";"net/http";"time"
  "github.com/ityuan/goPay/apps/api/admin"
  "github.com/ityuan/goPay/pkg/bootstrap"
  "github.com/ityuan/goPay/pkg/rpcwire"
@@ -11,6 +11,8 @@ func main(){
  channel:=flag.String("channel","127.0.0.1:9103","channel RPC")
  trade:=flag.String("trade","127.0.0.1:9104","trade RPC")
  ledger:=flag.String("ledger","127.0.0.1:9105","ledger RPC")
+ storageAddr:=flag.String("system-storage","127.0.0.1:9115","storage runtime RPC")
+ storageKeyPath:=flag.String("storage-runtime-key","./secrets/storage-runtime.key","private runtime RPC key")
  ledgerKeyPath:=flag.String("ledger-key","./secrets/ledger.key","private ledger RPC key")
 
  internal:=flag.String("internal-key","./secrets/internal.key","private RPC key")
@@ -23,8 +25,10 @@ func main(){
  }
  ledgerKey,e:=bootstrap.Key(*ledgerKeyPath);if e!=nil{log.Fatal(e)}
  ledgerClient,e:=rpcwire.Dial(*ledger,ledgerKey);if e!=nil{log.Fatal(e)};defer ledgerClient.Conn.Close();clients["ledger"]=ledgerClient
- evidenceStore,e:=admin.NewS3EvidenceStore(context.Background());if e!=nil{log.Fatal(e)}
+ storageKey,e:=bootstrap.Key(*storageKeyPath);if e!=nil{log.Fatal(e)}
+ storageRPC,e:=rpcwire.Dial(*storageAddr,storageKey);if e!=nil{log.Fatal(e)};defer storageRPC.Conn.Close()
+ storage:=admin.NewStorageManager(storageRPC,os.Getenv("GOPAY_STORAGE_ALLOWED_ENDPOINTS"))
  // Explicit HTTP limits and no request-body logging (credentials).
- s:=http.Server{Addr:*addr,Handler:&admin.Gateway{Clients:clients,EvidenceStore:evidenceStore},ReadHeaderTimeout:5*time.Second,ReadTimeout:90*time.Second,WriteTimeout:90*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16*1024}
+ s:=http.Server{Addr:*addr,Handler:&admin.Gateway{Clients:clients,Storage:storage},ReadHeaderTimeout:5*time.Second,ReadTimeout:90*time.Second,WriteTimeout:90*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16*1024}
  log.Fatal(s.ListenAndServe())
 }

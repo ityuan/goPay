@@ -10,10 +10,10 @@ import (
  "io"
  "net/http"
  "net/url"
- "os"
- "strconv"
  "strings"
  "time"
+
+ "github.com/ityuan/goPay/pkg/storageconfig"
 )
 
 type EvidenceObjectStore interface {
@@ -28,41 +28,26 @@ type s3EvidenceStore struct {
  backupStore *s3EvidenceStore
  client *http.Client
 }
-func envBool(k string)bool{return strings.EqualFold(os.Getenv(k),"true")||os.Getenv(k)=="1"}
-func parseS3Endpoint(raw string,tls bool)(*url.URL,error){
- if raw==""{return nil,errors.New("S3 endpoint is required")}
- if !strings.Contains(raw,"://"){if tls{raw="https://"+raw}else{raw="http://"+raw}}
- u,err:=url.Parse(raw);if err!=nil||u.Host==""||(u.Scheme!="http"&&u.Scheme!="https"){return nil,errors.New("invalid S3 endpoint")}
- return u,nil
-}
-func NewS3EvidenceStore(ctx context.Context)(*s3EvidenceStore,error){
- raw:=strings.TrimSpace(os.Getenv("GOPAY_S3_ENDPOINT"))
- region:=os.Getenv("GOPAY_S3_REGION");if region==""{region="us-east-1"}
- bucket,backupBucket:=os.Getenv("GOPAY_S3_BUCKET"),os.Getenv("GOPAY_S3_BACKUP_BUCKET")
- access,secret:=os.Getenv("GOPAY_S3_ACCESS_KEY"),os.Getenv("GOPAY_S3_SECRET_KEY")
- if bucket==""||backupBucket==""||bucket==backupBucket||access==""||secret==""{return nil,errors.New("primary and backup S3 buckets and credentials are required")}
- tls:=envBool("GOPAY_S3_USE_TLS")
- endpoint,err:=parseS3Endpoint(raw,tls);if err!=nil{return nil,err}
- backupRaw:=strings.TrimSpace(os.Getenv("GOPAY_S3_BACKUP_ENDPOINT"));if backupRaw==""{backupRaw=raw}
- backupEndpoint,err:=parseS3Endpoint(backupRaw,envBool("GOPAY_S3_BACKUP_USE_TLS")||tls);if err!=nil{return nil,err}
- backupRegion:=os.Getenv("GOPAY_S3_BACKUP_REGION");if backupRegion==""{backupRegion=region}
- backupAccess:=os.Getenv("GOPAY_S3_BACKUP_ACCESS_KEY");if backupAccess==""{backupAccess=access}
- backupSecret:=os.Getenv("GOPAY_S3_BACKUP_SECRET_KEY");if backupSecret==""{backupSecret=secret}
- client:=&http.Client{Timeout:90*time.Second}
- encryption:=strings.TrimSpace(os.Getenv("GOPAY_S3_ENCRYPTION"));if encryption==""{encryption="AES256"}
- kmsKey:=strings.TrimSpace(os.Getenv("GOPAY_S3_KMS_KEY_ID"))
- if encryption!="AES256"&&encryption!="aws:kms"{return nil,errors.New("GOPAY_S3_ENCRYPTION must be AES256 or aws:kms")}
- if encryption=="aws:kms"&&kmsKey==""{return nil,errors.New("GOPAY_S3_KMS_KEY_ID is required for aws:kms")}
- backupEncryption:=strings.TrimSpace(os.Getenv("GOPAY_S3_BACKUP_ENCRYPTION"));if backupEncryption==""{backupEncryption=encryption}
- backupKMS:=strings.TrimSpace(os.Getenv("GOPAY_S3_BACKUP_KMS_KEY_ID"));if backupKMS==""&&backupEncryption=="aws:kms"{backupKMS=kmsKey}
- if backupEncryption!="AES256"&&backupEncryption!="aws:kms"{return nil,errors.New("GOPAY_S3_BACKUP_ENCRYPTION must be AES256 or aws:kms")}
- if backupEncryption=="aws:kms"&&backupKMS==""{return nil,errors.New("GOPAY_S3_BACKUP_KMS_KEY_ID is required for aws:kms")}
- s:=&s3EvidenceStore{endpoint:endpoint,region:region,bucket:bucket,access:access,secret:secret,encryption:encryption,kmsKeyID:kmsKey,client:client}
- s.backupStore=&s3EvidenceStore{endpoint:backupEndpoint,region:backupRegion,bucket:backupBucket,access:backupAccess,secret:backupSecret,encryption:backupEncryption,kmsKeyID:backupKMS,client:client}
- retention:=2555
- if v:=os.Getenv("GOPAY_EVIDENCE_RETENTION_DAYS");v!=""{n,e:=strconv.Atoi(v);if e!=nil||n<365||n>36500{return nil,errors.New("evidence retention must be 365..36500 days")};retention=n}
- if err=s.ensureBucket(ctx,bucket,retention);err!=nil{return nil,fmt.Errorf("configure primary S3 bucket: %w",err)}
- if err=s.backupStore.ensureBucket(ctx,backupBucket,retention);err!=nil{return nil,fmt.Errorf("configure backup S3 bucket: %w",err)}
+// Build from the complete runtime snapshot; environment variables are not a
+// fallback for credentials. A preview test never changes bucket policies.
+func newS3EvidenceStore(ctx context.Context,cfg storageconfig.Settings,allowed string,initialize bool)(*s3EvidenceStore,error){
+ if !cfg.Enabled{return nil,ErrStorageDisabled}
+ if err:=cfg.Validate(allowed);err!=nil{return nil,err}
+ cfg=cfg.Effective()
+ transport:=http.DefaultTransport.(*http.Transport).Clone()
+ transport.Proxy=nil
+ client:=&http.Client{Timeout:90*time.Second,Transport:transport,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+ build:=func(t storageconfig.Target)(*s3EvidenceStore,error){
+  origin,err:=storageconfig.Origin(t.Endpoint);if err!=nil{return nil,err}
+  endpoint,err:=url.Parse(origin);if err!=nil{return nil,err}
+  return &s3EvidenceStore{endpoint:endpoint,region:t.Region,bucket:t.Bucket,access:t.AccessKey,secret:t.SecretKey,encryption:t.Encryption,kmsKeyID:t.KMSKeyID,client:client},nil
+ }
+ s,err:=build(cfg.Primary);if err!=nil{return nil,err}
+ s.backupStore,err=build(cfg.Backup);if err!=nil{return nil,err}
+ if initialize{
+  if err=s.ensureBucket(ctx,s.bucket,cfg.RetentionDays);err!=nil{client.CloseIdleConnections();return nil,errors.New("configure primary storage bucket failed")}
+  if err=s.backupStore.ensureBucket(ctx,s.backupStore.bucket,cfg.RetentionDays);err!=nil{client.CloseIdleConnections();return nil,errors.New("configure backup storage bucket failed")}
+ }
  return s,nil
 }
 func hmacSHA(key []byte,data string)[]byte{h:=hmac.New(sha256.New,key);h.Write([]byte(data));return h.Sum(nil)}
@@ -129,7 +114,7 @@ func (s *s3EvidenceStore) verifyObject(ctx context.Context,bucket,key,digest str
 func (s *s3EvidenceStore) Put(ctx context.Context,key,contentType,digest string,size int64,body io.Reader)error{
  raw,err:=hex.DecodeString(digest);if err!=nil||len(raw)!=sha256.Size{return errors.New("invalid evidence digest")}
  hash:=hex.EncodeToString(raw)
- cleanup:=func(cause error)error{_ = s.Delete(context.Background(),key);return cause}
+ cleanup:=func(cause error)error{cleanupCtx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel();_ = s.Delete(cleanupCtx,key);return cause}
  for _,target:=range []*s3EvidenceStore{s,s.backupStore}{
   r,e:=target.signed(ctx,http.MethodPut,target.bucket,key,"",contentType,hash,hash,body,size);if e!=nil{return cleanup(e)}
   if e=target.check(r,200,201);e!=nil{return cleanup(e)}
@@ -162,17 +147,15 @@ func (s *s3EvidenceStore) HealthCheck(ctx context.Context)error{
  payload:=[]byte("gopay-evidence-storage-healthcheck")
  key:=fmt.Sprintf("healthcheck/%d",time.Now().UTC().UnixNano())
  digest:=hexSHA(payload)
- if err:=s.Put(ctx,key,"text/plain",digest,int64(len(payload)),strings.NewReader(string(payload)));err!=nil{return fmt.Errorf("S3 primary/backup write check: %w",err)}
- got,err:=s.Get(ctx,key,digest,int64(len(payload)))
- if err!=nil{_ = s.Delete(context.Background(),key);return fmt.Errorf("S3 primary read check: %w",err)}
- if !strings.EqualFold(hexSHA(got),digest){_ = s.Delete(context.Background(),key);return errors.New("S3 primary healthcheck digest mismatch")}
+ if err:=s.Put(ctx,key,"text/plain",digest,int64(len(payload)),strings.NewReader(string(payload)));err!=nil{return errors.New("primary/backup storage write check failed")}
+ defer func(){cleanup,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel();_ = s.Delete(cleanup,key)}()
  const emptyHash="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
- response,err:=s.backupStore.signed(ctx,http.MethodGet,s.backupStore.bucket,key,"","",emptyHash,"",nil,0)
- if err!=nil{_ = s.Delete(context.Background(),key);return fmt.Errorf("S3 backup restore request: %w",err)}
- if response.StatusCode!=http.StatusOK{response.Body.Close();_ = s.Delete(context.Background(),key);return fmt.Errorf("S3 backup restore returned %s",response.Status)}
- restored,err:=io.ReadAll(io.LimitReader(response.Body,int64(len(payload))+1));response.Body.Close()
- if err!=nil{_ = s.Delete(context.Background(),key);return err}
- if int64(len(restored))!=int64(len(payload))||!strings.EqualFold(hexSHA(restored),digest){_ = s.Delete(context.Background(),key);return errors.New("S3 backup restore integrity mismatch")}
- if err=s.Delete(context.Background(),key);err!=nil{return fmt.Errorf("S3 healthcheck cleanup: %w",err)}
+ for i,target:=range []*s3EvidenceStore{s,s.backupStore}{
+  resp,err:=target.signed(ctx,http.MethodGet,target.bucket,key,"","",emptyHash,"",nil,0)
+  if err!=nil{return fmt.Errorf("storage target %d read check failed",i+1)}
+  data,err:=io.ReadAll(io.LimitReader(resp.Body,int64(len(payload))+1));resp.Body.Close()
+  if err!=nil||resp.StatusCode!=http.StatusOK||int64(len(data))!=int64(len(payload))||!strings.EqualFold(hexSHA(data),digest){return fmt.Errorf("storage target %d integrity/read check failed",i+1)}
+ }
+ if err:=s.Delete(ctx,key);err!=nil{return errors.New("storage healthcheck cleanup failed")}
  return nil
 }
