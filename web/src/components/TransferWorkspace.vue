@@ -75,7 +75,7 @@ async function submit(){if(busy.value)return;busy.value=true;error.value='';try{
 <n-modal :show="!!detail&&!action" preset="card" title="转账申请详情" style="width:min(720px,94vw)" :mask-closable="false" :closable="false">
  <pre v-if="detail" class="response-pre">{{JSON.stringify(detail,null,2)}}</pre>
  <template #footer><n-space justify="end">
-  <n-button v-if="canReview&&detail?.request.state==='REQUESTED'" @click="start('review')">复核并执行</n-button>
+  <n-button v-if="canReview&&detail?.request.state==='REQUESTED'&&Number(detail?.request.beneficiary_id)>0" @click="start('review')">复核并执行</n-button>
   <n-button v-if="canReview&&detail?.request.state==='REQUESTED'" @click="start('reject')">驳回</n-button>
   <n-button v-if="canReview&&detail?.request.state==='REQUESTED'" @click="start('cancel')">取消申请</n-button>
   <n-button @click="detail=null">关闭</n-button>
