@@ -117,3 +117,11 @@ Ledger 集成测试新增：
 - 根因：APP 签名串代码误写成 Go 字符串 `"\\\\n"`，实际签名输入是反斜杠+n 字符，而非换行符；测试按正确换行符验签，故失败。
 - 已修复 `pkg/payment/plugins/wechat/mobile.go`，将四个分隔符改为实际换行转义 `"\\n"`，提交：`005b279168a2702b68de88d01a21e03c14832b2d`。
 - **仍需重新执行 CI（建议 CI #105）**，确认 race tests 和三个 Job 全绿；不能将 CI #104 标记为通过。
+
+
+### CI #105 复验记录（2026-12-04）
+
+- [CI #105](https://github.com/ityuan/goPay/actions/runs/47315767918)，workflow_dispatch，验证提交 `5ffac05c78056f04bd2a9136be841476601b84fa`，结论 **success**，Go / migration-runner / web 三个 Job 均通过。
+- Go build、`go test -race ./...` 均通过；日志确认 Trade、Channel、Ledger、Alipay、WeChat 包测试成功。CI #104 的微信 APP 签名换行符回归失败已通过复验。Web 的 npm ci/test/build 及 MySQL clean install/legacy adoption/partial-schema refusal 均成功。
+- 本次仅确认 CI 验证范围；日志为包级结果，不等同逐个用例或真实渠道资金对账的独立验收。真实商户沙箱、APP/H5/JSAPI 真机、真实 Ledger 对账尚未执行。H5 商户域名白名单、商户及渠道限额、UNKNOWN 告警工单仍待完善。
+- PR #13 保持 Draft、未合并；本次仅追加验收文档，不改变业务代码或生产开关。真实支付闭环及银行出款仍按既定本地验收安排执行。
