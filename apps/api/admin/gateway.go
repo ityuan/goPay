@@ -17,7 +17,9 @@ import(
 )
 type Route struct{Service,Permission string;Root bool}
 var routes=map[string]Route{
+ "health.overview":{"system","system:health:read",false},
  "config.list":{"system","system:config:read",false},
+ "channel.connection-test":{"channel","channel:write",false},
  "file.list":{"system","system:file:read",false},
  "file.upload":{"system","system:file:write",false},
  "file.download":{"system","system:file:read",false},
@@ -67,7 +69,12 @@ var routes=map[string]Route{
  "callback.list":{"trade","trade:read",false},
  "notify.attempts":{"trade","trade:read",false},
  "exception.list":{"trade","trade:read",false},
+ "exception.get":{"trade","trade:read",false},
+ "exception.process":{"trade","trade:exception:manage",false},
  "refund.list":{"trade","trade:read",false},
+ "transfer.list":{"trade","trade:read",false},
+ "transfer.get":{"trade","trade:read",false},
+ "transfer.process":{"trade","trade:transfer:review",false},
  "refund.get":{"trade","trade:read",false},
  "notify.list":{"trade","trade:read",false},
  "notify.retry.history":{"trade","trade:read",false},
@@ -106,6 +113,9 @@ var routes=map[string]Route{
  "ledger.trial-balance.report":{"ledger","ledger:trial-balance:read",false},
  "ledger.adjustment.audit-export":{"ledger","ledger:adjustment:audit-export",false},
  "ledger.balance":{"ledger","ledger:account:read",false},
+ "ledger.hold.list":{"ledger","ledger:payout:read",false},
+ "ledger.hold.get":{"ledger","ledger:payout:read",false},
+ "quota.reservations":{"channel","channel:read",false},
  "ledger.funds.overview":{"ledger","ledger:account:read",false},
  "ledger.journal.list":{"ledger","ledger:journal:read",false},
  "ledger.journal.detail":{"ledger","ledger:journal:read",false},
@@ -113,6 +123,9 @@ var routes=map[string]Route{
  "ledger.settlement.import":{"ledger","ledger:settlement:write",false},
  "ledger.settlement.import-csv":{"ledger","ledger:settlement:write",false},
  "ledger.settlement.post":{"ledger","ledger:settlement:write",false},
+ "ledger.settlement-task.create":{"ledger","ledger:settlement:write",false},
+ "ledger.settlement-task.list":{"ledger","ledger:settlement:read",false},
+ "ledger.settlement-plan.list":{"ledger","ledger:payout:read",false},
  "ledger.settlement.list":{"ledger","ledger:settlement:read",false},
  "ledger.settlement.get":{"ledger","ledger:settlement:read",false},
  "ledger.settlement.lines":{"ledger","ledger:settlement:read",false},
@@ -209,7 +222,9 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   respond(w,200,out,"ok");return
  }
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
- if route.Service=="trade" && (action=="notify.retry"||action=="payorder.query-upstream") {
+ if action=="health.overview"{respond(w,200,g.healthOverview(ctx),"ok");return}
+ if action=="ledger.settlement-task.create"{var payload map[string]json.RawMessage;if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return};actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID));payload["actor_id"]=actor;body,e=json.Marshal(payload);if e!=nil{respond(w,400,nil,"invalid request");return}}
+ if route.Service=="trade" && (action=="notify.retry"||action=="payorder.query-upstream"||action=="exception.process"||action=="transfer.process") {
   var payload map[string]json.RawMessage
   if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
   actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID))

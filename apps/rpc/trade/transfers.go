@@ -1,0 +1,53 @@
+package trade
+import("context";"crypto/sha256";"database/sql";"encoding/json";"strings";"time";"github.com/ityuan/goPay/pkg/auth";"github.com/ityuan/goPay/pkg/rpcwire";"google.golang.org/grpc/codes";"google.golang.org/grpc/status")
+type TransferRequest struct{
+ MerchantID uint64 `json:"merchant_id"`; MerchantTransferNo string `json:"merchant_transfer_no"`; BeneficiaryRef string `json:"beneficiary_ref"`; Amount int64 `json:"amount"`; Currency string `json:"currency"`; Reason string `json:"reason"`; ActorID string `json:"actor_id"`
+}
+type transferRow struct{
+ TransferNo string `json:"transfer_no"`; MerchantID uint64 `json:"merchant_id"`; MerchantTransferNo string `json:"merchant_transfer_no"`; BeneficiaryRef string `json:"beneficiary_ref"`; Amount int64 `json:"amount"`; Currency string `json:"currency"`; Reason string `json:"reason"`; Requester string `json:"requester"`; State string `json:"state"`; Version uint64 `json:"version"`; CreatedAt time.Time `json:"created_at"`; UpdatedAt time.Time `json:"updated_at"`
+}
+const transferCols="transfer_no,merchant_id,merchant_transfer_no,beneficiary_ref,amount,currency,reason,requester,state,version,created_at,updated_at"
+func scanTransfer(row interface{Scan(...any)error})(transferRow,error){var v transferRow;e:=row.Scan(&v.TransferNo,&v.MerchantID,&v.MerchantTransferNo,&v.BeneficiaryRef,&v.Amount,&v.Currency,&v.Reason,&v.Requester,&v.State,&v.Version,&v.CreatedAt,&v.UpdatedAt);return v,e}
+// Intake only. A request is never an instruction to a bank or a ledger hold.
+// No success state exists until an actual executor with verified beneficiary
+// and settlement facts is separately implemented.
+func(s Service) transferCreate(ctx context.Context,raw []byte)(any,error){
+ var q TransferRequest;if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};q.Reason=strings.TrimSpace(q.Reason)
+ if q.MerchantID==0||!orderCode.MatchString(q.MerchantTransferNo)||!orderCode.MatchString(q.BeneficiaryRef)||q.Amount<=0||q.Amount>9007199254740991||q.Currency!="CNY"||q.Reason==""||len(q.Reason)>256||!notifyActorPattern.MatchString(q.ActorID){return nil,rpcwire.Bad("invalid transfer request")}
+ actor:=q.ActorID;q.ActorID="";payload,e:=json.Marshal(q);if e!=nil{return nil,e};hash:=sha256.Sum256(payload);q.ActorID=actor
+ id,e:=auth.Random(18);if e!=nil{return nil,e};no:="T"+id
+ tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
+ // Duplicate merchant reference returns the original only if payload matches.
+ _,e=tx.ExecContext(ctx,"INSERT INTO trade_transfer_request(transfer_no,merchant_id,merchant_transfer_no,request_hash,beneficiary_ref,amount,currency,reason,requester) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE transfer_no=transfer_no",no,q.MerchantID,q.MerchantTransferNo,hash[:],q.BeneficiaryRef,q.Amount,q.Currency,q.Reason,q.ActorID);if e!=nil{return nil,e}
+ var existing []byte;if e=tx.QueryRowContext(ctx,"SELECT request_hash FROM trade_transfer_request WHERE merchant_id=? AND merchant_transfer_no=? FOR UPDATE",q.MerchantID,q.MerchantTransferNo).Scan(&existing);e!=nil{return nil,e};if !equalHash(existing,hash){return nil,status.Error(codes.AlreadyExists,"transfer reference conflict")}
+ v,e:=scanTransfer(tx.QueryRowContext(ctx,"SELECT "+transferCols+" FROM trade_transfer_request WHERE merchant_id=? AND merchant_transfer_no=?",q.MerchantID,q.MerchantTransferNo));if e!=nil{return nil,e};return v,tx.Commit()
+}
+func transferTransition(state,action,requester,actor string)(string,bool){
+ switch action{case "review":if state=="REQUESTED"&&actor!=requester{return "REVIEWED_WAITING_EXECUTOR",true};case "reject":if state=="REQUESTED"&&actor!=requester{return "REJECTED",true};case "cancel":if state=="REQUESTED"||state=="REVIEWED_WAITING_EXECUTOR"{return "CANCELLED",true}};return state,false
+}
+func(s Service) transferProcess(ctx context.Context,raw []byte)(any,error){
+ var q struct{TransferNo string `json:"transfer_no"`;ActorID string `json:"actor_id"`;Action string `json:"action"`;Reason string `json:"reason"`;RequestKey string `json:"request_key"`;Version uint64 `json:"version"`}
+ if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};q.Reason=strings.TrimSpace(q.Reason)
+ if !orderCode.MatchString(q.TransferNo)||len(q.TransferNo)>64||!notifyActorPattern.MatchString(q.ActorID)||!idemCode.MatchString(q.RequestKey)||q.Reason==""||len(q.Reason)>256{return nil,rpcwire.Bad("invalid transfer operation")}
+ tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
+ v,e:=scanTransfer(tx.QueryRowContext(ctx,"SELECT "+transferCols+" FROM trade_transfer_request WHERE transfer_no=? FOR UPDATE",q.TransferNo));if e==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"transfer not found")};if e!=nil{return nil,e}
+ var actor,action,reason,state string;var version uint64
+ e=tx.QueryRowContext(ctx,"SELECT actor_id,action,reason,resulting_state,resulting_version FROM trade_transfer_event WHERE transfer_no=? AND request_key=?",q.TransferNo,q.RequestKey).Scan(&actor,&action,&reason,&state,&version)
+ if e==nil{if actor!=q.ActorID||action!=q.Action||reason!=q.Reason||version!=q.Version+1{return nil,status.Error(codes.AlreadyExists,"transfer operation conflict")};return map[string]any{"state":state,"version":version},tx.Commit()};if e!=sql.ErrNoRows{return nil,e}
+ if v.Version!=q.Version{return nil,status.Error(codes.Aborted,"transfer changed; reload")}
+ next,ok:=transferTransition(v.State,q.Action,v.Requester,q.ActorID);if !ok{return nil,status.Error(codes.FailedPrecondition,"invalid transfer transition or reviewer")}
+ if _,e=tx.ExecContext(ctx,"UPDATE trade_transfer_request SET state=?,version=version+1 WHERE transfer_no=?",next,q.TransferNo);e!=nil{return nil,e}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO trade_transfer_event(transfer_no,request_key,actor_id,action,reason,resulting_state,resulting_version) VALUES(?,?,?,?,?,?,?)",q.TransferNo,q.RequestKey,q.ActorID,q.Action,q.Reason,next,v.Version+1);e!=nil{return nil,e};return map[string]any{"state":next,"version":v.Version+1},tx.Commit()
+}
+func(s Service) transferList(ctx context.Context,raw []byte)(any,error){
+ var q struct{MerchantID uint64 `json:"merchant_id"`;State string `json:"state"`};if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e}
+ if q.State!=""&&q.State!="REQUESTED"&&q.State!="REVIEWED_WAITING_EXECUTOR"&&q.State!="REJECTED"&&q.State!="CANCELLED"{return nil,rpcwire.Bad("invalid transfer state")}
+ rows,e:=s.DB.QueryContext(ctx,"SELECT "+transferCols+" FROM trade_transfer_request WHERE (?=0 OR merchant_id=?) AND (?='' OR state=?) ORDER BY created_at DESC,transfer_no DESC LIMIT 200",q.MerchantID,q.MerchantID,q.State,q.State);if e!=nil{return nil,e};defer rows.Close()
+ out:=[]transferRow{};for rows.Next(){v,e:=scanTransfer(rows);if e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
+}
+func(s Service) transferDetail(ctx context.Context,raw []byte)(any,error){
+ var q struct{TransferNo string `json:"transfer_no"`;MerchantID uint64 `json:"merchant_id"`};if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};if !orderCode.MatchString(q.TransferNo)||len(q.TransferNo)>64{return nil,rpcwire.Bad("invalid transfer")}
+ v,e:=scanTransfer(s.DB.QueryRowContext(ctx,"SELECT "+transferCols+" FROM trade_transfer_request WHERE transfer_no=? AND (?=0 OR merchant_id=?)",q.TransferNo,q.MerchantID,q.MerchantID));if e==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"transfer not found")};if e!=nil{return nil,e}
+ rows,e:=s.DB.QueryContext(ctx,"SELECT actor_id,action,reason,resulting_state,created_at FROM trade_transfer_event WHERE transfer_no=? ORDER BY id DESC LIMIT 200",v.TransferNo);if e!=nil{return nil,e};defer rows.Close()
+ events:=[]map[string]any{};for rows.Next(){var actor,action,reason,state string;var at time.Time;if e=rows.Scan(&actor,&action,&reason,&state,&at);e!=nil{return nil,e};events=append(events,map[string]any{"actor_id":actor,"action":action,"reason":reason,"state":state,"created_at":at})};return map[string]any{"request":v,"events":events},rows.Err()
+}

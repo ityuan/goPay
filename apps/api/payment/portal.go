@@ -9,6 +9,11 @@ import(
  "strings"
  "time"
  "github.com/ityuan/goPay/apps/rpc/merchant"
+ "github.com/ityuan/goPay/apps/rpc/trade"
+ "github.com/ityuan/goPay/pkg/rpcwire"
+ "crypto/sha256"
+ "encoding/hex"
+ "fmt"
 )
 func(g Gateway) portal(w http.ResponseWriter,r *http.Request){
  if r.Method!="POST"||r.URL.RawQuery!=""||r.URL.EscapedPath()!=r.URL.Path{write(w,404,nil,"not found");return}
@@ -22,13 +27,36 @@ func(g Gateway) portal(w http.ResponseWriter,r *http.Request){
  token,ok:=strings.CutPrefix(header(r,"Authorization"),"Bearer ");if !ok||len(token)!=43{write(w,401,nil,"merchant session required");return}
  tokenRaw,_:=json.Marshal(token)
  switch action{
- case "authorize","logout","password","users","user.save","credentials","credential.create","credential.revoke":
+ case "mfa.status","mfa.begin","mfa.confirm","mfa.disable","authorize","logout","password","users","user.save","credentials","credential.create","credential.revoke":
   args["token"]=tokenRaw
   if e=g.Merchant.Call(ctx,"portal."+action,args,&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return
  }
  var who merchant.PortalIdentity
  if e=g.Merchant.Call(ctx,"portal.authorize",map[string]string{"token":token},&who);e!=nil{fail(w,e);return}
  if who.MerchantID==0{write(w,401,nil,"merchant session required");return}
+ if action=="transfer.create"{
+  var q struct{MerchantTransferNo string `json:"merchant_transfer_no"`;BeneficiaryRef string `json:"beneficiary_ref"`;Amount int64 `json:"amount"`;Currency string `json:"currency"`;Reason string `json:"reason"`;Password string `json:"password"`;Factor string `json:"factor"`}
+  if e=rpcwire.Decode(b,&q);e!=nil{fail(w,e);return};if !who.Allows("transfers:write"){write(w,403,nil,"transfer write scope required");return}
+  var confirmed merchant.PortalIdentity;if e=g.Merchant.Call(ctx,"portal.reauthenticate",map[string]string{"token":token,"password":q.Password,"factor":q.Factor},&confirmed);e!=nil{fail(w,e);return}
+  if confirmed.ID!=who.ID||confirmed.MerchantID!=who.MerchantID||!confirmed.Allows("transfers:write"){write(w,403,nil,"transfer scope required");return}
+  if e=g.Trade.Call(ctx,"transfer.create",trade.TransferRequest{MerchantID:confirmed.MerchantID,MerchantTransferNo:q.MerchantTransferNo,BeneficiaryRef:q.BeneficiaryRef,Amount:q.Amount,Currency:q.Currency,Reason:q.Reason,ActorID:fmt.Sprintf("merchant_%d",confirmed.ID)},&out);e!=nil{fail(w,e);return};write(w,200,out,"request recorded; not executed");return
+ }
+ if action=="transfers"||action=="transfer-detail"{
+  if !who.Allows("transfers:read"){write(w,403,nil,"transfer scope denied");return}
+  rpc:="transfer.list";if action=="transfer-detail"{rpc="transfer.get";if len(args)!=1||args["transfer_no"]==nil{write(w,400,nil,"invalid detail");return}}else{for k:=range args{if k!="state"{write(w,400,nil,"unsupported filter");return}}}
+  mid,_:=json.Marshal(who.MerchantID);args["merchant_id"]=mid
+  if e=g.Trade.Call(ctx,rpc,args,&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return
+ }
+ if action=="refund.create"{
+  var q struct{MerchantOrderNo string `json:"merchant_order_no"`;MerchantRefundNo string `json:"merchant_refund_no"`;Amount int64 `json:"amount"`;Reason string `json:"reason"`;Password string `json:"password"`;Factor string `json:"factor"`}
+  if e=rpcwire.Decode(b,&q);e!=nil{fail(w,e);return};if !who.Allows("refunds:write"){write(w,403,nil,"refund write scope required");return}
+  var confirmed merchant.PortalIdentity;if e=g.Merchant.Call(ctx,"portal.reauthenticate",map[string]string{"token":token,"password":q.Password,"factor":q.Factor},&confirmed);e!=nil{fail(w,e);return}
+  if confirmed.MerchantID!=who.MerchantID||confirmed.ID!=who.ID||!confirmed.Allows("refunds:write"){write(w,403,nil,"refund write scope required");return}
+  // Same stable key as HMAC UI, preserving original refund-number idempotency.
+  hash:=sha256.Sum256([]byte(strings.ToLower(q.MerchantRefundNo)));idem:="rf_"+hex.EncodeToString(hash[:])
+  if e=g.Trade.Call(ctx,"refund.create",trade.CreateRefundRequest{MerchantID:confirmed.MerchantID,IdempotencyKey:idem,MerchantOrderNo:q.MerchantOrderNo,MerchantRefundNo:q.MerchantRefundNo,Amount:q.Amount,Reason:q.Reason},&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return
+ }
+ if !who.Allows(portalScope(action)){write(w,403,nil,"merchant scope denied");return}
  if action=="payment-detail"||action=="refund-detail"{
   var field,rpc string;if action=="payment-detail"{field="order_no";rpc="open.query"}else{field="merchant_refund_no";rpc="refund.query"}
   if len(args)!=1||args[field]==nil{write(w,400,nil,"invalid query");return};mid,_:=json.Marshal(who.MerchantID);args["merchant_id"]=mid

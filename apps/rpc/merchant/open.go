@@ -4,6 +4,7 @@ import(
  "crypto/sha256"
  "database/sql"
  "errors"
+ "encoding/json"
  "time"
 
  "github.com/go-sql-driver/mysql"
@@ -21,9 +22,10 @@ func(s Service) authenticate(ctx context.Context,raw []byte)(any,error){
  deny:=status.Error(codes.Unauthenticated,"invalid or expired API authentication")
  if e:=r.Validate(now);e!=nil{return nil,deny}
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
- var id,mid uint64;var encrypted string
- e=tx.QueryRowContext(ctx,"SELECT c.id,c.merchant_id,c.secret_cipher FROM merchant_api_credential c JOIN merchant m ON m.id=c.merchant_id LEFT JOIN merchant_credential_policy p ON p.credential_id=c.id WHERE (p.expires_at IS NULL OR p.expires_at>UTC_TIMESTAMP(6)) AND c.api_key=? AND BINARY c.api_key=BINARY ? AND c.status=1 AND m.status=1 FOR UPDATE",r.APIKey,r.APIKey).Scan(&id,&mid,&encrypted)
+ var id,mid uint64;var encrypted string;var networks []byte
+ e=tx.QueryRowContext(ctx,"SELECT c.id,c.merchant_id,c.secret_cipher,COALESCE(n.prefixes,JSON_ARRAY()) FROM merchant_api_credential c JOIN merchant m ON m.id=c.merchant_id LEFT JOIN merchant_credential_policy p ON p.credential_id=c.id LEFT JOIN merchant_credential_network n ON n.credential_id=c.id WHERE (p.expires_at IS NULL OR p.expires_at>UTC_TIMESTAMP(6)) AND c.api_key=? AND BINARY c.api_key=BINARY ? AND c.status=1 AND m.status=1 FOR UPDATE",r.APIKey,r.APIKey).Scan(&id,&mid,&encrypted,&networks)
  if errors.Is(e,sql.ErrNoRows){return nil,deny};if e!=nil{return nil,e}
+ var prefixes []string;if e=json.Unmarshal(networks,&prefixes);e!=nil{return nil,e};if !allowsSource(prefixes,r.SourceIP){return nil,deny}
  key,e:=secret.Open(s.Key,encrypted,[]byte(r.APIKey));if e!=nil{return nil,e}
  defer clear(key)
  if !r.Verify(key){return nil,deny}

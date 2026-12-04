@@ -14,7 +14,7 @@ import (
  "google.golang.org/grpc/status"
 )
 var usernamePattern=regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,64}$`)
-var Permissions=[]string{"system:config:read","system:config:write","system:file:read","system:file:write","system:admin:read","system:admin:write","system:role:read","system:role:write","merchant:read","merchant:write","merchant:credential:write","channel:read","channel:write","trade:read","trade:query","trade:notify:retry","ledger:reconcile:read","ledger:reconcile:create","ledger:reconcile:manage","ledger:reconcile:approve","ledger:reconcile:evidence","ledger:adjustment:read","ledger:adjustment:create","ledger:adjustment:approve","ledger:adjustment:post","ledger:account:read","ledger:journal:read","ledger:settlement:read","ledger:settlement:write","ledger:reconcile:run","ledger:payout:read","ledger:payout:prepare","ledger:payout:confirm","ledger:payout:fail"}
+var Permissions=[]string{"system:health:read","system:config:read","system:config:write","system:file:read","system:file:write","system:admin:read","system:admin:write","system:role:read","system:role:write","merchant:read","merchant:write","merchant:credential:write","channel:read","channel:write","trade:read","trade:query","trade:exception:manage","trade:transfer:review","trade:notify:retry","ledger:reconcile:read","ledger:reconcile:create","ledger:reconcile:manage","ledger:reconcile:approve","ledger:reconcile:evidence","ledger:adjustment:read","ledger:adjustment:create","ledger:adjustment:approve","ledger:adjustment:post","ledger:account:read","ledger:journal:read","ledger:settlement:read","ledger:settlement:write","ledger:reconcile:run","ledger:payout:read","ledger:payout:prepare","ledger:payout:confirm","ledger:payout:fail"}
 type Service struct{DB *sql.DB; JWTKey []byte}
 type Identity struct{ID uint64 `json:"id"`; Username string `json:"username"`; Root bool `json:"root"`; Permissions []string `json:"permissions"`}
 type account struct{ID,Version uint64; Username,Hash string; Role sql.NullInt64; Root bool; Status int; Failed int; Locked sql.NullTime}
@@ -78,7 +78,8 @@ func (s Service) authorize(ctx context.Context,token string)(Identity,auth.Claim
  i,e:=s.identity(ctx,s.DB,a);return i,c,e
 }
 func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
- switch c.Action {
+ switch c.Action{
+ case "health.ready":if e:=s.DB.PingContext(ctx);e!=nil{return nil,status.Error(codes.Unavailable,"database unavailable")};return map[string]string{"status":"READY"},nil
  case "login":return s.login(ctx,c.Body)
  case "mfa.status","mfa.begin","mfa.confirm","mfa.disable":return s.manageMFA(ctx,c.Action,c.Body)
  case "authorize","logout":

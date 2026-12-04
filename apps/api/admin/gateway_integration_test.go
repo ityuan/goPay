@@ -143,14 +143,29 @@ func TestAdminRPCMySQL(t *testing.T){
  var owner struct{Token string `json:"token"`;Identity merchant.PortalIdentity `json:"identity"`}
  if e=mc.Call(ctx,"portal.login",map[string]string{"merchant_code":"CI_MERCHANT","username":"ci_owner","password":"ci-owner-password-123"},&owner);e!=nil||owner.Identity.MerchantID!=mid||owner.Identity.Role!="OWNER"||owner.Token==""{t.Fatal("owner login failed",e)}
  var out json.RawMessage
- if e=mc.Call(ctx,"portal.user.save",map[string]any{"token":owner.Token,"password":"ci-owner-password-123","new_password":"ci-sub-password-123","username":"ci_sub","status":1},&out);e!=nil{t.Fatal(e)}
+ if e=mc.Call(ctx,"portal.user.save",map[string]any{"token":owner.Token,"password":"ci-owner-password-123","new_password":"ci-sub-password-123","username":"ci_sub","status":1,"scopes":[]string{"orders:read"}},&out);e!=nil{t.Fatal(e)}
  var sub struct{Token string `json:"token"`;Identity merchant.PortalIdentity `json:"identity"`}
  if e=mc.Call(ctx,"portal.login",map[string]string{"merchant_code":"CI_MERCHANT","username":"ci_sub","password":"ci-sub-password-123"},&sub);e!=nil||sub.Identity.Role!="READER"{t.Fatal("subaccount login",e)}
+ if !sub.Identity.Allows("orders:read")||sub.Identity.Allows("funds:read")||sub.Identity.Allows("refunds:write"){t.Fatal("subaccount scope isolation")}
+ call(reader,"health.overview",struct{}{},403)
+ call(token,"health.overview",struct{}{},200)
  if e=mc.Call(ctx,"portal.credential.create",map[string]any{"token":sub.Token,"password":"ci-sub-password-123","name":"no"},&out);e==nil{t.Fatal("reader created credential")}
  if e=mc.Call(ctx,"portal.user.save",map[string]any{"token":owner.Token,"password":"ci-owner-password-123","id":sub.Identity.ID,"username":"ci_sub","status":0},&out);e!=nil{t.Fatal("disable reader",e)}
  if e=mc.Call(ctx,"portal.authorize",map[string]string{"token":sub.Token},&out);e==nil{t.Fatal("revoked reader session accepted")}
  call(token,"portal.admin.owner.save",map[string]any{"merchant_id":mid,"username":"ci_owner","password":"ci-owner-password-new-123"},200)
  if e=mc.Call(ctx,"portal.authorize",map[string]string{"token":owner.Token},&out);e==nil{t.Fatal("owner session not revoked after reset")}
+ if e=mc.Call(ctx,"portal.login",map[string]string{"merchant_code":"CI_MERCHANT","username":"ci_owner","password":"ci-owner-password-new-123"},&owner);e!=nil{t.Fatal(e)}
+ var menroll struct{Secret string `json:"secret"`}
+ if e=mc.Call(ctx,"portal.mfa.begin",map[string]string{"token":owner.Token,"password":"ci-owner-password-new-123"},&menroll);e!=nil{t.Fatal(e)}
+ mkey,e:=base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(menroll.Secret);if e!=nil{t.Fatal(e)}
+ var mcounter [8]byte;binary.BigEndian.PutUint64(mcounter[:],uint64(time.Now().Unix()/30));mmac:=hmac.New(sha1.New,mkey);mmac.Write(mcounter[:]);msum:=mmac.Sum(nil);moff:=int(msum[len(msum)-1]&15);motp:=fmt.Sprintf("%06d",(binary.BigEndian.Uint32(msum[moff:moff+4])&0x7fffffff)%1000000)
+ var mrecovery struct{Recovery []string `json:"recovery_codes"`}
+ if e=mc.Call(ctx,"portal.mfa.confirm",map[string]string{"token":owner.Token,"password":"ci-owner-password-new-123","factor":motp},&mrecovery);e!=nil||len(mrecovery.Recovery)!=8{t.Fatal("merchant MFA enrollment failed",e)}
+ if e=mc.Call(ctx,"portal.authorize",map[string]string{"token":owner.Token},&out);e==nil{t.Fatal("merchant enrollment did not revoke session")}
+ mlogin:=map[string]string{"merchant_code":"CI_MERCHANT","username":"ci_owner","password":"ci-owner-password-new-123","factor":motp}
+ if e=mc.Call(ctx,"portal.login",mlogin,&owner);e==nil{t.Fatal("merchant MFA replay accepted")}
+ mlogin["factor"]=mrecovery.Recovery[0];if e=mc.Call(ctx,"portal.login",mlogin,&owner);e!=nil{t.Fatal("merchant recovery login",e)}
+ if e=mc.Call(ctx,"portal.login",mlogin,&owner);e==nil{t.Fatal("merchant recovery replay accepted")}
  // Enable MFA on a delegated test account. The enrollment code is computed
  // from its test secret; never print recovery credentials.
  var enrollment struct{Secret string `json:"secret"`}

@@ -77,6 +77,7 @@ func proRata(part,total,feeTotal int64)int64{
 func randomNo(prefix string)(string,error){v,e:=auth.Random(18);return prefix+v,e}
 func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
+ case "health.ready":if e:=s.DB.PingContext(ctx);e!=nil{return nil,status.Error(codes.Unavailable,"database unavailable")};return map[string]string{"status":"READY"},nil
  case "ledger.post-payment":var v PaymentPost;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.postPayment(ctx,v)
  case "ledger.post-refund":var v RefundPost;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.postRefund(ctx,v)
  case "ledger.balance":return s.balance(ctx,c.Body)
@@ -91,6 +92,8 @@ func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
   lines,e:=parseSettlementCSV(v.CSVContent);if e!=nil{return nil,e}
   return s.importSettlement(ctx,SettlementImport{BatchNo:v.BatchNo,ChannelID:v.ChannelID,Currency:v.Currency,StatementDate:v.StatementDate,Lines:lines})
  case "ledger.settlement.post":return s.postSettlement(ctx,c.Body)
+ case "ledger.settlement-task.create","ledger.settlement-task.list":return s.settlementTask(ctx,c.Action,c.Body)
+ case "ledger.settlement-plan.list":return s.settlementPlanList(ctx,c.Body)
  case "ledger.settlement.list":return s.settlementList(ctx,c.Body)
  case "ledger.settlement.get":return s.settlementDetail(ctx,c.Body)
  case "ledger.settlement.lines":return s.settlementLines(ctx,c.Body)
@@ -100,6 +103,7 @@ func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "ledger.accounting-period.create", "ledger.accounting-period.close", "ledger.accounting-period.reopen", "ledger.trial-balance.snapshot", "ledger.trial-balance.report", "ledger.adjustment.audit-export": return s.handleFinancialControl(ctx,c.Action,c.Body)
  case "ledger.adjustment.create", "ledger.adjustment.list", "ledger.adjustment.report", "ledger.adjustment.accounts", "ledger.adjustment.get", "ledger.adjustment.update", "ledger.adjustment.submit", "ledger.adjustment.approve", "ledger.adjustment.reject", "ledger.adjustment.cancel", "ledger.adjustment.post": return s.handleAdjustment(ctx,c.Action,c.Body)
  case "ledger.reconcile.case.create-from-item", "ledger.reconcile.case.list", "ledger.reconcile.case.metrics", "ledger.reconcile.case.report", "ledger.reconcile.case.get", "ledger.reconcile.case.assign", "ledger.reconcile.case.add-note", "ledger.reconcile.case.submit-approval", "ledger.reconcile.case.approve", "ledger.reconcile.case.reject", "ledger.reconcile.case.resolve", "ledger.reconcile.case.reopen", "ledger.reconcile.case.add-evidence", "ledger.reconcile.case.events", "ledger.reconcile.case.evidence": return s.handleReconciliationCase(ctx,c.Action,c.Body)
+ case "ledger.hold.list","ledger.hold.get":return s.holdQuery(ctx,c.Action,c.Body)
  case "ledger.merchant-payout.prepare":return s.preparePayout(ctx,c.Body)
  case "ledger.merchant-payout.confirm":return s.confirmPayout(ctx,c.Body)
  case "ledger.merchant-payout.fail":return s.failPayout(ctx,c.Body)
@@ -236,6 +240,7 @@ func(s Service) preparePayout(ctx context.Context,raw []byte)(any,error){
  available:=credit-debit
  if available<0||reserved>available||v.Amount>available-reserved{return nil,status.Error(codes.FailedPrecondition,"insufficient merchant payable balance")}
  if _,e=tx.Exec("INSERT INTO ledger_merchant_payout_batch(batch_no,idempotency_key,merchant_id,amount,currency,state) VALUES(?,?,?,?,?,'PREPARED')",v.BatchNo,v.IdempotencyKey,v.MerchantID,v.Amount,v.Currency);e!=nil{return nil,e}
+ if e=appendHold(ctx,tx,v.BatchNo,"RESERVED",v.Amount);e!=nil{return nil,e}
  return map[string]string{"status":"PREPARED","batch_no":v.BatchNo},tx.Commit()
 }
 func(s Service) confirmPayout(ctx context.Context,raw []byte)(any,error){
@@ -259,15 +264,18 @@ if state=="PAID"{
  exists,e:=s.existing(tx,idem,"merchant.payout",v.BatchNo,"",v.BankReference,currency,mid,0,amount,0);if e!=nil{return nil,e}
  if !exists{if _,e=s.journal(tx,idem,"merchant.payout",v.BatchNo,"",mid,v.BankReference,currency,0,amount,0,paidAt,[]entry{{merchant,"DEBIT",amount},{bank,"CREDIT",amount}});e!=nil{return nil,e}}
  if _,e=tx.Exec("UPDATE ledger_merchant_payout_batch SET state='PAID',bank_reference=?,paid_at=? WHERE batch_no=? AND state='PREPARED'",v.BankReference,paidAt,v.BatchNo);e!=nil{return nil,e}
+ if e=appendHold(ctx,tx,v.BatchNo,"CONSUMED",amount);e!=nil{return nil,e}
  return map[string]string{"status":"PAID"},tx.Commit()
 }
 func(s Service) failPayout(ctx context.Context,raw []byte)(any,error){
  var v struct{BatchNo string `json:"batch_no"`;Reason string `json:"reason"`}
  if e:=rpcwire.Decode(raw,&v);e!=nil{return nil,e}
  if !code.MatchString(v.BatchNo)||len(v.Reason)>256{return nil,rpcwire.Bad("invalid payout failure")}
- res,e:=s.DB.ExecContext(ctx,"UPDATE ledger_merchant_payout_batch SET state='FAILED',last_error=? WHERE batch_no=? AND state='PREPARED'",v.Reason,v.BatchNo);if e!=nil{return nil,e}
- n,e:=res.RowsAffected();if e!=nil{return nil,e};if n!=1{return nil,status.Error(codes.FailedPrecondition,"payout is not prepared")}
- return map[string]string{"status":"FAILED"},nil
+ tx,e:=s.DB.BeginTx(ctx,nil);if e!=nil{return nil,e};defer tx.Rollback()
+ var amount int64;var state string;if e=tx.QueryRowContext(ctx,"SELECT amount,state FROM ledger_merchant_payout_batch WHERE batch_no=? FOR UPDATE",v.BatchNo).Scan(&amount,&state);e!=nil{return nil,e}
+ if state!="PREPARED"{return nil,status.Error(codes.FailedPrecondition,"payout is not prepared")}
+ if _,e=tx.ExecContext(ctx,"UPDATE ledger_merchant_payout_batch SET state='FAILED',last_error=? WHERE batch_no=?",v.Reason,v.BatchNo);e!=nil{return nil,e}
+ if e=appendHold(ctx,tx,v.BatchNo,"RELEASED",amount);e!=nil{return nil,e};return map[string]string{"status":"FAILED"},tx.Commit()
 }
 func(s Service) listPayouts(ctx context.Context,raw []byte)(any,error){
  var q struct{MerchantID uint64 `json:"merchant_id"`}
