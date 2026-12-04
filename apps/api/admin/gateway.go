@@ -151,7 +151,6 @@ func ledgerOperatorAction(action string)bool{
 type Gateway struct{
  Clients map[string]rpcwire.Client
  EvidenceStore EvidenceObjectStore
- ClamAVAddress string
  mu sync.Mutex
  loginWindow time.Time
  loginCount int

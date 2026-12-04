@@ -4,7 +4,7 @@ import (
  "bytes"
  "context"
  "io"
- "net"
+
  "net/http"
  "net/http/httptest"
  "net/url"
@@ -12,7 +12,7 @@ import (
  "strings"
  "sync"
  "testing"
- "time"
+
 )
 
 func TestS3EvidenceReplicationAndBackupFailover(t *testing.T){
@@ -51,22 +51,6 @@ func TestS3EvidenceReplicationAndBackupFailover(t *testing.T){
  if err=s.Delete(context.Background(),"reconciliation/CASE1/object");err!=nil{t.Fatal(err)}
 }
 func mustURL(t *testing.T,raw string)*url.URL{t.Helper();u,e:=url.Parse(raw);if e!=nil{t.Fatal(e)};return u}
-func TestClamAVInstreamProtocol(t *testing.T){
- for _,reply:=range []string{"stream: OK\n","stream: Eicar-Test-Signature FOUND\n"}{
-  ln,err:=net.Listen("tcp","127.0.0.1:0");if err!=nil{t.Fatal(err)}
-  go func(){
-   conn,e:=ln.Accept();if e!=nil{return};defer conn.Close()
-   header:=make([]byte,10);if _,e=io.ReadFull(conn,header);e!=nil{return}
-   for{var size [4]byte;if _,e=io.ReadFull(conn,size[:]);e!=nil{return};n:=int(size[0])<<24|int(size[1])<<16|int(size[2])<<8|int(size[3]);if n==0{break};if _,e=io.CopyN(io.Discard,conn,int64(n));e!=nil{return}}
-   io.WriteString(conn,reply)
-  }()
-  ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second)
-  err=scanClamAV(ctx,ln.Addr().String(),bytes.NewReader([]byte("evidence")));cancel();ln.Close()
-  if strings.Contains(reply,"FOUND")&&err==nil{t.Fatal("malware result accepted")}
-  if strings.Contains(reply,"OK")&&err!=nil{t.Fatal("clean result rejected",err)}
- }
-}
-
 func TestS3PutSignsServerSideEncryptionHeaders(t *testing.T){
  data:=[]byte("kms-protected-evidence")
  digest:=hexSHA(data)
@@ -86,11 +70,3 @@ func TestS3PutSignsServerSideEncryptionHeaders(t *testing.T){
  if err:=s.Put(context.Background(),"evidence/object","application/pdf",digest,int64(len(data)),bytes.NewReader(data));err!=nil{t.Fatal(err)}
 }
 
-func TestClamAVVersionDatabaseTimestamp(t *testing.T){
- ln,err:=net.Listen("tcp","127.0.0.1:0");if err!=nil{t.Fatal(err)};defer ln.Close()
- updated:=time.Now().UTC().Truncate(time.Second)
- go func(){conn,e:=ln.Accept();if e!=nil{return};defer conn.Close();buf:=make([]byte,8);_,_=conn.Read(buf);_,_=io.WriteString(conn,"ClamAV 1.4.1/27405/"+updated.Format("Mon Jan _2 15:04:05 2006")+"\n")}()
- ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
- version,got,err:=ClamAVVersion(ctx,ln.Addr().String());if err!=nil{t.Fatal(err)}
- if !strings.HasPrefix(version,"ClamAV 1.4.1/")||!got.Equal(updated){t.Fatalf("unexpected ClamAV version response: %s %s",version,got)}
-}

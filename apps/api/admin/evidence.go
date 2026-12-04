@@ -56,6 +56,7 @@ func (g *Gateway) uploadEvidence(w http.ResponseWriter,r *http.Request){
  if g.EvidenceStore==nil{respond(w,503,nil,"S3 evidence storage is not configured");return}
  r.Body=http.MaxBytesReader(w,r.Body,maxEvidenceBytes+(1<<20))
  if err=r.ParseMultipartForm(1<<20);err!=nil{respond(w,400,nil,"invalid or oversized multipart upload");return}
+ defer r.MultipartForm.RemoveAll()
  caseNo:=r.FormValue("case_no")
  version,err:=strconv.ParseUint(r.FormValue("expected_version"),10,64)
  if !evidenceCaseNo.MatchString(caseNo)||err!=nil||version==0{respond(w,400,nil,"case number and expected version required");return}
@@ -69,10 +70,6 @@ func (g *Gateway) uploadEvidence(w http.ResponseWriter,r *http.Request){
  allowed:=map[string]bool{"application/pdf":true,"image/png":true,"image/jpeg":true,"text/plain; charset=utf-8":true,"text/csv; charset=utf-8":true}
  if !allowed[detected]{respond(w,415,nil,"unsupported evidence content type");return}
  if _,err=file.Seek(0,io.SeekStart);err!=nil{respond(w,500,nil,"unable to rewind evidence");return}
- scanCtx,scanCancel:=context.WithTimeout(r.Context(),35*time.Second)
- err=scanClamAV(scanCtx,g.ClamAVAddress,file);scanCancel()
- if err!=nil{respond(w,422,nil,"evidence failed malware scanning or scanner is unavailable");return}
- if _,err=file.Seek(0,io.SeekStart);err!=nil{respond(w,500,nil,"unable to rewind evidence");return}
  random,err:=auth.Random(24);if err!=nil{respond(w,500,nil,"unable to allocate evidence key");return}
  objectKey:=filepath.ToSlash(filepath.Join("reconciliation",caseNo,random))
  mimeType:=strings.Split(detected,";")[0]
@@ -84,12 +81,12 @@ func (g *Gateway) uploadEvidence(w http.ResponseWriter,r *http.Request){
  if filename=="."||filename==string(filepath.Separator)||len(filename)>255{_ = g.EvidenceStore.Delete(context.Background(),objectKey);respond(w,400,nil,"invalid filename");return}
  payload:=operatorPayload(identity);payload["case_no"]=caseNo;payload["expected_version"]=version
  payload["request_key"]="upload_"+random;payload["object_key"]=objectKey;payload["filename"]=filename
- payload["mime_type"]=mimeType;payload["byte_size"]=n;payload["sha256"]=sha;payload["scan_status"]="CLEAN"
+ payload["mime_type"]=mimeType;payload["byte_size"]=n;payload["sha256"]=sha;
  body,_:=json.Marshal(payload)
  ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second);defer cancel()
  var out json.RawMessage
  if err=g.Clients["ledger"].Call(ctx,"ledger.reconcile.case.add-evidence",body,&out);err!=nil{_ = g.EvidenceStore.Delete(context.Background(),objectKey);fail(w,err);return}
- respond(w,201,out,"uploaded and malware scanned")
+ respond(w,201,out,"uploaded")
 }
 func (g *Gateway) downloadEvidence(w http.ResponseWriter,r *http.Request){
  if r.Method!=http.MethodGet{respond(w,405,nil,"method not allowed");return}
@@ -100,17 +97,16 @@ func (g *Gateway) downloadEvidence(w http.ResponseWriter,r *http.Request){
  payload:=operatorPayload(identity);payload["case_no"]=caseNo
  body,_:=json.Marshal(payload)
  ctx,cancel:=context.WithTimeout(r.Context(),10*time.Second);defer cancel()
- var out []struct{ID uint64 `json:"id"`;ObjectKey string `json:"object_key"`;Filename string `json:"filename"`;MIME string `json:"mime_type"`;Size uint64 `json:"byte_size"`;SHA256 string `json:"sha256"`;ScanStatus string `json:"scan_status"`}
+ var out []struct{ID uint64 `json:"id"`;ObjectKey string `json:"object_key"`;Filename string `json:"filename"`;MIME string `json:"mime_type"`;Size uint64 `json:"byte_size"`;SHA256 string `json:"sha256"`}
  if err=g.Clients["ledger"].Call(ctx,"ledger.reconcile.case.evidence",body,&out);err!=nil{fail(w,err);return}
- var item *struct{ID uint64 `json:"id"`;ObjectKey string `json:"object_key"`;Filename string `json:"filename"`;MIME string `json:"mime_type"`;Size uint64 `json:"byte_size"`;SHA256 string `json:"sha256"`;ScanStatus string `json:"scan_status"`}
+ var item *struct{ID uint64 `json:"id"`;ObjectKey string `json:"object_key"`;Filename string `json:"filename"`;MIME string `json:"mime_type"`;Size uint64 `json:"byte_size"`;SHA256 string `json:"sha256"`}
  for i:=range out{if out[i].ID==id{item=&out[i];break}}
  if item==nil{respond(w,404,nil,"evidence not found");return}
- if item.ScanStatus!="CLEAN"{respond(w,409,nil,"evidence is not approved for download");return}
  data,err:=g.EvidenceStore.Get(ctx,item.ObjectKey,item.SHA256,int64(item.Size));if err!=nil{respond(w,503,nil,"evidence object unavailable");return}
  if uint64(len(data))!=item.Size||hex.EncodeToString(sha256Bytes(data))!=strings.ToLower(item.SHA256){respond(w,409,nil,"evidence integrity check failed");return}
  disposition:=mime.FormatMediaType("attachment",map[string]string{"filename":item.Filename})
  w.Header().Set("Content-Type",item.MIME);w.Header().Set("Content-Disposition",disposition)
- w.Header().Set("Cache-Control","no-store");w.Header().Set("X-Content-Type-Options","nosniff")
+ w.Header().Set("Cache-Control","no-store");w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Content-Security-Policy","sandbox")
  http.ServeContent(w,r,item.Filename,time.Time{},bytes.NewReader(data))
 }
 func sha256Bytes(data []byte)[]byte{sum:=sha256.Sum256(data);return sum[:]}

@@ -1,7 +1,6 @@
 package admin
 
 import (
- "bufio"
  "context"
  "crypto/hmac"
  "crypto/sha256"
@@ -9,7 +8,6 @@ import (
  "errors"
  "fmt"
  "io"
- "net"
  "net/http"
  "net/url"
  "os"
@@ -178,34 +176,3 @@ func (s *s3EvidenceStore) HealthCheck(ctx context.Context)error{
  if err=s.Delete(context.Background(),key);err!=nil{return fmt.Errorf("S3 healthcheck cleanup: %w",err)}
  return nil
 }
-func ClamAVVersion(ctx context.Context,address string)(string,time.Time,error){
- if address==""{return "",time.Time{},errors.New("ClamAV scanner is required")}
- d:=net.Dialer{Timeout:5*time.Second};conn,err:=d.DialContext(ctx,"tcp",address);if err!=nil{return "",time.Time{},err};defer conn.Close()
- if err=conn.SetDeadline(time.Now().Add(5*time.Second));err!=nil{return "",time.Time{},err}
- if _,err=io.WriteString(conn,"zVERSION\x00");err!=nil{return "",time.Time{},err}
- line,err:=bufio.NewReader(conn).ReadString('\n');if err!=nil{return "",time.Time{},err}
- value:=strings.TrimSpace(line);parts:=strings.SplitN(value,"/",3);if len(parts)!=3{return value,time.Time{},fmt.Errorf("unexpected ClamAV VERSION response: %s",value)}
- updated,err:=time.Parse("Mon Jan _2 15:04:05 2006",strings.TrimSpace(parts[2]));if err!=nil{return value,time.Time{},fmt.Errorf("cannot parse ClamAV database timestamp: %w",err)}
- return value,updated,nil
-}
-func ClamAVHealth(ctx context.Context,address string,maxAge time.Duration)(string,time.Duration,error){
- version,updated,err:=ClamAVVersion(ctx,address);if err!=nil{return "",0,err}
- age:=time.Since(updated);if age<0{age=0}
- if maxAge>0&&age>maxAge{return version,age,fmt.Errorf("ClamAV signature database is stale: %s",age.Round(time.Minute))}
- if err=scanClamAV(ctx,address,strings.NewReader("GoPay ClamAV health probe"));err!=nil{return version,age,err}
- return version,age,nil
-}
-func scanClamAV(ctx context.Context,address string,r io.Reader)error{
- if address==""{return errors.New("ClamAV scanner is required")}
- d:=net.Dialer{Timeout:5*time.Second};conn,err:=d.DialContext(ctx,"tcp",address);if err!=nil{return fmt.Errorf("connect ClamAV: %w",err)};defer conn.Close()
- conn.SetDeadline(time.Now().Add(30*time.Second))
- if _,err=io.WriteString(conn,"zINSTREAM\x00");err!=nil{return err}
- buf:=make([]byte,64*1024)
- for{n,e:=r.Read(buf);if n>0{var size [4]byte;size[0]=byte(n>>24);size[1]=byte(n>>16);size[2]=byte(n>>8);size[3]=byte(n);if _,err=conn.Write(size[:]);err!=nil{return err};if _,err=conn.Write(buf[:n]);err!=nil{return err}}
-  if e==io.EOF{break};if e!=nil{return e}}
- if _,err=conn.Write([]byte{0,0,0,0});err!=nil{return err}
- result,err:=bufio.NewReader(conn).ReadString('\n');if err!=nil{return err}
- msg:=strings.TrimSpace(result);if !strings.HasSuffix(msg,"OK"){if strings.Contains(msg,"FOUND"){return fmt.Errorf("evidence malware detected: %s",msg)};return fmt.Errorf("ClamAV scan failed: %s",msg)}
- return nil
-}
-

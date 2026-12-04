@@ -30,18 +30,15 @@ func(g *Gateway) uploadFile(w http.ResponseWriter,r *http.Request){
  magic:=make([]byte,512);read,_:=f.Read(magic);mimeType:=strings.Split(http.DetectContentType(magic[:read]),";")[0]
  switch mimeType{case "application/pdf","image/png","image/jpeg","text/plain":default:respond(w,415,nil,"unsupported file type");return}
  if _,e=f.Seek(0,io.SeekStart);e!=nil{respond(w,500,nil,"cannot rewind file");return}
- ctx,cancel:=context.WithTimeout(r.Context(),35*time.Second);e=scanClamAV(ctx,g.ClamAVAddress,f);cancel()
- if e!=nil{respond(w,422,nil,"malware scan failed or scanner unavailable");return}
- if _,e=f.Seek(0,io.SeekStart);e!=nil{respond(w,500,nil,"cannot rewind file");return}
  id,e:=auth.Random(24);if e!=nil{respond(w,500,nil,"file allocation failed");return}
  item:=system.CatalogFile{FileID:id,ObjectKey:"files/"+id,Filename:name,MIME:mimeType,Size:uint64(n),SHA:hex.EncodeToString(hash.Sum(nil)),ActorID:i.ID}
- ctx,cancel=context.WithTimeout(r.Context(),60*time.Second);e=g.EvidenceStore.Put(ctx,item.ObjectKey,item.MIME,item.SHA,n,f);cancel();if e!=nil{respond(w,503,nil,"primary or backup storage failed");return}
+ ctx,cancel:=context.WithTimeout(r.Context(),60*time.Second);e=g.EvidenceStore.Put(ctx,item.ObjectKey,item.MIME,item.SHA,n,f);cancel();if e!=nil{respond(w,503,nil,"primary or backup storage failed");return}
  // A transport timeout may conceal a successful metadata commit. Do not
  // delete the stored object on an ambiguous registration result.
  ctx,cancel=context.WithTimeout(context.WithoutCancel(r.Context()),10*time.Second);defer cancel()
  var out map[string]string
  if e=g.Clients["system"].Call(ctx,"file.register",item,&out);e!=nil{respond(w,503,map[string]string{"file_id":id},"file registration not confirmed; check catalog before retrying");return}
- respond(w,201,out,"uploaded and scanned")
+ respond(w,201,out,"uploaded")
 }
 func(g *Gateway) downloadFile(w http.ResponseWriter,r *http.Request){
  if r.Method!="GET"{respond(w,405,nil,"method not allowed");return}

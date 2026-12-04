@@ -340,7 +340,6 @@ func (s Service) addReconciliationEvidence(ctx context.Context, raw []byte) (any
 		MIME string `json:"mime_type"`
 		Size uint64 `json:"byte_size"`
 		SHA256 string `json:"sha256"`
-        ScanStatus string `json:"scan_status"`
 	}
 	if err := rpcwire.Decode(raw,&q); err != nil { return nil,err }
 	if err := q.require("ledger.reconcile.case.evidence"); err != nil { return nil,err }
@@ -348,7 +347,7 @@ func (s Service) addReconciliationEvidence(ctx context.Context, raw []byte) (any
 		q.ObjectKey=="" || len(q.ObjectKey)>512 || strings.Contains(q.ObjectKey, "..") ||
 		strings.Contains(q.ObjectKey, "://") || strings.HasPrefix(q.ObjectKey,"/") ||
 		q.Filename=="" || len(q.Filename)>255 || q.MIME=="" || len(q.MIME)>128 ||
-		q.Size==0 || q.Size>50*1024*1024 || q.ScanStatus!="CLEAN" {
+		q.Size==0 || q.Size>50*1024*1024 {
 		return nil,rpcwire.Bad("invalid evidence metadata")
 	}
 	digest,err:=hex.DecodeString(q.SHA256)
@@ -372,8 +371,8 @@ func (s Service) addReconciliationEvidence(ctx context.Context, raw []byte) (any
 	if version!=q.ExpectedVersion{return nil,status.Error(codes.Aborted,"case version conflict")}
 	if state=="RESOLVED"{return nil,status.Error(codes.FailedPrecondition,"resolved case must be reopened before adding evidence")}
 	_,err=tx.ExecContext(ctx,`INSERT INTO ledger_reconciliation_case_evidence
-		(case_no,object_key,original_filename,mime_type,byte_size,sha256,uploaded_by,scan_status,scanned_at)
-		VALUES(?,?,?,?,?,?,?,'CLEAN',UTC_TIMESTAMP(6))`,q.CaseNo,q.ObjectKey,q.Filename,q.MIME,q.Size,digest,q.ActorID)
+		(case_no,object_key,original_filename,mime_type,byte_size,sha256,uploaded_by)
+		VALUES(?,?,?,?,?,?,?)`,q.CaseNo,q.ObjectKey,q.Filename,q.MIME,q.Size,digest,q.ActorID)
 	if err!=nil{return nil,err}
 	if err=insertCaseEvent(ctx,tx,q.CaseNo,"EVIDENCE_ADDED",state,state,q.ActorID,
 		"Evidence metadata registered: "+q.Filename+":"+strings.ToLower(q.SHA256),q.RequestKey,version);err!=nil{return nil,err}
@@ -401,13 +400,13 @@ func (s Service) listReconciliationEvidence(ctx context.Context, raw []byte) (an
 	if err:=rpcwire.Decode(raw,&q);err!=nil{return nil,err}
 	if err:=q.require("ledger.reconcile.case.read");err!=nil{return nil,err}
 	if !code.MatchString(q.CaseNo){return nil,rpcwire.Bad("invalid case number")}
-	rows,err:=s.DB.QueryContext(ctx,`SELECT id,object_key,original_filename,mime_type,byte_size,LOWER(HEX(sha256)),uploaded_by,created_at,scan_status
+	rows,err:=s.DB.QueryContext(ctx,`SELECT id,object_key,original_filename,mime_type,byte_size,LOWER(HEX(sha256)),uploaded_by,created_at
 		FROM ledger_reconciliation_case_evidence WHERE case_no=? ORDER BY id LIMIT 500`,q.CaseNo)
 	if err!=nil{return nil,err}
 	defer rows.Close()
-	type evidence struct { ID uint64 `json:"id"`; ObjectKey string `json:"object_key"`; Filename string `json:"filename"`; MIME string `json:"mime_type"`; Size uint64 `json:"byte_size"`; SHA256 string `json:"sha256"`; UploadedBy string `json:"uploaded_by"`; Created time.Time `json:"created_at"`; ScanStatus string `json:"scan_status"` }
+	type evidence struct { ID uint64 `json:"id"`; ObjectKey string `json:"object_key"`; Filename string `json:"filename"`; MIME string `json:"mime_type"`; Size uint64 `json:"byte_size"`; SHA256 string `json:"sha256"`; UploadedBy string `json:"uploaded_by"`; Created time.Time `json:"created_at"` }
 	out:=[]evidence{}
-	for rows.Next(){var v evidence;if err=rows.Scan(&v.ID,&v.ObjectKey,&v.Filename,&v.MIME,&v.Size,&v.SHA256,&v.UploadedBy,&v.Created,&v.ScanStatus);err!=nil{return nil,err};out=append(out,v)}
+	for rows.Next(){var v evidence;if err=rows.Scan(&v.ID,&v.ObjectKey,&v.Filename,&v.MIME,&v.Size,&v.SHA256,&v.UploadedBy,&v.Created);err!=nil{return nil,err};out=append(out,v)}
 	return out,rows.Err()
 }
 

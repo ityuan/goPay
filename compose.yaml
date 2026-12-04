@@ -23,10 +23,6 @@ services:
     command: ["server", "/data", "--console-address", ":9001"]
     volumes:
       - minio_data:/data
-  clamav:
-    image: clamav/clamav:1.4
-    volumes:
-      - clamav_db:/var/lib/clamav
   redis:
     image: redis:7.4-alpine
     environment:
@@ -43,4 +39,3 @@ volumes:
   mysql_data:
   redis_data:
   minio_data:
-  clamav_db:
