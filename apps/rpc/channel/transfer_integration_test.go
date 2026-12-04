@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
+	"github.com/ityuan/goPay/pkg/payment/contract"
 	"github.com/ityuan/goPay/pkg/payment/plugins/alipay"
 	"github.com/ityuan/goPay/pkg/payment/provider"
 	"github.com/ityuan/goPay/pkg/rpcwire"
@@ -129,12 +130,12 @@ func TestTransferChannelReserveCreateAndQueryAreIdempotent(t *testing.T) {
 	if _,err=s.Execute(ctx,rpcwire.Command{Action:"transfer.reserve",Body:conflict});status.Code(err)!=codes.AlreadyExists{t.Fatalf("changed immutable snapshot accepted: %v",err)}
 	created,err:=s.Execute(ctx,rpcwire.Command{Action:"transfer.create",Body:[]byte(`{"transfer_no":"T_CHANNEL_001"}`)})
 	if err!=nil{t.Fatal(err)}
-	fact:=created.(map[string]any)
-	if fact["status"]!="SUCCESS"||fact["provider_transfer_no"]!="ALI_TRANSFER_001"{t.Fatalf("unexpected provider create fact: %#v",fact)}
+	fact:=created.(contract.TransferResult)
+	if fact.Status!=contract.TransferSuccess||fact.ProviderTransferNo!="ALI_TRANSFER_001"{t.Fatalf("unexpected provider create fact: %+v",fact)}
 	if _,err=s.Execute(ctx,rpcwire.Command{Action:"transfer.create",Body:[]byte(`{"transfer_no":"T_CHANNEL_001"}`)});status.Code(err)!=codes.FailedPrecondition{t.Fatalf("second create must be fenced: %v",err)}
 	queried,err:=s.Execute(ctx,rpcwire.Command{Action:"transfer.query",Body:[]byte(`{"transfer_no":"T_CHANNEL_001"}`)})
 	if err!=nil{t.Fatal(err)}
-	if queried.(map[string]any)["status"]!="SUCCESS"{t.Fatalf("unexpected query result: %#v",queried)}
+	if queried.(contract.TransferResult).Status!=contract.TransferSuccess{t.Fatalf("unexpected query result: %#v",queried)}
 	if httpCalls.Load()!=2{t.Fatalf("expected one create and one query, got %d provider requests",httpCalls.Load())}
 	var started int
 	if err=db.QueryRowContext(ctx,"SELECT dispatch_started FROM channel_transfer_execution WHERE transfer_no='T_CHANNEL_001'").Scan(&started);err!=nil||started!=1{t.Fatalf("dispatch marker not persisted: %d %v",started,err)}
