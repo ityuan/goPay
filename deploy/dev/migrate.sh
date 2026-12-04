@@ -3,12 +3,16 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+compose() {
+  docker compose --project-name "${COMPOSE_PROJECT_NAME:-gopay}" "$@"
+}
+
 mysql_query() {
-  docker compose exec -T mysql sh -c 'exec mysql --batch --skip-column-names -uroot -p"$MYSQL_ROOT_PASSWORD" -e "$1"' sh "$1"
+  compose exec -T mysql sh -c 'exec mysql --batch --skip-column-names -uroot -p"$MYSQL_ROOT_PASSWORD" -e "$1"' sh "$1"
 }
 
 apply_sql() {
-  docker compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < "$1"
+  compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < "$1"
 }
 
 sha256_file() {
