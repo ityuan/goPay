@@ -4,6 +4,7 @@ USE mpay_trade;
 CREATE TABLE IF NOT EXISTS trade_transfer_beneficiary (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  merchant_id BIGINT UNSIGNED NOT NULL,
+ request_hash BINARY(32) NOT NULL,
  beneficiary_ref VARCHAR(128) NOT NULL,
  channel_id BIGINT UNSIGNED NOT NULL,
  provider_code ENUM('alipay','wechat') NOT NULL,
