@@ -143,7 +143,7 @@ Web 的六项 Node 测试主要覆盖转账表单纯逻辑与重复提交门闩�
 
 ### 阶段 3：CI 复验
 - 新增测试已纳入现有 `go test -race ./...`。当前仓库 CI 工作流仅支持 workflow_dispatch/repository_dispatch/workflow_call，遵循“不因每次 push 自动执行 CI”的既有约定。
-- 本次代码提交尚未获得新的 CI run；必须对 PR head 手动执行 workflow_dispatch，Go、Migration Runner、Web 三个 Job 全部通过后才能视为复验完成。CI #102 是修复前基线，不可作为本次修复的通过证据。
+- **CI #103 已于 2026-12-04 10:02 (UTC+8) 完成并通过**，触发方式为 workflow_dispatch，head SHA 为 `7a543eaa92eb4a5191b69d686d13cdbbbd840940`（与 PR #13 当前 head 一致）。Go（`go build ./...`、`go test -race ./...`）、Migration Runner（clean install / legacy adoption / partial-schema refusal）、Web（`npm test`、`npm run build`）三个 Job 全部 success。CI #102 为修复前基线，不作为本轮证据。
 
 ### 阶段 4：PR 与合并审查
 - 创建 draft PR，目标 main；PR 用于 review 和 CI，不代表已批准合并。合并前继续保持 `transfer.enabled=false`。
@@ -156,3 +156,13 @@ Web 的六项 Node 测试主要覆盖转账表单纯逻辑与重复提交门闩�
 - P1-1/P1-3 代码与测试已提交；UNKNOWN 恢复和本地沙箱验收文档已提交。
 - 当前剩余阻塞：PR head 的手动 CI 复验、真实商户沙箱凭据与本地执行、端侧验证。
 - 不合并 main、不开启生产转账，直到 CI 与审查门槛满足；真实资金执行需另行审批。
+
+
+### CI #103 验收记录（2026-12-04）
+- Run： [GoPay CI #103](https://github.com/ityuan/goPay/actions/runs/47311816253)
+- Event：`workflow_dispatch`；Branch：`work/transfer-execution-app-h5-jsapi`
+- Head SHA：`7a543eaa92eb4a5191b69d686d13cdbbbd840940`
+- Go：SUCCESS（build + race tests）
+- Migration Runner：SUCCESS（clean installs / legacy adoption / partial-schema refusal）
+- Web：SUCCESS（npm test + build）
+- 结论：代码级 CI 门槛通过；仍需 PR review 和本地商户沙箱/端侧验收，不代表真实渠道资金闭环已验收。
