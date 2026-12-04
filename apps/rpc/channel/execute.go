@@ -118,8 +118,18 @@ func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
  case "wechat_api":
   if len(c["api_v3_key"])!=32||c["app_id"]==""||c["mch_id"]==""||c["serial_no"]==""{return nil,errors.New("missing WeChat identity or API v3 key")}
   trusted:=map[string]wechat.TrustedKey{};for id,k:=range v.TrustKeys{pub,e:=provider.PublicPEM(k.PEM);if e!=nil{return nil,e};var until *time.Time;if k.ValidUntil.Valid{t:=k.ValidUntil.Time;until=&t};trusted[id]=wechat.TrustedKey{PublicKey:pub,ValidFrom:k.ValidFrom,ValidUntil:until}}
-  var pub *rsa.PublicKey;if len(trusted)==0{pub,e=provider.PublicPEM(c["platform_public_key"]);if e!=nil{return nil,e};trusted[c["platform_key_id"]]=wechat.TrustedKey{PublicKey:pub}}
-  return wechat.Native{AppID:c["app_id"],MchID:c["mch_id"],MerchantSerial:c["serial_no"],PlatformKeyID:c["platform_key_id"],NotifyURL:v.Callback,PrivateKey:key,PlatformKey:pub,PlatformKeys:trusted,APIv3Key:[]byte(c["api_v3_key"]),Transport:s.testTransport},nil
+  var pub *rsa.PublicKey
+  if len(trusted)==0{
+   pub,e=provider.PublicPEM(c["platform_public_key"]);if e!=nil{return nil,e}
+   trusted[c["platform_key_id"]]=wechat.TrustedKey{PublicKey:pub}
+  }else if trusted[c["platform_key_id"]].PublicKey!=nil{
+   pub=trusted[c["platform_key_id"]].PublicKey
+  }
+  return wechat.Native{
+   AppID:c["app_id"],MchID:c["mch_id"],MerchantSerial:c["serial_no"],PlatformKeyID:c["platform_key_id"],NotifyURL:v.Callback,
+   TransferSceneID:c["transfer_scene_id"],TransferSceneInfoType:c["transfer_scene_info_type"],TransferSceneInfoContent:c["transfer_scene_info_content"],
+   PrivateKey:key,PlatformKey:pub,PlatformKeys:trusted,APIv3Key:[]byte(c["api_v3_key"]),Transport:s.testTransport,
+  },nil
  }
  return nil,errors.New("unknown provider")
 }
