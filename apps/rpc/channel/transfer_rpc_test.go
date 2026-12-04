@@ -77,3 +77,11 @@ func TestTransferRPCRejectsMalformedFeatureFlag(t *testing.T) {
 	if err==nil { t.Fatal("malformed feature flag must not be treated as enabled") }
 	if calls.Load()!=1 { t.Fatalf("expected one config lookup, got %d",calls.Load()) }
 }
+
+func TestTransferCreateFailsClosedWhenFeatureFlagDisabled(t *testing.T) {
+ var calls atomic.Int32
+ s:=Service{System:transferRPCSystem(t,false,&calls)}
+ _,err:=s.Execute(context.Background(),rpcwire.Command{Action:"transfer.create",Body:[]byte(`{"transfer_no":"T_RPC_DISABLED_CREATE"}`)})
+ if status.Code(err)!=codes.FailedPrecondition{t.Fatalf("create must be blocked by disabled feature flag before provider access, got %v",err)}
+ if calls.Load()!=1{t.Fatalf("expected one feature flag lookup, got %d",calls.Load())}
+}
