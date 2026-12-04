@@ -48,6 +48,7 @@ func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "paymentconfig.list":return s.paymentConfigs(ctx,c.Body)
  case "paymentconfig.save":return s.paymentConfigSave(ctx,c.Body)
  case "quota.get":return s.quota(ctx,c.Body)
+ case "quota.reservations":return s.quotaReservations(ctx,c.Body)
  case "providerkey.list":return s.providerKeys(ctx,c.Body)
  case "providerkey.save":return s.providerKeySave(ctx,c.Body)
  // Internal trade integration remains gated; never registered in admin-api.
