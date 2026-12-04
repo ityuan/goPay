@@ -13,7 +13,23 @@ import (
  "github.com/ityuan/goPay/pkg/payment/contract"
 )
 
-var transferCode = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+var transferCode = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}package alipay
+
+import (
+ "context"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "regexp"
+ "strings"
+ "time"
+
+ "github.com/ityuan/goPay/pkg/money"
+ "github.com/ityuan/goPay/pkg/payment/contract"
+)
+
+)
+var alipayTransferScenes = map[string]bool{"现金营销":true,"企业退款":true,"佣金报酬":true,"业务结算":true,"二手回收":true,"公益补助":true,"行政补贴和退款":true,"保险理赔":true}
 
 func validTransferOrder(t contract.TransferOrder) bool {
  if !transferCode.MatchString(t.TransferNo) || t.Amount < 10 || t.Currency != "CNY" ||
@@ -115,6 +131,6 @@ func (a Scan) QueryTransfer(ctx context.Context, t contract.TransferOrder) (cont
  return result,nil
 }
 
-func(a Scan) TransferReady()bool{return a.endpoint()!=""&&a.AppID!=""&&a.SellerID!=""&&a.PrivateKey!=nil&&(len(a.AlipayKeys)>0||a.AlipayKey!=nil)}
+func(a Scan) TransferReady()bool{return a.endpoint()!=""&&a.AppID!=""&&a.SellerID!=""&&a.PrivateKey!=nil&&(len(a.AlipayKeys)>0||a.AlipayKey!=nil)&&alipayTransferScenes[a.TransferSceneName]}
 
 var _ contract.TransferAdapter = Scan{}
