@@ -9,6 +9,7 @@ import (
  "strings"
  "time"
 
+ "github.com/ityuan/goPay/pkg/money"
  "github.com/ityuan/goPay/pkg/payment/contract"
 )
 
@@ -23,19 +24,33 @@ func validTransferOrder(t contract.TransferOrder) bool {
  return t.AccountType == "ALIPAY_USERID" || t.AccountType == "ALIPAY_LOGONID"
 }
 
-// CreateTransfer uses Alipay's signed single-transfer API. A transport error
-// is ambiguous: callers must query the same out_biz_no and never mint a new ID.
+// CreateTransfer uses Alipay's unified single-transfer API. Transport errors
+// are ambiguous: the caller must query the same out_biz_no, never mint a new ID.
 func (a Scan) CreateTransfer(ctx context.Context, t contract.TransferOrder) (contract.TransferResult, error) {
  if !validTransferOrder(t) {
   return contract.TransferResult{}, errors.New("invalid Alipay transfer order")
  }
+ identityType := "ALIPAY_USER_ID"
+ if t.AccountType == "ALIPAY_LOGONID" {
+  identityType = "ALIPAY_LOGON_ID"
+ }
+ title := "商户转账"
+ if reason := []rune(strings.TrimSpace(t.Reason)); len(reason) > 0 {
+  if len(reason) > 50 { reason = reason[:50] }
+  title = string(reason)
+ }
  amount := fmt.Sprintf("%d.%02d", t.Amount/100, t.Amount%100)
- raw, err := a.request(ctx, "alipay.fund.trans.toaccount.transfer", map[string]string{
+ raw, err := a.request(ctx, "alipay.fund.trans.uni.transfer", map[string]any{
   "out_biz_no": t.TransferNo,
-  "payee_type": t.AccountType,
-  "payee_account": t.Account,
-  "payee_real_name": t.AccountName,
-  "amount": amount,
+  "trans_amount": amount,
+  "product_code": "TRANS_ACCOUNT_NO_PWD",
+  "biz_scene": "DIRECT_TRANSFER",
+  "order_title": title,
+  "payee_info": map[string]string{
+   "identity_type": identityType,
+   "identity": t.Account,
+   "name": t.AccountName,
+  },
   "remark": t.Reason,
  }, false)
  if err != nil {
@@ -44,37 +59,49 @@ func (a Scan) CreateTransfer(ctx context.Context, t contract.TransferOrder) (con
  var v struct {
   OutBizNo string `json:"out_biz_no"`
   OrderID string `json:"order_id"`
-  PayDate string `json:"pay_date"`
+  Status string `json:"status"`
+  TransDate string `json:"trans_date"`
+  FailReason string `json:"fail_reason"`
+  ErrorCode string `json:"error_code"`
  }
  if err = json.Unmarshal(raw, &v); err != nil || v.OutBizNo != t.TransferNo {
   return contract.TransferResult{}, errors.New("Alipay transfer response mismatch")
  }
- result := contract.TransferResult{TransferNo:t.TransferNo, ProviderTransferNo:v.OrderID, ProviderState:"ACCEPTED", Status:contract.TransferUnknown}
- if v.OrderID != "" && v.PayDate != "" {
-  paidAt, parseErr := time.ParseInLocation("2006-01-02 15:04:05", v.PayDate, china)
-  if parseErr != nil { return contract.TransferResult{}, errors.New("invalid Alipay transfer success time") }
-  result.Status=contract.TransferSuccess
-  result.ProviderState="SUCCESS"
-  result.SuccessAt=paidAt
-  result.BeneficiaryVerified=true
+ result := contract.TransferResult{TransferNo:t.TransferNo,ProviderTransferNo:v.OrderID,ProviderState:v.Status,FailureCode:v.ErrorCode,FailureReason:v.FailReason,Status:contract.TransferUnknown}
+ switch v.Status {
+ case "SUCCESS":
+  paidAt,parseErr:=time.ParseInLocation("2006-01-02 15:04:05",v.TransDate,china)
+  if parseErr!=nil||v.OrderID==""{return contract.TransferResult{},errors.New("Alipay transfer success evidence incomplete")}
+  result.Status=contract.TransferSuccess;result.SuccessAt=paidAt;result.BeneficiaryVerified=true
+ case "FAIL":
+  result.Status=contract.TransferFailed
+ case "DEALING":
+  result.Status=contract.TransferProcessing
  }
  return result,nil
 }
 
 func (a Scan) QueryTransfer(ctx context.Context, t contract.TransferOrder) (contract.TransferResult,error) {
  if !validTransferOrder(t) { return contract.TransferResult{}, errors.New("invalid Alipay transfer query") }
- raw,err:=a.request(ctx,"alipay.fund.trans.order.query",map[string]string{"out_biz_no":t.TransferNo},false)
+ raw,err:=a.request(ctx,"alipay.fund.trans.common.query",map[string]string{
+  "product_code":"TRANS_ACCOUNT_NO_PWD",
+  "biz_scene":"DIRECT_TRANSFER",
+  "out_biz_no":t.TransferNo,
+ },false)
  if err!=nil{return contract.TransferResult{},err}
  var v struct{
   OutBizNo string `json:"out_biz_no"`
   OrderID string `json:"order_id"`
   Status string `json:"status"`
+  TransAmount string `json:"trans_amount"`
   PayDate string `json:"pay_date"`
   FailReason string `json:"fail_reason"`
   ErrorCode string `json:"error_code"`
  }
  if err=json.Unmarshal(raw,&v);err!=nil||v.OutBizNo!=t.TransferNo{return contract.TransferResult{},errors.New("Alipay transfer query mismatch")}
- result:=contract.TransferResult{TransferNo:t.TransferNo,ProviderTransferNo:v.OrderID,ProviderState:v.Status,Status:contract.TransferUnknown,FailureCode:v.ErrorCode,FailureReason:v.FailReason}
+ cents,parseErr:=money.ParseYuan(v.TransAmount)
+ if parseErr!=nil||cents!=t.Amount{return contract.TransferResult{},errors.New("Alipay transfer query amount mismatch")}
+ result:=contract.TransferResult{TransferNo:t.TransferNo,ProviderTransferNo:v.OrderID,ProviderState:v.Status,FailureCode:v.ErrorCode,FailureReason:v.FailReason,Status:contract.TransferUnknown}
  switch v.Status {
  case "SUCCESS":
   paidAt,parseErr:=time.ParseInLocation("2006-01-02 15:04:05",v.PayDate,china)
@@ -82,12 +109,8 @@ func (a Scan) QueryTransfer(ctx context.Context, t contract.TransferOrder) (cont
   result.Status=contract.TransferSuccess;result.SuccessAt=paidAt;result.BeneficiaryVerified=true
  case "FAIL","REFUND":
   result.Status=contract.TransferFailed
- case "INIT","DEALING":
+ case "DEALING","INIT":
   result.Status=contract.TransferProcessing
- case "UNKNOWN":
-  result.Status=contract.TransferUnknown
- default:
-  result.Status=contract.TransferUnknown
  }
  return result,nil
 }
