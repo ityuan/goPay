@@ -90,6 +90,7 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/027_settlement_tasks.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/028_transfer_intake.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/029_settlement_plan_review.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/030_transfer_execution_and_payment_scenes.sql
       - run: go mod download
       - run: go build ./...
       - run: go test -race ./...
@@ -173,7 +174,7 @@ jobs:
           legacy_output="$(run_migrator gopay-legacy)"
           printf '%s\n' "$legacy_output"
           grep -Fq "Adopting fully initialized legacy schema" <<< "$legacy_output"
-          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "28"
+          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "29"
 
           # A partially applied legacy schema must fail closed rather than
           # replaying non-idempotent DDL.
