@@ -136,6 +136,9 @@ func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
 // Execute is registered ONLY on the separate trade-execution listener.
 // The management listener never dispatches these commands.
 func(s Service) Execute(ctx context.Context,c rpcwire.Command)(any,error){
+ if c.Action=="transfer.reserve"{return s.reserveTransfer(ctx,c.Body)}
+ if c.Action=="transfer.create"{return s.createTransfer(ctx,c.Body)}
+ if c.Action=="transfer.query"{return s.queryTransfer(ctx,c.Body)}
  if c.Action=="exec.reserve"{var r ExecRequest;if e:=rpcwire.Decode(c.Body,&r);e!=nil{return nil,e};return s.reserveExecution(ctx,r)}
  if c.Action=="exec.refund.create"||c.Action=="exec.refund.query"{
   var q struct{PayNo string `json:"pay_no"`;RefundNo string `json:"refund_no"`;Amount int64 `json:"amount"`;Reason string `json:"reason"`;NotifyURL string `json:"notify_url"`}
