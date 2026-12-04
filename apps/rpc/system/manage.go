@@ -13,7 +13,7 @@ import(
 )
 type ConfigItem struct{Key string `json:"key"`;Group string `json:"group"`;Value json.RawMessage `json:"value"`;Version uint64 `json:"version"`}
 func(s Service) configList(ctx context.Context)(any,error){
- rows,e:=s.DB.QueryContext(ctx,"SELECT config_key,group_code,config_value,version FROM sys_config ORDER BY group_code,config_key");if e!=nil{return nil,e};defer rows.Close()
+ rows,e:=s.DB.QueryContext(ctx,"SELECT config_key,group_code,config_value,version FROM sys_config WHERE config_key<>'storage.settings' ORDER BY group_code,config_key");if e!=nil{return nil,e};defer rows.Close()
  out:=[]ConfigItem{};for rows.Next(){var v ConfigItem;if e=rows.Scan(&v.Key,&v.Group,&v.Value,&v.Version);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
 }
 func(s Service) configUpdate(ctx context.Context,raw []byte)(any,error){
