@@ -25,6 +25,7 @@ type TrustedKey struct{PublicKey *rsa.PublicKey;ValidFrom time.Time;ValidUntil *
 type Native struct{
  AppID,MchID,MerchantSerial,PlatformKeyID,NotifyURL string
  TransferSceneID,TransferSceneInfoType,TransferSceneInfoContent string
+ TransferSceneReportInfos []TransferSceneReportInfo
  PrivateKey *rsa.PrivateKey
  PlatformKey *rsa.PublicKey
  PlatformKeys map[string]TrustedKey
