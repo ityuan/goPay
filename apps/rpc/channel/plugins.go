@@ -21,6 +21,7 @@ var plugins=[]Plugin{
   {Key:"seller_id",Label:"支付宝收款账户 ID",Required:true},
   {Key:"private_key",Label:"应用私钥",Secret:true,Required:true},
   {Key:"alipay_public_key",Label:"支付宝公钥",Secret:true,Required:true},
+  {Key:"transfer_scene_name",Label:"支付宝转账场景名称（启用转账时必填）"},
  }},
  {Code:"wechat_api",Name:"微信支付官方",Method:"wechat",Implemented:true,Fields:[]PluginField{
   {Key:"app_id",Label:"应用 APPID",Required:true},
@@ -30,9 +31,9 @@ var plugins=[]Plugin{
   {Key:"api_v3_key",Label:"API v3 密钥",Secret:true,Required:true},
   {Key:"platform_public_key",Label:"平台公钥",Secret:true,Required:true},
   {Key:"platform_key_id",Label:"微信支付公钥 ID / 证书序列号",Required:true},
-  {Key:"transfer_scene_id",Label:"商家转账场景 ID（可选）"},
-  {Key:"transfer_scene_info_type",Label:"转账场景报备类型（可选）"},
-  {Key:"transfer_scene_info_content",Label:"转账场景报备内容（可选）"},
+  {Key:"transfer_scene_id",Label:"商家转账场景 ID（启用转账时必填）"},
+  {Key:"transfer_scene_info_type",Label:"转账场景报备类型（启用转账时必填）"},
+  {Key:"transfer_scene_info_content",Label:"转账场景报备内容（启用转账时必填）"},
  }},
 }
 func pluginByCode(code string)(Plugin,bool){for _,p:=range plugins{if p.Code==code{return p,true}};return Plugin{},false}
