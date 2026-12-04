@@ -8,11 +8,11 @@ CI 验证：[#102](https://github.com/ityuan/goPay/actions/runs/47308490451)，�
 
 ## 一、审查结论
 
-**当前结论：暂不建议合并 main；更不具备开启真实转账的生产条件。**
+**当前结论：已修复两个代码级 P1 并补齐恢复手册与本地沙箱验收计划；等待 CI 复验和真实渠道沙箱，不得开启生产转账。**
 
 CI #102 证明当前代码可构建、现有自动化测试通过、迁移测试通过；它不等于资金链路已通过真实渠道验收。对四项功能的代码审查发现两个需要先修复的资金安全/可恢复性问题，以及若干生产化准备缺口。
 
-本轮只整理审查报告与验收清单，没有修改业务逻辑、没有开启 `transfer.enabled`、没有合并分支。
+本轮已在工作分支修复代码并增加测试，新增 UNKNOWN 恢复手册和本地服务商沙箱验收计划；未开启 `transfer.enabled`，未合并 main。
 
 ## 二、四项功能审查
 
@@ -69,8 +69,8 @@ CI #102 证明当前代码可构建、现有自动化测试通过、迁移测试
 - 微信使用商家转账 API，支持用户确认 package_info 和多字段场景报备。
 - provider 成功必须具备服务商单号和成功时间，缺失时保持 UNKNOWN。
 
-**P1-3：微信转账查单未核对服务商返回金额。**  
-位置：`pkg/payment/plugins/wechat/transfer.go` 的 `transferFact`。当前解析 out_bill_no、transfer_bill_no、state 等字段，但没有解析并校验 `transfer_amount` 与本系统订单金额一致；与支付宝查单已校验金额的做法不一致。应对成功事实至少强制校验金额和币种/订单标识，并添加金额不匹配、字段缺失的拒绝测试，防止不一致的服务商事实触发 Ledger confirm。
+**P1-3：微信转账查单未核对服务商返回金额。已修复，待 CI 复验。**  
+位置：`pkg/payment/plugins/wechat/transfer.go` 的 `transferFact`。成功事实现在必须提供大于零且与本地金额完全相等的 `transfer_amount`，否则返回错误，Worker 保持 UNKNOWN，不会确认 Ledger。新增金额缺失、0 和金额错配三项负向测试。
 
 **P2-1：微信转账金额只校验大于零，缺少商户/产品限额配置。**  
 应在业务层及渠道层落实商户单笔、日累计、渠道/产品额度和 provider 当前能力上限；错误必须在预占资金前明确拒绝，并有边界测试。支付宝已做部分固定金额范围校验，但仍需以商户实际签约产品能力为准。
@@ -128,3 +128,31 @@ Web 的六项 Node 测试主要覆盖转账表单纯逻辑与重复提交门闩�
 - 相对 main：ahead 167 commits，behind 0 commits。
 - 当前未创建本轮工作分支的开放 PR；GitHub API 显示 main 与工作分支均未启用 branch protection。
 - 本轮未合并、未开启真实资金执行。
+
+
+## 七、五阶段集中实施记录（2026-12-04）
+
+### 阶段 1：代码修复
+- 已修改 `apps/rpc/trade/transfer_worker.go`：`transfer.enabled=false` 时不再全局停止 Worker；仅不领取 `REVIEWED_WAITING_EXECUTOR` 新单，已派发的 `EXECUTING/WAIT_USER_CONFIRM/UNKNOWN` 继续查原单、完成 Ledger confirm/fail。
+- 已修改 `pkg/payment/plugins/wechat/transfer.go`：微信 SUCCESS 事实必须提供 `transfer_amount` 且与本地金额完全一致，否则拒绝成功事实。
+- 新增 Worker 开关 MySQL 集成测试，以及微信转账金额缺失/零/错配负向测试。
+
+### 阶段 2：资金异常恢复机制
+- 新增 `docs/runbooks/transfer-unknown-recovery.md`：止损、只读 SQL、服务商核验、处理矩阵、双人审批、关闭工单条件。
+- 明确禁止手工 UPDATE 业务状态/余额、删除渠道快照、将 `dispatch_started` 重置为 0 后重发。当前没有安全人工强制成功/失败或重发接口，长期 NOT_FOUND 必须升级专项账务处置。
+
+### 阶段 3：CI 复验
+- 新增测试已纳入现有 `go test -race ./...`。当前仓库 CI 工作流仅支持 workflow_dispatch/repository_dispatch/workflow_call，遵循“不因每次 push 自动执行 CI”的既有约定。
+- 本次代码提交尚未获得新的 CI run；必须对 PR head 手动执行 workflow_dispatch，Go、Migration Runner、Web 三个 Job 全部通过后才能视为复验完成。CI #102 是修复前基线，不可作为本次修复的通过证据。
+
+### 阶段 4：PR 与合并审查
+- 创建 draft PR，目标 main；PR 用于 review 和 CI，不代表已批准合并。合并前继续保持 `transfer.enabled=false`。
+
+### 阶段 5：本地真实渠道验收准备
+- 新增 `docs/runbooks/local-provider-sandbox-acceptance.md`，覆盖隔离环境、凭据核对、服务启动、支付宝/微信 APP/H5/JSAPI、转账成功/失败/处理中/用户确认、重复请求、开关关闭及证据签字。
+- 实际沙箱交易尚未执行：当前会话没有本地数据库/服务运行时，也未配置真实商户沙箱凭据与授权。不得把文档和 CI 测试写成真实商户验收通过。
+
+### 当前提交与门槛
+- P1-1/P1-3 代码与测试已提交；UNKNOWN 恢复和本地沙箱验收文档已提交。
+- 当前剩余阻塞：PR head 的手动 CI 复验、真实商户沙箱凭据与本地执行、端侧验证。
+- 不合并 main、不开启生产转账，直到 CI 与审查门槛满足；真实资金执行需另行审批。
