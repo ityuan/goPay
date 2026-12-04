@@ -184,12 +184,12 @@
 - 本轮手动 CI #81（https://github.com/ityuan/goPay/actions/runs/47238662395）验证提交 `73a8671bba1867679ac6ca1007c891aa6b8dbad9`，go、migration-runner、web 三项 Job 均成功；PR #10（https://github.com/ityuan/goPay/pull/10）已合并，文件树与 CI 验证提交完全一致。Migration 002–023 共 22 个版本；本地逐页截图及真实支付、资金清算和银行出款验收边界不变。
 
 
-## 2026-12-04 剩余 14 个视图推进（待手动 CI）
+## 2026-12-04 剩余 14 个视图推进（CI #82 通过，PR #11 已合并）
 
-- 基于 main `5d4a1ab04f0b5354bec258d4bb7086d0d5dc715c`，开发分支 `work/ui-final-views`。
+- 基于 main `5d4a1ab04f0b5354bec258d4bb7086d0d5dc715c` 开发，PR #11 已合并至 main，合并提交 `a18db917b9cfebdb0d74cde14ba6e465ef14603a`。CI 验证头 `af29af38f50dabca40c01d6cead6640293d8fbd8`。
 - 本轮候选：主视图 56 联动、4 部分、0 阻塞；二级视图 38 联动、2 部分、0 阻塞；合计 **94 联动、6 部分、0 阻塞**。main 在合并前仍为 86/6/8。
 - 剩余 6 个部分：07、25、45、54、S12、S25。S12 仅能用已有同版本支付尝试做真实只读查单，不虚构新通道预检成功。转账不具备资金执行，计划快照不等于自动出款，APP/H5/JSAPI 尚缺适配。
-- Migration 024–028 新增商户 MFA、数据范围及 IP 策略、出款预占事件、异常处置、清算任务/计划与转账申请。共 27 个迁移版本（002–028）。新增测试未运行完整 CI。
+- Migration 024–028 新增商户 MFA、数据范围及 IP 策略、出款预占事件、异常处置、清算任务/计划与转账申请。共 27 个迁移版本（002–028）。手动 CI #82（Run 47246067271）已通过 Go、migration-runner、web 三个 Job；验证提交 `af29af38f50dabca40c01d6cead6640293d8fbd8`，PR #11 已合并。
 - 独立清算 Worker 启动（按现有 ledger DB 环境加载方式）：`go run ./cmd/ledger-settlement-worker`。只有已匹配且授权的标准账单可执行已有清算过账；计划快照仅供审批参考。
 - 支付网关默认直接读取 TCP 对端地址。仅实际受控代理可通过 `--trusted-proxy-cidrs` 配置；入口须剥离不可信转发头并防止绕过代理；不能信任广泛网段。部署后需实测。
 - 保持手动 CI；不启用真实支付、转账或银行出款开关。逐页截图及真实资金验收仍未完成。
