@@ -52,8 +52,9 @@ func TestMobilePrecreateReturnsSignedJSAPIAndAPPParameters(t *testing.T){
   want:="app";if scene=="JSAPI"{want="jsapi"};if got.PresentationType!=want{t.Fatalf("presentation type %q",got.PresentationType)}
   var params map[string]string;if err=json.Unmarshal([]byte(got.Presentation),&params);err!=nil{t.Fatal(err)}
   message:=""
-  if scene=="JSAPI"{message=params["appId"]+"\n"+params["timeStamp"]+"\n"+params["nonceStr"]+"\n"+params["package"]+"\n"}else{message=params["appid"]+"\n"+params["timestamp"]+"\n"+params["noncestr"]+"\n"+params["prepayid"]+"\n"}
+  if scene=="JSAPI"{message=params["appId"]+"\n"+params["timeStamp"]+"\n"+params["nonceStr"]+"\n"+params["package"]+"\n"}else{message=params["appid"]+"\n"+params["partnerid"]+"\n"+params["prepayid"]+"\n"+params["package"]+"\n"+params["noncestr"]+"\n"+params["timestamp"]+"\n"}
   signature:=params["paySign"];if scene=="APP"{signature=params["sign"]}
+  if scene=="APP"&&(params["partnerid"]!=n.MchID||params["package"]!="Sign=WXPay"){t.Fatalf("incomplete APP SDK parameters: %+v",params)}
   if err=provider.VerifyRSA2(&n.PrivateKey.PublicKey,[]byte(message),signature);err!=nil{t.Fatalf("invalid client pay signature: %v",err)}
  })}
 }
