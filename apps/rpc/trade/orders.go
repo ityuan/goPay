@@ -7,6 +7,7 @@ import (
  "encoding/json"
  "errors"
  "net/url"
+ "net/netip"
  "regexp"
  "strings"
  "time"
@@ -26,6 +27,7 @@ type CreatePayment struct{
  PaymentMethod string `json:"payment_method"`
  PaymentScene string `json:"payment_scene"`
  PayerOpenID string `json:"payer_openid,omitempty"`
+ PayerClientIP string `json:"payer_client_ip,omitempty"`
  NotifyURL string `json:"notify_url"`
  ReturnURL string `json:"return_url"`
  ExpireSeconds int `json:"expire_seconds"`
@@ -66,7 +68,8 @@ func (r CreateRequest) validate()error{
  if p.PaymentMethod=="cashier"&&scene!="NATIVE"||p.PaymentMethod!="alipay"&&p.PaymentMethod!="wechat"&&p.PaymentMethod!="cashier"{return rpcwire.Bad("payment method and scene mismatch")}
  if p.PaymentMethod=="alipay"&&scene=="JSAPI"{return rpcwire.Bad("Alipay JSAPI is not supported")}
  if scene=="JSAPI"&&(p.PaymentMethod!="wechat"||strings.TrimSpace(p.PayerOpenID)==""){return rpcwire.Bad("WeChat JSAPI requires payer openid")}
- if scene=="H5"&&(p.ReturnURL==""||r.ClientIP==""){return rpcwire.Bad("H5 payment requires return url and trusted client IP")}
+ if scene=="H5"&&(p.ReturnURL==""||p.PayerClientIP==""){return rpcwire.Bad("H5 payment requires return url and payer client IP")}
+ if scene=="H5"{ip,err:=netip.ParseAddr(p.PayerClientIP);if err!=nil||ip.Zone()!=""{return rpcwire.Bad("invalid payer client IP")}}
  return nil
 }
 type queryer interface{QueryRowContext(context.Context,string,...any)*sql.Row}
@@ -91,9 +94,10 @@ func(s Service) create(ctx context.Context,raw []byte)(any,error){
 }
 func(s Service) Create(ctx context.Context,r CreateRequest)(PaymentView,error){
  r.Payment.PaymentScene=strings.ToUpper(strings.TrimSpace(r.Payment.PaymentScene));if r.Payment.PaymentScene==""{r.Payment.PaymentScene="NATIVE"}
- r.Payment.PayerOpenID=strings.TrimSpace(r.Payment.PayerOpenID)
+ r.Payment.PayerOpenID=strings.TrimSpace(r.Payment.PayerOpenID);r.Payment.PayerClientIP=strings.TrimSpace(r.Payment.PayerClientIP);r.ClientIP=r.Payment.PayerClientIP
  if e:=r.validate();e!=nil{return PaymentView{},e}
- canonical,e:=json.Marshal(r.Payment);if e!=nil{return PaymentView{},e};hash:=sha256.Sum256(canonical)
+ canonicalPayment:=r.Payment;canonicalPayment.PayerClientIP=""
+ canonical,e:=json.Marshal(canonicalPayment);if e!=nil{return PaymentView{},e};hash:=sha256.Sum256(canonical)
  for i:=0;i<4;i++{
   v,e:=s.createOnce(ctx,r,hash)
   if e==nil{return v,nil}
