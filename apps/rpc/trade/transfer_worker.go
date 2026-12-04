@@ -130,14 +130,16 @@ func(rt *Runtime) applyTransferProviderResult(ctx context.Context,w transferWork
  switch result.Status{
  case contract.TransferSuccess:
   if result.ProviderTransferNo==""{return rt.retryTransfer(ctx,w,lease,"UNKNOWN",errors.New("provider success reference missing"))}
-  paidAt:=result.SuccessAt;if paidAt.IsZero(){paidAt=time.Now().UTC()}
+  paidAt:=result.SuccessAt;if paidAt.IsZero(){return rt.retryTransfer(ctx,w,lease,"UNKNOWN",errors.New("provider success time missing; refusing to fabricate settlement time"))}
   if rt.Ledger.Conn==nil{return rt.retryTransfer(ctx,w,lease,"UNKNOWN",errors.New("ledger service unavailable"))}
   var confirmed map[string]string
   if err:=rt.Ledger.Call(ctx,"ledger.merchant-payout.confirm",map[string]any{"batch_no":w.TransferNo,"bank_reference":result.ProviderTransferNo,"paid_at":paidAt},&confirmed);err!=nil{return rt.retryTransfer(ctx,w,lease,"UNKNOWN",err)}
   return rt.persistTransferResult(ctx,w,lease,"SUCCESS",result,nil)
  case contract.TransferFailed,contract.TransferCancelled:
-  if rt.Ledger.Conn!=nil{var failed map[string]string;if err:=rt.Ledger.Call(ctx,"ledger.merchant-payout.fail",map[string]string{"batch_no":w.TransferNo,"reason":transferEventReason("FAILED",result.FailureReason)},&failed);err!=nil{return rt.retryTransfer(ctx,w,lease,"UNKNOWN",err)}}
-  return rt.persistTransferResult(ctx,w,lease,"FAILED",result,errors.New(result.FailureReason))
+  if rt.Ledger.Conn==nil{return rt.retryTransfer(ctx,w,lease,w.State,errors.New("ledger service unavailable; provider failure cannot release payout hold"))}
+  failure:=strings.TrimSpace(result.FailureReason);if failure==""{failure=strings.TrimSpace(result.FailureCode)};if failure==""{failure=strings.TrimSpace(result.ProviderState)};if failure==""{failure="provider reported transfer failure"}
+  var failed map[string]string;if err:=rt.Ledger.Call(ctx,"ledger.merchant-payout.fail",map[string]string{"batch_no":w.TransferNo,"reason":transferEventReason("FAILED",failure)},&failed);err!=nil{return rt.retryTransfer(ctx,w,lease,w.State,err)}
+  return rt.persistTransferResult(ctx,w,lease,"FAILED",result,errors.New(failure))
  case contract.TransferWaitUserConfirm:
   return rt.persistTransferResult(ctx,w,lease,"WAIT_USER_CONFIRM",result,nil)
  case contract.TransferProcessing:
@@ -185,7 +187,9 @@ func(rt *Runtime) failTransferBeforeDispatch(ctx context.Context,w transferWork,
 }
 
 func(rt *Runtime) failTransferAfterHold(ctx context.Context,w transferWork,lease string,cause error)error{
- if rt.Ledger.Conn!=nil{var out map[string]string;if err:=rt.Ledger.Call(context.WithoutCancel(ctx),"ledger.merchant-payout.fail",map[string]string{"batch_no":w.TransferNo,"reason":transferEventReason("FAILED",cause.Error())},&out);err!=nil{return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",err)}}
+ if rt.Ledger.Conn==nil{return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",errors.New("ledger service unavailable; prepared payout hold must be released before provider dispatch"))}
+ var out map[string]string
+ if err:=rt.Ledger.Call(context.WithoutCancel(ctx),"ledger.merchant-payout.fail",map[string]string{"batch_no":w.TransferNo,"reason":transferEventReason("FAILED",cause.Error())},&out);err!=nil{return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",err)}
  return rt.persistTransferResult(ctx,w,lease,"FAILED",contract.TransferResult{TransferNo:w.TransferNo,ProviderState:"NOT_DISPATCHED"},cause)
 }
 
