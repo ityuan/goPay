@@ -97,7 +97,15 @@ func(rt *Runtime) processTransfer(ctx context.Context,w transferWork,lease strin
   callCtx,cancel:=context.WithTimeout(ctx,20*time.Second)
   err=rt.Execution.Call(callCtx,"transfer.create",map[string]string{"transfer_no":w.TransferNo},&result)
   cancel()
-  if err!=nil{return rt.retryTransfer(ctx,w,lease,"UNKNOWN",err)}
+  if err!=nil{
+   // The channel service may observe the kill switch after the Worker claimed
+   // this item. No dispatch marker was written, so retain the reviewed state
+   // and retry the same idempotent reservation after the switch is re-enabled.
+   if status.Code(err)==codes.FailedPrecondition&&strings.Contains(err.Error(),"transfer execution disabled"){
+    return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",err)
+   }
+   return rt.retryTransfer(ctx,w,lease,"UNKNOWN",err)
+  }
   return rt.applyTransferProviderResult(ctx,w,lease,result)
  }
  if rt.Execution.Conn==nil{return rt.retryTransfer(ctx,w,lease,w.State,errors.New("channel execution service unavailable"))}
