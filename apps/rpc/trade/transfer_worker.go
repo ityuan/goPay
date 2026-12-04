@@ -181,7 +181,7 @@ func(rt *Runtime) retryTransfer(ctx context.Context,w transferWork,lease,state s
  if err=tx.QueryRowContext(context.WithoutCancel(ctx),"SELECT version,state FROM trade_transfer_request WHERE transfer_no=? AND lease_token=? FOR UPDATE",w.TransferNo,lease).Scan(&version,&currentState);err!=nil{return err}
  if version!=w.Version||currentState!=w.State{return status.Error(codes.Aborted,"transfer changed before retry scheduling")}
  hash:=sha256.Sum256([]byte(w.TransferNo+":retry:"+state+":"+strconv.FormatUint(version+1,10)));requestKey:="tw_"+hex.EncodeToString(hash[:16])
- if _,err=tx.ExecContext(context.WithoutCancel(ctx),"UPDATE trade_transfer_request SET state=?,payout_batch_no=IF(?='',payout_batch_no,?),last_error=?,next_at=?,lease_token='',version=version+1 WHERE transfer_no=? AND lease_token=?",state,msg,next,w.TransferNo,lease);err!=nil{return err}
+ if _,err=tx.ExecContext(context.WithoutCancel(ctx),"UPDATE trade_transfer_request SET state=?,payout_batch_no=IF(?='',payout_batch_no,?),last_error=?,next_at=?,lease_token='',version=version+1 WHERE transfer_no=? AND lease_token=?",state,w.PayoutBatchNo,w.PayoutBatchNo,msg,next,w.TransferNo,lease);err!=nil{return err}
  if _,err=tx.ExecContext(context.WithoutCancel(ctx),"INSERT INTO trade_transfer_event(transfer_no,request_key,actor_id,action,reason,resulting_state,resulting_version) VALUES(?,?,?,?,?,?,?)",w.TransferNo,requestKey,"transfer-worker","retry",msg,state,version+1);err!=nil{return err}
  return tx.Commit()
 }
