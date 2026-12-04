@@ -26,7 +26,7 @@ func(s Service) transferCreate(ctx context.Context,raw []byte)(any,error){
  v,e:=scanTransfer(tx.QueryRowContext(ctx,"SELECT "+transferCols+" FROM trade_transfer_request WHERE merchant_id=? AND merchant_transfer_no=?",q.MerchantID,q.MerchantTransferNo));if e!=nil{return nil,e};return v,tx.Commit()
 }
 func transferTransition(state,action,requester,actor string)(string,bool){
- switch action{case "review":if state=="REQUESTED"&&actor!=requester{return "REVIEWED_WAITING_EXECUTOR",true};case "reject":if state=="REQUESTED"&&actor!=requester{return "REJECTED",true};case "cancel":if state=="REQUESTED"||state=="REVIEWED_WAITING_EXECUTOR"{return "CANCELLED",true}};return state,false
+ switch action{case "review":if state=="REQUESTED"&&actor!=requester{return "REVIEWED_WAITING_EXECUTOR",true};case "reject":if state=="REQUESTED"&&actor!=requester{return "REJECTED",true};case "cancel":if state=="REQUESTED"{return "CANCELLED",true}};return state,false
 }
 func(s Service) transferProcess(ctx context.Context,raw []byte)(any,error){
  var q struct{TransferNo string `json:"transfer_no"`;ActorID string `json:"actor_id"`;Action string `json:"action"`;Reason string `json:"reason"`;RequestKey string `json:"request_key"`;Version uint64 `json:"version"`}
