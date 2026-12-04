@@ -15,7 +15,6 @@ import (
  "github.com/ityuan/goPay/pkg/auth"
  "github.com/ityuan/goPay/pkg/payment/contract"
  "github.com/ityuan/goPay/pkg/secret"
- "github.com/ityuan/goPay/pkg/rpcwire"
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
@@ -77,7 +76,7 @@ func(rt *Runtime) processTransfer(ctx context.Context,w transferWork,lease strin
   var currentVersion uint64;var currentState string
   if err=tx.QueryRowContext(ctx,"SELECT version,state FROM trade_transfer_request WHERE transfer_no=? AND lease_token=? FOR UPDATE",w.TransferNo,lease).Scan(&currentVersion,&currentState);err!=nil{return err}
   if currentVersion!=w.Version||currentState!=w.State{return status.Error(codes.Aborted,"transfer changed during execution")}
-  _,err=tx.ExecContext(ctx,"UPDATE trade_transfer_request SET state=?,provider_ref=?,provider_state=?,provider_package=?,verification_status=?,last_error=?,version=version+1,next_at=?,lease_token='' WHERE transfer_no=? AND lease_token=?",state,providerRef,providerState,nullTransferText(pkg),func()string{if result.BeneficiaryVerified{return "VERIFIED"};return "PENDING"}(),msg,nextAt,w.TransferNo,lease)
+  _,err=tx.ExecContext(ctx,"UPDATE trade_transfer_request SET state=?,payout_batch_no=IF(?='',payout_batch_no,?),provider_ref=?,provider_state=?,provider_package=?,verification_status=?,last_error=?,version=version+1,next_at=?,lease_token='' WHERE transfer_no=? AND lease_token=?",state,providerRef,providerState,nullTransferText(pkg),func()string{if result.BeneficiaryVerified{return "VERIFIED"};return "PENDING"}(),msg,nextAt,w.TransferNo,lease)
   if err!=nil{return err}
   action:="provider_"+strings.ToLower(state)
   _,err=tx.ExecContext(ctx,"INSERT INTO trade_transfer_event(transfer_no,request_key,actor_id,action,reason,resulting_state,resulting_version) VALUES(?,?,?,?,?,?,?)",w.TransferNo,requestKey,"transfer-worker",action,transferEventReason(state,msg),state,w.Version+1)
@@ -94,6 +93,7 @@ func(rt *Runtime) processTransfer(ctx context.Context,w transferWork,lease strin
    if status.Code(err)==codes.FailedPrecondition||status.Code(err)==codes.InvalidArgument{return rt.failTransferBeforeDispatch(ctx,w,lease,err)}
    return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",err)
   }
+  w.PayoutBatchNo=w.TransferNo
   account,err:=rt.transferBeneficiarySnapshot(ctx,w);if err!=nil{return rt.failTransferAfterHold(ctx,w,lease,err)}
   if rt.Execution.Conn==nil{return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",errors.New("channel execution service unavailable"))}
   reserve:=map[string]any{"transfer_no":w.TransferNo,"merchant_id":w.MerchantID,"channel_id":w.ChannelID,"amount":w.Amount,"currency":w.Currency,"provider_code":w.ProviderCode,"account_type":w.AccountType,"account":account.Account,"account_name":account.AccountName,"reason":w.Reason}
@@ -161,8 +161,8 @@ func(rt *Runtime) persistTransferResult(ctx context.Context,w transferWork,lease
  var currentVersion uint64;var currentState string
  if err=tx.QueryRowContext(ctx,"SELECT version,state FROM trade_transfer_request WHERE transfer_no=? AND lease_token=? FOR UPDATE",w.TransferNo,lease).Scan(&currentVersion,&currentState);err!=nil{return err}
  if currentVersion!=w.Version||currentState!=w.State{return status.Error(codes.Aborted,"transfer changed during provider query")}
- verification:="PENDING";if result.BeneficiaryVerified{verification="VERIFIED"}
- _,err=tx.ExecContext(ctx,"UPDATE trade_transfer_request SET state=?,provider_ref=?,provider_state=?,provider_package=?,verification_status=?,last_error=?,version=version+1,next_at=?,lease_token='' WHERE transfer_no=? AND lease_token=?",state,result.ProviderTransferNo,nullTransferText(result.ProviderState),nullTransferText(result.PackageInfo),verification,msg,nextAt,w.TransferNo,lease)
+ verification:="PENDING";if result.BeneficiaryVerified{verification="VERIFIED"}else if state=="FAILED"{verification="UNVERIFIED"}
+ _,err=tx.ExecContext(ctx,"UPDATE trade_transfer_request SET state=?,provider_ref=?,provider_state=?,provider_package=?,verification_status=?,last_error=?,version=version+1,next_at=?,lease_token='' WHERE transfer_no=? AND lease_token=?",state,w.PayoutBatchNo,w.PayoutBatchNo,result.ProviderTransferNo,nullTransferText(result.ProviderState),nullTransferText(result.PackageInfo),verification,msg,nextAt,w.TransferNo,lease)
  if err!=nil{return err}
  _,err=tx.ExecContext(ctx,"INSERT INTO trade_transfer_event(transfer_no,request_key,actor_id,action,reason,resulting_state,resulting_version) VALUES(?,?,?,?,?,?,?)",w.TransferNo,requestKey,"transfer-worker","provider_"+strings.ToLower(state),transferEventReason(state,msg),state,w.Version+1)
  if err!=nil{return err}
@@ -173,8 +173,14 @@ func(rt *Runtime) persistTransferResult(ctx context.Context,w transferWork,lease
 func(rt *Runtime) retryTransfer(ctx context.Context,w transferWork,lease,state string,cause error)error{
  msg:=transferEventReason(state,"");if cause!=nil{msg=transferEventReason(state,cause.Error())}
  next:=time.Now().UTC().Add(transferRetrySeconds*time.Second)
- _,err:=rt.DB.ExecContext(context.WithoutCancel(ctx),"UPDATE trade_transfer_request SET state=?,last_error=?,next_at=?,lease_token='' WHERE transfer_no=? AND lease_token=?",state,msg,next,w.TransferNo,lease)
- return err
+ tx,err:=rt.DB.BeginTx(context.WithoutCancel(ctx),&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return err};defer tx.Rollback()
+ var version uint64;var currentState string
+ if err=tx.QueryRowContext(context.WithoutCancel(ctx),"SELECT version,state FROM trade_transfer_request WHERE transfer_no=? AND lease_token=? FOR UPDATE",w.TransferNo,lease).Scan(&version,&currentState);err!=nil{return err}
+ if version!=w.Version||currentState!=w.State{return status.Error(codes.Aborted,"transfer changed before retry scheduling")}
+ hash:=sha256.Sum256([]byte(w.TransferNo+":retry:"+state+":"+strconv.FormatUint(version+1,10)));requestKey:="tw_"+hex.EncodeToString(hash[:16])
+ if _,err=tx.ExecContext(context.WithoutCancel(ctx),"UPDATE trade_transfer_request SET state=?,last_error=?,next_at=?,lease_token='',version=version+1 WHERE transfer_no=? AND lease_token=?",state,msg,next,w.TransferNo,lease);err!=nil{return err}
+ if _,err=tx.ExecContext(context.WithoutCancel(ctx),"INSERT INTO trade_transfer_event(transfer_no,request_key,actor_id,action,reason,resulting_state,resulting_version) VALUES(?,?,?,?,?,?,?)",w.TransferNo,requestKey,"transfer-worker","retry",msg,state,version+1);err!=nil{return err}
+ return tx.Commit()
 }
 
 func(rt *Runtime) failTransferBeforeDispatch(ctx context.Context,w transferWork,lease string,cause error)error{
