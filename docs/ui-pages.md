@@ -287,3 +287,13 @@
 - **本地沙箱**：新增 `docs/runbooks/local-provider-sandbox-acceptance.md`，列出隔离数据库、支付宝/微信凭据、APP/H5/JSAPI、转账终态和证据签字验收流程。实际真实沙箱尚未运行。
 - **CI**：修复后的新代码必须手动执行 workflow_dispatch；CI #102 仅是修复前基线，不能代替本轮复验。
 - **PR**：本轮建立 draft PR 用于 review 和 CI，不自动合并；生产开关保持关闭。
+
+
+### PR #13 安全审查与资金一致性专项更新（2026-12-04）
+
+- 新增 `docs/reviews/pr-13-security-and-funds-acceptance.md`，记录 56 文件 PR 审查范围、签名与金额核验问题、Ledger 状态流、H5 域名与可信 IP 风险。
+- 修复微信 APP 支付 SDK 签名串字段顺序，并调整测试按官方 canonical string 独立验签。
+- 微信转账服务商事实在所有状态下校验金额；新增 FAIL 缺失/错配金额负向测试。
+- 新增 Worker 失败释放、WAIT_USER_CONFIRM 后成功、UNKNOWN 恢复成功测试；新增 Ledger payout FAILED/RELEASED hold 幂等测试。
+- CI #103 早于这些新增提交，需对最新 PR head 重新手动执行 CI。当前没有真实商户沙箱凭据及本地运行环境，支付宝/微信 APP/H5/JSAPI 实测仍标记为未验收。
+- 合并仍暂缓；H5 return_url 域名白名单、限额和 UNKNOWN 告警是剩余生产化项目。
