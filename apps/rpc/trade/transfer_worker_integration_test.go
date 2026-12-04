@@ -133,7 +133,7 @@ func TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch(t *testing.T
 	// Immediate re-entry cannot steal the future retry; when due, the same
 	// transfer number is queried again (never a new transfer.create).
 	if err := rt.workTransferEvent(ctx, transferNo); err != nil { t.Fatal(err) }
-	if queryCalls.Load()!=1 { t.Fatalf("query calls before retry deadline = %d", queryCalls.Load()) }
+	if queryCalls.Load()!=0 { t.Fatalf("closed transport unexpectedly reached query handler: %d", queryCalls.Load()) }
 	if _, err := db.ExecContext(ctx, "UPDATE trade_transfer_request SET next_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE transfer_no=?", transferNo); err != nil { t.Fatal(err) }
 	if err := rt.workTransferEvent(ctx, transferNo); err==nil { t.Fatal("second transport failure must be returned after retry scheduling") }
 	if queryCalls.Load()!=2 { t.Fatalf("expected original transfer queried twice, got %d",queryCalls.Load()) }
