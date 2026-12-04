@@ -31,6 +31,7 @@ var plugins=[]Plugin{
   {Key:"api_v3_key",Label:"API v3 密钥",Secret:true,Required:true},
   {Key:"platform_public_key",Label:"平台公钥",Secret:true,Required:true},
   {Key:"platform_key_id",Label:"微信支付公钥 ID / 证书序列号",Required:true},
+  {Key:"h5_app_name",Label:"微信 H5 应用名称（使用 H5 支付时必填）"},
   {Key:"transfer_scene_id",Label:"商家转账场景 ID（启用转账时必填）"},
   {Key:"transfer_scene_report_infos",Label:"转账场景报备信息 JSON 数组（启用转账时必填）"},
   {Key:"transfer_scene_info_type",Label:"旧版单项报备类型（兼容字段）"},
