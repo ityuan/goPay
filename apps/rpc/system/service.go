@@ -14,7 +14,7 @@ import (
  "google.golang.org/grpc/status"
 )
 var usernamePattern=regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,64}$`)
-var Permissions=[]string{"system:config:read","system:config:write","system:admin:read","system:admin:write","system:role:read","system:role:write","merchant:read","merchant:write","merchant:credential:write","channel:read","channel:write","trade:read","trade:notify:retry","ledger:reconcile:read","ledger:reconcile:create","ledger:reconcile:manage","ledger:reconcile:approve","ledger:reconcile:evidence","ledger:adjustment:read","ledger:adjustment:create","ledger:adjustment:approve","ledger:adjustment:post","ledger:account:read","ledger:journal:read","ledger:settlement:read","ledger:settlement:write","ledger:reconcile:run","ledger:payout:read","ledger:payout:prepare","ledger:payout:confirm","ledger:payout:fail"}
+var Permissions=[]string{"system:config:read","system:config:write","system:file:read","system:file:write","system:admin:read","system:admin:write","system:role:read","system:role:write","merchant:read","merchant:write","merchant:credential:write","channel:read","channel:write","trade:read","trade:query","trade:notify:retry","ledger:reconcile:read","ledger:reconcile:create","ledger:reconcile:manage","ledger:reconcile:approve","ledger:reconcile:evidence","ledger:adjustment:read","ledger:adjustment:create","ledger:adjustment:approve","ledger:adjustment:post","ledger:account:read","ledger:journal:read","ledger:settlement:read","ledger:settlement:write","ledger:reconcile:run","ledger:payout:read","ledger:payout:prepare","ledger:payout:confirm","ledger:payout:fail"}
 type Service struct{DB *sql.DB; JWTKey []byte}
 type Identity struct{ID uint64 `json:"id"`; Username string `json:"username"`; Root bool `json:"root"`; Permissions []string `json:"permissions"`}
 type account struct{ID,Version uint64; Username,Hash string; Role sql.NullInt64; Root bool; Status int; Failed int; Locked sql.NullTime}
@@ -42,16 +42,18 @@ func (s Service) identity(ctx context.Context,q interface{QueryRowContext(contex
  return i,json.Unmarshal(raw,&i.Permissions)
 }
 func (s Service) login(ctx context.Context,raw []byte)(any,error){
- var r struct{Username string `json:"username"`;Password string `json:"password"`}
+ var r struct{Username string `json:"username"`;Password string `json:"password"`;Factor string `json:"factor"`}
  if e:=rpcwire.Decode(raw,&r);e!=nil{return nil,e}
- deny:=status.Error(codes.Unauthenticated,"invalid username or password")
+ deny:=status.Error(codes.Unauthenticated,"invalid username, password or verification code")
  if !usernamePattern.MatchString(r.Username)||len(r.Password)>256{return nil,deny}
  tx,e:=s.DB.BeginTx(ctx,nil);if e!=nil{return nil,e};defer tx.Rollback()
  a,e:=readAccount(tx.QueryRowContext(ctx,"SELECT "+accountCols+" FROM sys_admin WHERE username=? FOR UPDATE",r.Username))
  if errors.Is(e,sql.ErrNoRows){return nil,deny};if e!=nil{return nil,e}
  now:=time.Now().UTC()
  if a.Status!=1||a.Locked.Valid&&a.Locked.Time.After(now){return nil,deny}
- if !auth.CheckPassword(r.Password,a.Hash){
+ valid:=auth.CheckPassword(r.Password,a.Hash)
+ if valid{valid,e=s.verifyLoginFactor(ctx,tx,a.ID,r.Factor,now);if e!=nil{return nil,e}}
+ if !valid{
   failed:=a.Failed+1;var locked any
   if a.Locked.Valid&&!a.Locked.Time.After(now){failed=1}
   if failed>=5{locked=now.Add(15*time.Minute)}
@@ -78,12 +80,14 @@ func (s Service) authorize(ctx context.Context,token string)(Identity,auth.Claim
 func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action {
  case "login":return s.login(ctx,c.Body)
+ case "mfa.status","mfa.begin","mfa.confirm","mfa.disable":return s.manageMFA(ctx,c.Action,c.Body)
  case "authorize","logout":
   var r struct{Token string `json:"token"`}
   if e:=rpcwire.Decode(c.Body,&r);e!=nil{return nil,e}
   i,claims,e:=s.authorize(ctx,r.Token);if e!=nil{return nil,e}
   if c.Action=="logout"{_,e=s.DB.ExecContext(ctx,"DELETE FROM sys_session WHERE jti=?",claims.ID);return map[string]bool{"ok":e==nil},e}
   return i,nil
+ case "file.list","file.get","file.register":return s.fileCatalog(ctx,c.Action,c.Body)
  case "config.list":return s.configList(ctx)
  case "config.update":return s.configUpdate(ctx,c.Body)
  case "config.update-batch":return s.configUpdateBatch(ctx,c.Body)

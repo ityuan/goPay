@@ -32,6 +32,8 @@ func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "route.select":return s.selectRoute(ctx,c.Body)
  case "route.preview":return s.previewRoute(ctx,c.Body)
  case "channel.stats":return s.stats(ctx,c.Body)
+ case "collection.list":return s.collectionList(ctx,c.Body)
+ case "cashier.methods":return s.cashierMethods(ctx,c.Body)
  case "plugin.list":return plugins,nil
  case "method.list":return s.methods(ctx)
  case "method.save":return s.methodSave(ctx,c.Body)
@@ -57,7 +59,7 @@ func(s Service) methods(ctx context.Context)(any,error){
 }
 func(s Service) methodSave(ctx context.Context,raw []byte)(any,error){
  var v Method;if e:=rpcwire.Decode(raw,&v);e!=nil{return nil,e};v.Name=strings.TrimSpace(v.Name)
- if !codePattern.MatchString(v.Code)||v.Name==""||len(v.Name)>128||!validStatus(v.Status){return nil,rpcwire.Bad("invalid method")}
+ if v.Code=="cashier"||!codePattern.MatchString(v.Code)||v.Name==""||len(v.Name)>128||!validStatus(v.Status){return nil,rpcwire.Bad("invalid method")}
  if v.ID==0{r,e:=s.DB.ExecContext(ctx,"INSERT INTO payment_method(code,name,status) VALUES(?,?,?)",v.Code,v.Name,v.Status);if e!=nil{return nil,e};id,e:=r.LastInsertId();return map[string]int64{"id":id},e}
  tx,e:=s.DB.BeginTx(ctx,nil);if e!=nil{return nil,e};defer tx.Rollback()
  var code string

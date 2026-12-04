@@ -5,6 +5,11 @@ import(
  "context"
  "database/sql"
  "encoding/json"
+ "encoding/base32"
+ "encoding/binary"
+ "crypto/hmac"
+ "crypto/sha1"
+ "fmt"
  "io"
  "net"
  "net/http"
@@ -37,7 +42,7 @@ func TestAdminRPCMySQL(t *testing.T){
  sysDB,merDB,chDB,trDB,ledgerDB:=open("mpay_system"),open("mpay_merchant"),open("mpay_channel"),open("mpay_trade"),open("mpay_ledger")
  key:=[]byte("0123456789abcdef0123456789abcdef")
  sys:=system.Service{DB:sysDB,JWTKey:key}
- ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel()
+ ctx,cancel:=context.WithTimeout(context.Background(),90*time.Second);defer cancel()
  if e=sys.Install(ctx,"ci_root","ci-only-password-123");e!=nil{t.Fatal(e)}
  if e=sys.Install(ctx,"another_root","ci-only-password-123");e==nil{t.Fatal("second installation accepted")}
  start:=func(h rpcwire.Handler)rpcwire.Client{
@@ -85,6 +90,13 @@ func TestAdminRPCMySQL(t *testing.T){
  call(reader,"role.save",map[string]any{},403)
  mid:=getID(call(token,"merchant.save",map[string]any{"id":0,"code":"CI_MERCHANT","name":"CI merchant","status":1},200))
  call(token,"merchant.save",map[string]any{"id":mid,"code":"CI_MERCHANT","name":"CI updated","status":1},200)
+ call(reader,"merchant.profile.get",map[string]any{"merchant_id":mid},200)
+ call(reader,"merchant.profile.save",map[string]any{"merchant_id":mid,"legal_name":"CI"},403)
+ call(token,"merchant.profile.save",map[string]any{"merchant_id":mid,"legal_name":"CI","contact_email":"contact@example.com","version":0},200)
+ call(token,"merchant.profile.save",map[string]any{"merchant_id":mid,"legal_name":"stale","version":0},409)
+ call(token,"merchant.settlement-policy.save",map[string]any{"merchant_id":mid,"settlement_cycle_days":7,"minimum_payout_minor":100,"version":0},200)
+ call(token,"merchant.settlement-policy.save",map[string]any{"merchant_id":mid,"settlement_cycle_days":7,"minimum_payout_minor":100,"version":0},409)
+ call(reader,"merchant.settlement-policy.get",map[string]any{"merchant_id":mid},403)
  raw:=call(token,"credential.create",map[string]any{"merchant_id":mid},200)
  var credential struct{ID uint64 `json:"id"`;APIKey string `json:"api_key"`;Secret string `json:"api_secret"`}
  if e=json.Unmarshal(raw,&credential);e!=nil||credential.Secret==""{t.Fatal("credential creation failed",e)}
@@ -122,6 +134,39 @@ func TestAdminRPCMySQL(t *testing.T){
  call(token,"quota.reserve",map[string]any{},404)
  call(token,"bizorder.list",struct{}{},200)
  call(token,"payorder.list",struct{}{},200)
+ call(reader,"file.list",struct{}{},403)
+ call(token,"file.list",struct{}{},200)
+ call(token,"file.register",struct{}{},404)
+ call(reader,"portal.admin.users",map[string]any{"merchant_id":mid},403)
+ call(token,"portal.admin.owner.save",map[string]any{"merchant_id":mid,"username":"ci_owner","password":"ci-owner-password-123"},200)
+ call(token,"portal.admin.users",map[string]any{"merchant_id":mid},200)
+ var owner struct{Token string `json:"token"`;Identity merchant.PortalIdentity `json:"identity"`}
+ if e=mc.Call(ctx,"portal.login",map[string]string{"merchant_code":"CI_MERCHANT","username":"ci_owner","password":"ci-owner-password-123"},&owner);e!=nil||owner.Identity.MerchantID!=mid||owner.Identity.Role!="OWNER"||owner.Token==""{t.Fatal("owner login failed",e)}
+ var out json.RawMessage
+ if e=mc.Call(ctx,"portal.user.save",map[string]any{"token":owner.Token,"password":"ci-owner-password-123","new_password":"ci-sub-password-123","username":"ci_sub","status":1},&out);e!=nil{t.Fatal(e)}
+ var sub struct{Token string `json:"token"`;Identity merchant.PortalIdentity `json:"identity"`}
+ if e=mc.Call(ctx,"portal.login",map[string]string{"merchant_code":"CI_MERCHANT","username":"ci_sub","password":"ci-sub-password-123"},&sub);e!=nil||sub.Identity.Role!="READER"{t.Fatal("subaccount login",e)}
+ if e=mc.Call(ctx,"portal.credential.create",map[string]any{"token":sub.Token,"password":"ci-sub-password-123","name":"no"},&out);e==nil{t.Fatal("reader created credential")}
+ if e=mc.Call(ctx,"portal.user.save",map[string]any{"token":owner.Token,"password":"ci-owner-password-123","id":sub.Identity.ID,"username":"ci_sub","status":0},&out);e!=nil{t.Fatal("disable reader",e)}
+ if e=mc.Call(ctx,"portal.authorize",map[string]string{"token":sub.Token},&out);e==nil{t.Fatal("revoked reader session accepted")}
+ call(token,"portal.admin.owner.save",map[string]any{"merchant_id":mid,"username":"ci_owner","password":"ci-owner-password-new-123"},200)
+ if e=mc.Call(ctx,"portal.authorize",map[string]string{"token":owner.Token},&out);e==nil{t.Fatal("owner session not revoked after reset")}
+ // Enable MFA on a delegated test account. The enrollment code is computed
+ // from its test secret; never print recovery credentials.
+ var enrollment struct{Secret string `json:"secret"`}
+ if e=json.Unmarshal(call(reader,"mfa.begin",map[string]string{"password":"reader-test-password"},200),&enrollment);e!=nil{t.Fatal(e)}
+ keyBytes,e:=base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(enrollment.Secret);if e!=nil{t.Fatal(e)}
+ var counter [8]byte;binary.BigEndian.PutUint64(counter[:],uint64(time.Now().Unix()/30));mac:=hmac.New(sha1.New,keyBytes);mac.Write(counter[:]);sum:=mac.Sum(nil);off:=int(sum[len(sum)-1]&15);otp:=fmt.Sprintf("%06d",(binary.BigEndian.Uint32(sum[off:off+4])&0x7fffffff)%1000000)
+ var mfa struct{Recovery []string `json:"recovery_codes"`}
+ if e=json.Unmarshal(call(reader,"mfa.confirm",map[string]string{"password":"reader-test-password","factor":otp},200),&mfa);e!=nil||len(mfa.Recovery)!=8{t.Fatal("MFA enrollment failed",e)}
+ call(reader,"merchant.list",struct{}{},401)
+ call("","login",map[string]string{"username":"ci_reader","password":"reader-test-password"},401)
+ call("","login",map[string]string{"username":"ci_reader","password":"reader-test-password","factor":otp},401)
+ var recovered struct{Token string `json:"token"`}
+ if e=json.Unmarshal(call("","login",map[string]string{"username":"ci_reader","password":"reader-test-password","factor":mfa.Recovery[0]},200),&recovered);e!=nil||recovered.Token==""{t.Fatal("recovery login failed",e)}
+ call("","login",map[string]string{"username":"ci_reader","password":"reader-test-password","factor":mfa.Recovery[0]},401)
+ call(recovered.Token,"mfa.disable",map[string]string{"password":"reader-test-password","factor":mfa.Recovery[1]},200)
+ call(recovered.Token,"merchant.list",struct{}{},401)
  call(token,"logout",struct{}{},200)
  call(token,"merchant.list",struct{}{},401)
 }

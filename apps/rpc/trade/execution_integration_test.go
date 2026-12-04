@@ -31,6 +31,7 @@ func TestPersistBeforeDispatchAndOutbox(t *testing.T){
  if e=x.RecordFact(ctx,fact);e!=nil{t.Fatal(e)}
  if e=x.RecordFact(ctx,fact);e!=nil{t.Fatal(e)}
  var count int;if e=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM outbox_event WHERE event_id=? AND event_type='quota.confirm'",a.PayNo+":SUCCESS").Scan(&count);e!=nil||count!=1{t.Fatal(count,e)}
+ var stateEvents int;if e=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM pay_state_event WHERE pay_no=? AND to_state='SUCCESS'",a.PayNo).Scan(&stateEvents);e!=nil||stateEvents!=1{t.Fatal("duplicate success audit event",stateEvents,e)}
  fact.Amount=101;if e=x.RecordFact(ctx,fact);e==nil{t.Fatal("mismatched amount accepted")}
 }
 

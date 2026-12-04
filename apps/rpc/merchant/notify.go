@@ -8,7 +8,7 @@ func(s Service) signNotification(ctx context.Context,raw []byte)(any,error){
  u,e:=notification.Parse(r.URL);if e!=nil{return nil,e};path:=u.EscapedPath();if path==""{path="/"}
  q,e:=openauth.CanonicalQuery(u.RawQuery);if e!=nil{return nil,e}
  var apiKey,cipher string
- if e=s.DB.QueryRowContext(ctx,"SELECT api_key,secret_cipher FROM merchant_api_credential WHERE merchant_id=? AND status=1 ORDER BY id DESC LIMIT 1",r.MerchantID).Scan(&apiKey,&cipher);e!=nil{return nil,e}
+ if e=s.DB.QueryRowContext(ctx,"SELECT c.api_key,c.secret_cipher FROM merchant_api_credential c LEFT JOIN merchant_credential_policy p ON p.credential_id=c.id WHERE c.merchant_id=? AND c.status=1 AND (p.expires_at IS NULL OR p.expires_at>UTC_TIMESTAMP(6)) ORDER BY c.id DESC LIMIT 1",r.MerchantID).Scan(&apiKey,&cipher);e!=nil{return nil,e}
  key,e:=secret.Open(s.Key,cipher,[]byte(apiKey));if e!=nil{return nil,e};defer clear(key)
  nonce,e:=auth.Random(24);if e!=nil{return nil,e};ts:=strconv.FormatInt(time.Now().Unix(),10)
  sig:=signer.Sign(key,signer.Canonical("POST",path,q,ts,nonce,r.Body,r.EventID))

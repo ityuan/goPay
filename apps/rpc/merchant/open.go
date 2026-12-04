@@ -22,7 +22,7 @@ func(s Service) authenticate(ctx context.Context,raw []byte)(any,error){
  if e:=r.Validate(now);e!=nil{return nil,deny}
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
  var id,mid uint64;var encrypted string
- e=tx.QueryRowContext(ctx,"SELECT c.id,c.merchant_id,c.secret_cipher FROM merchant_api_credential c JOIN merchant m ON m.id=c.merchant_id WHERE c.api_key=? AND BINARY c.api_key=BINARY ? AND c.status=1 AND m.status=1 FOR UPDATE",r.APIKey,r.APIKey).Scan(&id,&mid,&encrypted)
+ e=tx.QueryRowContext(ctx,"SELECT c.id,c.merchant_id,c.secret_cipher FROM merchant_api_credential c JOIN merchant m ON m.id=c.merchant_id LEFT JOIN merchant_credential_policy p ON p.credential_id=c.id WHERE (p.expires_at IS NULL OR p.expires_at>UTC_TIMESTAMP(6)) AND c.api_key=? AND BINARY c.api_key=BINARY ? AND c.status=1 AND m.status=1 FOR UPDATE",r.APIKey,r.APIKey).Scan(&id,&mid,&encrypted)
  if errors.Is(e,sql.ErrNoRows){return nil,deny};if e!=nil{return nil,e}
  key,e:=secret.Open(s.Key,encrypted,[]byte(r.APIKey));if e!=nil{return nil,e}
  defer clear(key)

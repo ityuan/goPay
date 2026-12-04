@@ -57,10 +57,17 @@ func(rt *Runtime) record(ctx context.Context,a Attempt,r contract.Result)error{
  switch r.Status{case contract.Success:ev=domain.VerifiedSuccess;case contract.Closed:ev=domain.VerifiedClosed;case contract.Failed:ev=domain.VerifiedFailure;default:return nil}
  return rt.Executor.RecordFact(ctx,VerifiedFact{PayNo:a.PayNo,ChannelID:a.ChannelID,Amount:r.Amount,Currency:r.Currency,TradeNo:r.ChannelTradeNo,PaidAt:r.PaidAt,Event:ev})
 }
-func(rt *Runtime) Callback(ctx context.Context,raw []byte)(any,error){
+func(rt *Runtime) Callback(ctx context.Context,raw []byte)(out any,err error){
  var r struct{PayNo string `json:"pay_no"`;Headers http.Header `json:"headers"`;Body []byte `json:"body"`}
  if e:=rpcwire.Decode(raw,&r);e!=nil{return nil,e}
  if !orderCode.MatchString(r.PayNo)||len(r.PayNo)>32||len(r.Body)>65536{return nil,rpcwire.Bad("invalid callback")}
+ receipt,e:=rt.DB.ExecContext(ctx,"INSERT INTO provider_callback_audit(pay_no,body_sha256,body_size) VALUES(?,?,?)",r.PayNo,auditHash(r.Body),len(r.Body));if e!=nil{return nil,e}
+ id,e:=receipt.LastInsertId();if e!=nil{return nil,e}
+ defer func(){
+  auditCtx,cancel:=context.WithTimeout(context.WithoutCancel(ctx),5*time.Second);defer cancel()
+  outcome,code:="ACCEPTED","OK";if err!=nil{outcome="REJECTED";code=status.Code(err).String()}
+  if _,auditErr:=rt.DB.ExecContext(auditCtx,"UPDATE provider_callback_audit SET outcome=?,result_code=?,completed_at=UTC_TIMESTAMP(6) WHERE id=?",outcome,code,id);auditErr!=nil&&err==nil{out=nil;err=auditErr}
+ }()
  var biz string
  if e:=rt.DB.QueryRowContext(ctx,"SELECT biz_no FROM pay_order WHERE pay_no=?",r.PayNo).Scan(&biz);e!=nil{return nil,e}
  a,e:=attempt(ctx,rt.DB,biz);if e!=nil{return nil,e};if a.PayNo!=r.PayNo{return nil,rpcwire.Bad("attempt not current")}
@@ -95,6 +102,7 @@ func(rt *Runtime) workOrder(ctx context.Context)error{
  e:=rt.DB.QueryRowContext(ctx,`SELECT b.biz_no,b.merchant_id,r.expires_at FROM biz_order b
  JOIN biz_order_request r ON r.biz_no=b.biz_no LEFT JOIN trade_work_schedule s ON s.biz_no=b.biz_no
  WHERE b.status IN ('CREATED','RESERVED','DISPATCHING','PAYING','UNKNOWN')
+ AND (r.payment_method<>'cashier' OR r.expires_at<=UTC_TIMESTAMP(6))
  AND (s.next_at IS NULL OR s.next_at<=UTC_TIMESTAMP(6)) ORDER BY COALESCE(s.next_at,b.created_at),b.biz_no LIMIT 1`).Scan(&biz,&mid,&expires)
  if e==sql.ErrNoRows{return nil};if e!=nil{return e}
  if _,e=rt.DB.ExecContext(ctx,"INSERT IGNORE INTO trade_work_schedule(biz_no,next_at) VALUES(?,UTC_TIMESTAMP(6))",biz);e!=nil{return e}

@@ -76,3 +76,12 @@ func TestPrototypeReadRoutesAndLedgerEnvelope(t *testing.T){
  for _,a:=range []string{"ledger.balance","ledger.journal.detail","ledger.settlement.import-csv","ledger.settlement.list","ledger.settlement.get","ledger.settlement.lines","ledger.merchant-payout.list","ledger.reconcile.run"}{if ledgerOperatorAction(a){t.Fatal("unexpected envelope",a)}}
  for _,a:=range []string{"ledger.reconcile.case.assign","ledger.adjustment.get","ledger.accounting-period.create","ledger.trial-balance.report"}{if !ledgerOperatorAction(a){t.Fatal("missing trusted envelope",a)}}
 }
+
+func TestTradeAuditReadPermissions(t *testing.T){for _,a:=range []string{"payorder.events","callback.list","notify.attempts","exception.list"}{r,ok:=routes[a];if !ok||!permitted(system.Identity{Permissions:[]string{"trade:read"}},r)||permitted(system.Identity{Permissions:[]string{"merchant:read"}},r){t.Fatal("incorrect audit permission",a)}}}
+
+func TestNewFileAndMerchantOwnerPermissions(t *testing.T){
+ if permitted(system.Identity{Permissions:[]string{"system:file:read"}},routes["file.upload"]){t.Fatal("reader can upload")}
+ if !permitted(system.Identity{Permissions:[]string{"system:file:read"}},routes["file.download"]){t.Fatal("file reader denied")}
+ if permitted(system.Identity{Permissions:[]string{"merchant:write"}},routes["portal.admin.owner.save"]){t.Fatal("delegated operator can reset owner")}
+ for _,a:=range []string{"file.register","file.get","portal.login","portal.credential.create","cashier.select"}{if _,ok:=routes[a];ok{t.Fatal("internal action exposed",a)}}
+}

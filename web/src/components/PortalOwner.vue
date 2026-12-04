@@ -1,0 +1,13 @@
+<script setup lang="ts">
+import {computed,onMounted,ref} from 'vue'
+import {NAlert,NButton,NForm,NFormItem,NInput,NModal,NSpace} from 'naive-ui'
+import {api} from '../api'
+import type {Row} from '../shared/operations'
+const props=defineProps<{merchantId:number}>()
+const rows=ref<Row[]>([]),username=ref(''),password=ref(''),busy=ref(false),error=ref(''),notice=ref(''),confirm=ref(false)
+const owner=computed(()=>rows.value.find(x=>x.role==='OWNER'))
+async function load(){busy.value=true;error.value='';try{rows.value=await api<Row[]>('portal.admin.users',{merchant_id:props.merchantId});username.value=owner.value?.username??''}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
+async function save(){if(busy.value)return;busy.value=true;error.value='';notice.value='';try{await api('portal.admin.owner.save',{merchant_id:props.merchantId,username:username.value.trim(),password:password.value});confirm.value=false;await load();notice.value='账号密码已设置，旧会话已撤销'}catch(e){error.value=(e as Error).message;confirm.value=false}finally{password.value='';busy.value=false}}
+onMounted(load)
+</script>
+<template><section class="surface-card"><n-alert type="info">仅根管理员可开通或重置商户所有者账号。子账户由商户所有者管理，密码重置撤销旧会话。</n-alert><n-alert v-if="error" type="error">{{error}}</n-alert><n-alert v-if="notice" type="success">{{notice}}</n-alert><p>已有子账户：{{rows.filter(r=>r.role==='READER').length}}</p><n-form label-placement="top" style="max-width:460px"><n-form-item label="所有者账号"><n-input v-model:value="username" :disabled="!!owner||busy"/></n-form-item><n-form-item label="新密码（至少 12 字节）"><n-input v-model:value="password" type="password" :disabled="busy"/></n-form-item></n-form><n-button type="primary" :disabled="!username||!password||busy" @click="confirm=true">{{owner?'重置所有者密码':'开通所有者账号'}}</n-button><n-modal :show="confirm" preset="card" title="确认账号变更" style="width:min(460px,94vw)" :closable="false" :mask-closable="false"><p>请通过安全的独立渠道向商户交付密码。现有会话将失效。</p><template #footer><n-space justify="end"><n-button :disabled="busy" @click="confirm=false">取消</n-button><n-button type="primary" :loading="busy" @click="save">确认</n-button></n-space></template></n-modal></section></template>

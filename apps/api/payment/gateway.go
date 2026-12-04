@@ -16,7 +16,7 @@ import(
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
-type Gateway struct{Merchant,Trade,System,Ledger rpcwire.Client; CashierKey []byte}
+type Gateway struct{Merchant,Trade,System,Ledger,Channel rpcwire.Client; CashierKey []byte}
 func write(w http.ResponseWriter,httpCode int,data any,message string){
  w.Header().Set("Content-Type","application/json; charset=utf-8");w.Header().Set("Cache-Control","no-store")
  w.Header().Set("X-Content-Type-Options","nosniff");w.WriteHeader(httpCode)
@@ -26,7 +26,8 @@ func write(w http.ResponseWriter,httpCode int,data any,message string){
 func fail(w http.ResponseWriter,e error){
  n:=500;msg:="operation failed"
  switch status.Code(e){
- case codes.Unauthenticated:n=401;msg="invalid API authentication"
+ case codes.Unauthenticated:n=401;msg="invalid authentication"
+ case codes.PermissionDenied:n=403;msg="permission denied"
  case codes.AlreadyExists,codes.Aborted:n=409;msg="duplicate or conflicting request"
  case codes.InvalidArgument:n=400;msg="invalid request"
  case codes.NotFound:n=404;msg="payment not found"
@@ -38,8 +39,10 @@ func header(r *http.Request,k string)string{v:=r.Header.Values(k);if len(v)!=1{r
 func(g Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if r.URL.Path=="/health/live"&&r.Method=="GET"{write(w,200,map[string]string{"service":"payment-api"},"success");return}
  path:=r.URL.Path
+ if strings.HasPrefix(path,"/portal/v1/"){g.portal(w,r);return}
  if r.Method=="POST"&&strings.HasPrefix(path,"/callback/v1/")&&strings.Count(path,"/")==3&&openauth.ValidPath(path)&&r.URL.EscapedPath()==path&&r.URL.RawQuery==""{g.callback(w,r);return}
  if path=="/cashier/v1/payment"&&r.Method=="GET"&&r.URL.RawQuery==""{g.cashier(w,r);return}
+ if path=="/cashier/v1/methods"||path=="/cashier/v1/select"{g.cashierMethod(w,r);return}
  if _,ok:=merchantReadRoutes[path];ok&&r.Method=="GET"{g.merchantRead(w,r);return}
  if strings.HasPrefix(path,"/open/v1/refunds"){g.refund(w,r);return}
  create:=r.Method=="POST"&&path=="/open/v1/payments"

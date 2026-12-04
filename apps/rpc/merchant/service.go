@@ -18,11 +18,16 @@ type Merchant struct{ID uint64 `json:"id"`;Code string `json:"code"`;Name string
 type Credential struct{ID uint64 `json:"id"`;MerchantID uint64 `json:"merchant_id"`;APIKey string `json:"api_key"`;Status int `json:"status"`}
 func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
+ case "portal.login":return s.portalLogin(ctx,c.Body)
+ case "portal.authorize","portal.logout","portal.password","portal.users","portal.user.save","portal.credentials","portal.credential.create","portal.credential.revoke":return s.portalCommand(ctx,c.Action,c.Body)
+ case "portal.admin.users","portal.admin.owner.save":return s.portalAdmin(ctx,c.Action,c.Body)
  case "notify.sign":return s.signNotification(ctx,c.Body)
  case "open.authenticate":return s.authenticate(ctx,c.Body)
  case "merchant.list":
   rows,e:=s.DB.QueryContext(ctx,"SELECT id,merchant_code,name,status FROM merchant ORDER BY id DESC LIMIT 500");if e!=nil{return nil,e};defer rows.Close()
   out:=[]Merchant{};for rows.Next(){var m Merchant;if e=rows.Scan(&m.ID,&m.Code,&m.Name,&m.Status);e!=nil{return nil,e};out=append(out,m)};return out,rows.Err()
+ case "merchant.profile.get","merchant.profile.save":return s.merchantProfile(ctx,c.Body,c.Action=="merchant.profile.save")
+ case "merchant.settlement-policy.get","merchant.settlement-policy.save":return s.settlementPolicy(ctx,c.Body,c.Action=="merchant.settlement-policy.save")
  case "merchant.get":
   var q struct{ID uint64 `json:"id"`};if e:=rpcwire.Decode(c.Body,&q);e!=nil{return nil,e};if q.ID==0{return nil,rpcwire.Bad("merchant required")}
   var m Merchant;e:=s.DB.QueryRowContext(ctx,"SELECT id,merchant_code,name,status FROM merchant WHERE id=?",q.ID).Scan(&m.ID,&m.Code,&m.Name,&m.Status)

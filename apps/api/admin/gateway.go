@@ -18,6 +18,9 @@ import(
 type Route struct{Service,Permission string;Root bool}
 var routes=map[string]Route{
  "config.list":{"system","system:config:read",false},
+ "file.list":{"system","system:file:read",false},
+ "file.upload":{"system","system:file:write",false},
+ "file.download":{"system","system:file:read",false},
  "config.update":{"system","system:config:write",false},
  "config.update-batch":{"system","system:config:write",false},
  "role.list":{"system","system:role:read",false},
@@ -27,6 +30,12 @@ var routes=map[string]Route{
  "admin.save":{"system","system:admin:write",true},
  "merchant.list":{"merchant","merchant:read",false},
  "merchant.get":{"merchant","merchant:read",false},
+ "portal.admin.users":{"merchant","merchant:read",true},
+ "portal.admin.owner.save":{"merchant","merchant:write",true},
+ "merchant.profile.get":{"merchant","merchant:read",false},
+ "merchant.profile.save":{"merchant","merchant:write",false},
+ "merchant.settlement-policy.get":{"merchant","ledger:account:read",false},
+ "merchant.settlement-policy.save":{"merchant","ledger:payout:prepare",true},
  "merchant.save":{"merchant","merchant:write",false},
  "credential.list":{"merchant","merchant:credential:write",false},
  "credential.create":{"merchant","merchant:credential:write",false},
@@ -52,6 +61,12 @@ var routes=map[string]Route{
  "trade.stats.overview":{"trade","trade:read",false},
  "bizorder.get":{"trade","trade:read",false},
  "payorder.get":{"trade","trade:read",false},
+ "payorder.events":{"trade","trade:read",false},
+ "payorder.query-audit":{"trade","trade:read",false},
+ "payorder.query-upstream":{"trade","trade:query",false},
+ "callback.list":{"trade","trade:read",false},
+ "notify.attempts":{"trade","trade:read",false},
+ "exception.list":{"trade","trade:read",false},
  "refund.list":{"trade","trade:read",false},
  "refund.get":{"trade","trade:read",false},
  "notify.list":{"trade","trade:read",false},
@@ -158,6 +173,8 @@ func fail(w http.ResponseWriter,e error){
  respond(w,n,nil,msg)
 }
 func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
+ if r.URL.Path=="/admin/v1/file.upload"{g.uploadFile(w,r);return}
+ if r.URL.Path=="/admin/v1/file.download"{g.downloadFile(w,r);return}
  if r.URL.Path=="/admin/v1/ledger.reconcile.case.upload" { g.uploadEvidence(w,r);return }
  if r.URL.Path=="/admin/v1/ledger.reconcile.case.download" { g.downloadEvidence(w,r);return }
  if r.URL.Path=="/health/live"&&r.Method==http.MethodGet{respond(w,200,map[string]string{"service":"admin-api","status":"alive"},"ok");return}
@@ -176,7 +193,8 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   respond(w,200,out,"ok");return
  }
  route,known:=routes[action]
- if !known&&action!="me"&&action!="logout"{respond(w,404,nil,"not found");return}
+ ownMFA:=action=="mfa.status"||action=="mfa.begin"||action=="mfa.confirm"||action=="mfa.disable"
+ if !known&&!ownMFA&&action!="me"&&action!="logout"{respond(w,404,nil,"not found");return}
  token,ok:=strings.CutPrefix(r.Header.Get("Authorization"),"Bearer ")
  if !ok||token==""||len(token)>4096{respond(w,401,nil,"authentication required");return}
  authBody:=map[string]string{"token":token}
@@ -184,8 +202,14 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if e=sys.Call(ctx,"authorize",authBody,&identity);e!=nil{fail(w,e);return}
  if action=="me"{respond(w,200,identity,"ok");return}
  if action=="logout"{if e=sys.Call(ctx,"logout",authBody,&out);e!=nil{fail(w,e);return};respond(w,200,out,"ok");return}
+ if ownMFA{
+  var q struct{Password string `json:"password"`;Factor string `json:"factor"`}
+  if e=rpcwire.Decode(body,&q);e!=nil{fail(w,e);return}
+  if e=sys.Call(ctx,action,map[string]string{"token":token,"password":q.Password,"factor":q.Factor},&out);e!=nil{fail(w,e);return}
+  respond(w,200,out,"ok");return
+ }
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
- if route.Service=="trade" && action=="notify.retry" {
+ if route.Service=="trade" && (action=="notify.retry"||action=="payorder.query-upstream") {
   var payload map[string]json.RawMessage
   if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
   actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID))

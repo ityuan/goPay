@@ -1,0 +1,49 @@
+USE mpay_trade;
+CREATE TABLE IF NOT EXISTS pay_state_event (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ pay_no VARCHAR(64) NOT NULL,
+ from_state VARCHAR(24) NOT NULL DEFAULT '',
+ to_state VARCHAR(24) NOT NULL,
+ event_type VARCHAR(48) NOT NULL,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ KEY idx_pay_event(pay_no,id)
+);
+CREATE TABLE IF NOT EXISTS provider_callback_audit (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ pay_no VARCHAR(64) NOT NULL,
+ body_sha256 CHAR(64) NOT NULL,
+ body_size INT UNSIGNED NOT NULL,
+ outcome ENUM('RECEIVED','ACCEPTED','REJECTED') NOT NULL DEFAULT 'RECEIVED',
+ result_code VARCHAR(48) NOT NULL DEFAULT '',
+ received_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ completed_at DATETIME(6) NULL,
+ KEY idx_callback_pay(pay_no,id)
+);
+CREATE TABLE IF NOT EXISTS merchant_notify_attempt (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ event_id VARCHAR(64) NOT NULL,
+ attempt_no INT UNSIGNED NOT NULL,
+ destination_host VARCHAR(255) NOT NULL DEFAULT '',
+ body_sha256 CHAR(64) NOT NULL,
+ body_size INT UNSIGNED NOT NULL,
+ http_status INT NOT NULL,
+ result_code VARCHAR(48) NOT NULL,
+ resulting_state VARCHAR(24) NOT NULL,
+ duration_ms BIGINT UNSIGNED NOT NULL,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ KEY idx_notify_attempt(event_id,id)
+);
+
+CREATE TABLE IF NOT EXISTS pay_query_audit (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ pay_no VARCHAR(64) NOT NULL,
+ actor_id VARCHAR(128) NOT NULL,
+ reason VARCHAR(256) NOT NULL,
+ request_key VARCHAR(128) NOT NULL,
+ outcome ENUM('REQUESTED','RECORDED','NO_TERMINAL_FACT','UNCONFIRMED') NOT NULL DEFAULT 'REQUESTED',
+ provider_status VARCHAR(32) NOT NULL DEFAULT '',
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ completed_at DATETIME(6) NULL,
+ UNIQUE KEY uk_query_request(pay_no,request_key),
+ KEY idx_query_pay(pay_no,id)
+);
