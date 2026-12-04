@@ -22,7 +22,7 @@ func(f transferRoundTripper) RoundTrip(r *http.Request)(*http.Response,error){re
 func TestUnifiedTransferUsesConfiguredSceneAndSignedResponse(t *testing.T) {
  key,err:=rsa.GenerateKey(rand.Reader,2048);if err!=nil{t.Fatal(err)}
  transferNo:="T0123456789ABCDEF0123456789ABCD"
- response:=[]byte(`{"out_biz_no":"T0123456789ABCDEF0123456789ABCD","order_id":"202612041234567890","status":"SUCCESS","trans_date":"2026-12-04 14:30:00"}`)
+ response:=[]byte(`{"out_biz_no":"T0123456789ABCDEF0123456789ABCD","order_id":"202612041234567890","code":"10000","status":"SUCCESS","trans_date":"2026-12-04 14:30:00"}`)
  signature,err:=provider.SignRSA2(key,response);if err!=nil{t.Fatal(err)}
  envelope,err:=json.Marshal(map[string]json.RawMessage{
   "alipay_fund_trans_uni_transfer_response":response,
