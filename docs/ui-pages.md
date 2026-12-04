@@ -277,3 +277,13 @@
 - 真实支付宝/微信沙箱、APP/JSAPI/H5 真机端侧、可信代理 IP、return_url 域名策略、商户限额、浏览器 E2E 和生产运维 runbook 尚未完成。
 - **合并决策：暂缓合并 main**。先修复 P1-1/P1-3 并重新跑全量 CI，再完善派发崩溃恢复 runbook；合并后继续保持 `transfer.enabled=false`，真实商户沙箱验收通过并另行审批前不得打开。
 - 分支比较：工作分支相对 main ahead 167、behind 0；当前未创建本轮开放 PR；GitHub API 显示 main 和工作分支均未启用 branch protection。本轮未合并。
+
+
+
+### 五阶段集中实施更新（2026-12-04）
+
+- **代码修复**：转账开关关闭时仅停止新派发，已派发单继续查单和完成 Ledger 终态；微信转账 SUCCESS 必须核对服务商 `transfer_amount`。新增 Worker MySQL 集成测试和微信金额负向测试。
+- **异常恢复**：新增 `docs/runbooks/transfer-unknown-recovery.md`，明确 UNKNOWN 止损、只读排查、服务商核验、双人审批及禁止重置 dispatch marker 重发。
+- **本地沙箱**：新增 `docs/runbooks/local-provider-sandbox-acceptance.md`，列出隔离数据库、支付宝/微信凭据、APP/H5/JSAPI、转账终态和证据签字验收流程。实际真实沙箱尚未运行。
+- **CI**：修复后的新代码必须手动执行 workflow_dispatch；CI #102 仅是修复前基线，不能代替本轮复验。
+- **PR**：本轮建立 draft PR 用于 review 和 CI，不自动合并；生产开关保持关闭。
