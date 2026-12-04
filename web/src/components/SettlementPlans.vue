@@ -18,6 +18,7 @@ const columns:DataTableColumns<Row>=[
  {title:'计划状态',key:'state',render:r=>h(NTag,{type:r.state==='REVIEW_REQUIRED'?'warning':'default',size:'small'},()=>r.state==='REVIEW_REQUIRED'?'待复核':'低于门槛')},
  {title:'复核/预占状态',key:'action_state',render:r=>h(NTag,{type:r.action_state==='PREPARED'?'success':r.action_state==='REVIEW_REQUIRED'?'error':r.action_state==='PREPARING'?'warning':'default',size:'small'},()=>String(r.action_state||'未处理'))},
  {title:'出款批次',key:'payout_batch_no',minWidth:160},
+ {title:'批次状态',key:'payout_state',width:100,render:r=>String(r.payout_state||'—')},
  {title:'操作',key:'actions',width:170,render:r=>h(NSpace,{size:6},()=>[
   ...(canReview&&r.state==='REVIEW_REQUIRED'&&!r.action_state?[h(NButton,{text:true,type:'primary',size:'small',disabled:busy.value,onClick:()=>open(r,'PREPARE')},()=> '准备出款'),h(NButton,{text:true,type:'error',size:'small',disabled:busy.value,onClick:()=>open(r,'REJECT')},()=> '驳回')]:[]),
   ...(canReview&&r.action_state==='PREPARING'&&r.decision==='PREPARE'&&r.request_key?[h(NButton,{text:true,type:'warning',size:'small',disabled:busy.value,onClick:()=>resume(r)},()=> '恢复准备')]:[])
