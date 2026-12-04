@@ -118,6 +118,10 @@ func (s Service) transferAdapter(ctx context.Context,v transferExecution)(contra
 func (s Service) createTransfer(ctx context.Context,raw []byte)(any,error) {
  var q struct{TransferNo string `json:"transfer_no"`}
  if err:=rpcwire.Decode(raw,&q);err!=nil{return nil,err};if !execNo.MatchString(q.TransferNo){return nil,rpcwire.Bad("invalid transfer number")}
+ // Defense in depth: reserve and create are new-dispatch operations.
+ // queryTransfer deliberately remains available while the kill switch is off.
+ enabled,err:=s.transferEnabled(ctx);if err!=nil{return nil,err}
+ if !enabled{return nil,status.Error(codes.FailedPrecondition,"transfer execution disabled")}
  v,err:=s.loadTransfer(ctx,q.TransferNo);if err!=nil{return nil,err}
  // Validate the immutable provider snapshot and required credentials before
  // committing the one-way dispatch marker. A local configuration failure
