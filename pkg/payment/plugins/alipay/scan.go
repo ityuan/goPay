@@ -52,6 +52,8 @@ func(a Scan) request(ctx context.Context,method string,biz any,notify bool)(json
 }
 func(a Scan) Precreate(ctx context.Context,o contract.ScanOrder)(contract.Result,error){
  if !provider.ValidOrder(o)||o.Subject==""||!o.ExpiresAt.After(time.Now())||!strings.HasPrefix(a.NotifyURL,"https://"){return contract.Result{},errors.New("invalid Alipay order")}
+ if o.PaymentScene=="APP"||o.PaymentScene=="H5"{return a.mobilePresentation(o)}
+ if o.PaymentScene!=""&&o.PaymentScene!="NATIVE"{return contract.Result{},errors.New("unsupported Alipay payment scene")}
  // Express expiry is relative. Floor to whole minutes so it never exceeds
  // the local deadline; refuse a sub-minute remaining lifetime.
  mins:=int(time.Until(o.ExpiresAt)/time.Minute);if mins<1{return contract.Result{},errors.New("insufficient payment lifetime")}
