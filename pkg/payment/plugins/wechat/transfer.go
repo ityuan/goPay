@@ -33,7 +33,7 @@ func transferTime(raw string) time.Time {
 func (n Native) CreateTransfer(ctx context.Context, t contract.TransferOrder) (contract.TransferResult,error) {
  if t.TransferNo==""||len(t.TransferNo)>32||!regexpAlphaNumeric.MatchString(t.TransferNo)||
   t.AccountType!="WECHAT_OPENID"||strings.TrimSpace(t.Account)==""||len(t.Account)>64||
-  strings.TrimSpace(t.AccountName)==""||len(t.AccountName)>128||t.Amount<=0||t.Currency!="CNY"||
+  strings.TrimSpace(t.AccountName)==""||len(t.AccountName)>128||t.Amount<30||t.Currency!="CNY"||
   strings.TrimSpace(t.Reason)==""||len([]rune(t.Reason))>32||
   n.TransferSceneID==""||n.TransferSceneInfoType==""||n.TransferSceneInfoContent=="" {
   return contract.TransferResult{},errors.New("invalid WeChat merchant transfer configuration or beneficiary")
@@ -81,9 +81,9 @@ func(n Native) transferFact(t contract.TransferOrder,raw []byte)(contract.Transf
  out:=contract.TransferResult{TransferNo:t.TransferNo,ProviderTransferNo:v.TransferBillNo,ProviderState:v.State,PackageInfo:v.PackageInfo,FailureReason:v.FailReason,Status:contract.TransferUnknown}
  switch v.State{
  case "SUCCESS":
-  out.Status=contract.TransferSuccess;out.BeneficiaryVerified=true;out.SuccessAt=transferTime(v.UpdateTime);if out.SuccessAt.IsZero(){out.SuccessAt=time.Now().UTC()}
+  out.SuccessAt=transferTime(v.UpdateTime);if out.SuccessAt.IsZero()||out.ProviderTransferNo==""{return contract.TransferResult{},errors.New("WeChat transfer success evidence incomplete")};out.Status=contract.TransferSuccess;out.BeneficiaryVerified=true
  case "WAIT_USER_CONFIRM":
-  out.Status=contract.TransferWaitUserConfirm
+  if out.PackageInfo==""{return contract.TransferResult{},errors.New("WeChat transfer confirmation package missing")};out.Status=contract.TransferWaitUserConfirm
  case "ACCEPTED","PROCESSING","TRANSFERING","CANCELING":
   out.Status=contract.TransferProcessing
  case "FAIL":
