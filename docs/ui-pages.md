@@ -240,3 +240,12 @@
 - **Web 自动化测试**：新增 `transferForm.ts`，由真实 `TransferWorkspace.vue` 使用；新增 `web/tests/transferForm.test.ts` 六项 Node 24 测试，覆盖人民币精确分转、金额非法/越界、收款账户状态、申请号和原因校验、payload 规范化、并发重复提交拦截及失败后重试。新增 `npm test` 并纳入 Web CI，保持无新增第三方依赖。
 - **CI #99 首轮**：https://github.com/ityuan/goPay/actions/runs/47305151452。Web 的 `npm test`、`npm run build` 成功；Migration Runner 成功；Go build 成功，但 `go test -race ./...` 暴露三个测试断言/模拟响应夹具问题（Worker 的持久化重试语义断言、Alipay signed response envelope fixture）。已修正 Worker 断言为验证 durable retry state，并改用与插件单测一致的 JSON RawMessage 签名响应 envelope；增加 Worker fixture eligibility 断言。**这些修订尚未重新执行 CI，不能记为通过。**
 - **当前结论**：三个测试缺口已有自动化测试代码并接入 CI；Go 测试最终复验待完成。MySQL 集成测试仅在 CI 提供的隔离数据库运行，不会访问真实支付商户；前端测试不连接生产 API。保持 `transfer.enabled=false`。
+
+
+### CI #100 复验结果（2026-12-04）
+
+- Run #100：https://github.com/ityuan/goPay/actions/runs/47306522391，提交 `b793d6a`，结论 **failure**。
+- Web Job：通过（`npm ci`、`npm test`、`npm run build`）。Migration Runner：通过。Go Job：`go build ./...` 通过，`go test -race ./...` 失败。
+- Go 失败项：`TestTransferChannelReserveCreateAndQueryAreIdempotent` 返回 Alipay business result not confirmed；`TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch` 的测试先关闭 RPC 连接，随后错误地断言服务端 handler 被调用两次。
+- CI #100 后修订：Worker 测试移除提前关闭 RPC 连接，使用模拟 provider Unavailable 响应并验证两次查询；Alipay 查询成功响应补齐 `code=10000`，并增强业务码错误诊断，便于定位真实返回码。以上改动已推送到工作分支，但尚未由后续 CI 复验。
+- 当前验收状态：Web、Migration Runner 通过；Go 集成测试待 CI #101 复验。不得将 CI #100 标记为通过。
