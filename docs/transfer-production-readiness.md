@@ -166,3 +166,15 @@ Web 的六项 Node 测试主要覆盖转账表单纯逻辑与重复提交门闩�
 - Migration Runner：SUCCESS（clean installs / legacy adoption / partial-schema refusal）
 - Web：SUCCESS（npm test + build）
 - 结论：代码级 CI 门槛通过；仍需 PR review 和本地商户沙箱/端侧验收，不代表真实渠道资金闭环已验收。
+
+
+## 八、PR #13 后续安全审查与 Ledger 一致性专项（2026-12-04）
+
+- 新增 `docs/reviews/pr-13-security-and-funds-acceptance.md`，覆盖 PR 56 文件/182 commits 范围、微信 APP SDK 签名、微信转账全状态金额核验、Worker/ Ledger 状态路径、H5 域名白名单和可信 IP 风险。
+- **新增修复 P1：微信 APP 支付签名字段顺序错误**。已按微信 APP SDK 官方规范修正为 appid / partnerid / prepayid / package / noncestr / timestamp，并修订测试使用独立规范串验签。参考微信官方文档：https://pay.wechatpay.cn/doc/v3/partner/4013080233。
+- 微信转账金额现在对所有服务商状态统一校验，不仅 SUCCESS；增加 FAIL 金额缺失/错配测试。
+- Worker 新增 provider failure → Ledger release、WAIT_USER_CONFIRM → SUCCESS、UNKNOWN 暂时不可查 → 原单恢复成功测试；Ledger service 集成测试新增 payout FAILED / RELEASED hold 幂等测试。
+- **CI #103 不是最新 head 的验证**：上述改动在 #103 后提交，必须重新手动执行 CI。
+- 尚未完成本地支付宝/微信真实沙箱和 APP/H5/JSAPI 真机验收；当前会话没有本地服务运行时或商户沙箱凭据。
+- 安全剩余项：H5 return_url 需要商户域名白名单；Open API H5 payer_client_ip 由商户服务端可信提取；商户/渠道转账限额需配置化；UNKNOWN 需接入告警工单系统。
+- **合并决策：继续暂缓**，保持 PR Draft、`transfer.enabled=false`。
