@@ -53,6 +53,7 @@
 - 调账/冲正不允许改写原 Journal；经独立审批后在事务中生成新 Journal。
 - 已有账户余额、Journal 列表/详情、账户活动、清算批次、对账差异、日终试算平衡和调账审计查询。
 - 商户出款支持准备、确认和失败状态；实际银行转账执行留待本地运行时验收。
+- 商户结算计划由 Worker 生成版本化快照；管理员可对快照作唯一 PREPARE/REJECT 决策。PREPARE 使用稳定幂等键调用既有出款准备事务，仅创建 PREPARED Ledger 余额预占；不调用银行、不写银行出款 Journal、不确认到账。PREPARING 状态通过相同 request_key 恢复。
 
 ## 6. 系统配置与密钥
 
@@ -60,14 +61,15 @@
 - 支持受控配置更新：站点名称、支付过期时间、通知重试策略和 HTTPS callback base。
 - payment.enabled、transfer.enabled 和业务时区保持只读保护，避免普通管理操作意外开启资金操作或改变额度业务日口径。
 - 通道平台验签公钥支持 key_id、有效期、启停和每笔支付订单信任快照；商户 API 凭证支持新增和撤销。
+- channel.connection-preflight 只在本地解密和校验已保存插件配置、当前信任公钥及 HTTPS callback base；不发起上游网络请求，不创建支付尝试。既有 connection-test 仍仅对已有派发尝试做签名只读查单。
 - 生产 Secret Manager、KMS、密钥轮换和审计仍属于部署/安全验收任务。
 
 ## 7. Migration 与测试
 
-- 当前数据库迁移：002–018；历史迁移文件不可修改，结构变化必须新增 migration。
+- 当前候选数据库迁移：002–029（28 个版本）；Migration 029 新增商户结算计划复核动作表。CI #83 通过前仍视为开发分支候选。历史迁移文件不可修改，结构变化必须新增 migration。
 - 本地迁移：`bash deploy/dev/migrate.sh`；迁移器校验已应用文件 SHA-256，支持干净安装、旧库接管和部分 Schema fail-closed。
 - CI 执行 Go build、Go race tests、MySQL migration runner 和 Vue build。
-- CI 通过证明代码及自动化测试覆盖范围内的行为，不代表真实支付、真实清算或生产安全验收。
+- CI 通过证明代码及自动化测试覆盖范围内的行为，不代表真实支付、真实清算或生产安全验收。Migration 029 需验证干净安装、重复执行和旧库升级。
 
 ## 8. 明确的运行与验收边界
 
