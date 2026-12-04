@@ -58,6 +58,18 @@ func TestLedgerDoubleEntryRefundSettlementAndReconciliation(t *testing.T){
  if _,e=s.confirmPayout(ctx,conflictingRaw);status.Code(e)!=codes.AlreadyExists{t.Fatal("conflicting bank reference accepted",e)}
  var holdEvents int;if e=db.QueryRow("SELECT COUNT(*) FROM ledger_payout_hold_event WHERE batch_no=?",payout.BatchNo).Scan(&holdEvents);e!=nil||holdEvents!=2{t.Fatal("hold event count",holdEvents,e)}
  holdRaw,_:=json.Marshal(map[string]string{"batch_no":payout.BatchNo});hold,e:=s.holdQuery(ctx,"ledger.hold.get",holdRaw);if e!=nil||hold.(map[string]any)["hold"].(holdRow).FrozenMinor!=0{t.Fatal("consumed hold",e)}
+
+// A provider-confirmed failure releases the second prepared payout exactly once.
+ failRaw,e:=json.Marshal(map[string]string{"batch_no":payout2.BatchNo,"reason":"provider rejected recipient"});if e!=nil{t.Fatal(e)}
+ if out,e:=s.failPayout(ctx,failRaw);e!=nil||out.(map[string]string)["status"]!="FAILED"{t.Fatal("release payout hold",out,e)}
+ if out,e:=s.failPayout(ctx,failRaw);e!=nil||out.(map[string]string)["status"]!="FAILED"{t.Fatal("idempotent payout release",out,e)}
+ conflictingFail,_:=json.Marshal(map[string]string{"batch_no":payout2.BatchNo,"reason":"different failure reason"})
+ if _,e=s.failPayout(ctx,conflictingFail);status.Code(e)!=codes.FailedPrecondition{t.Fatal("released payout accepted conflicting failure",e)}
+ var releasedEvents int
+ if e=db.QueryRow("SELECT COUNT(*) FROM ledger_payout_hold_event WHERE batch_no=? AND event_type IN ('RESERVED','RELEASED')",payout2.BatchNo).Scan(&releasedEvents);e!=nil||releasedEvents!=2{t.Fatal("released hold event count",releasedEvents,e)}
+ releaseRaw,_:=json.Marshal(map[string]string{"batch_no":payout2.BatchNo})
+ released,e:=s.holdQuery(ctx,"ledger.hold.get",releaseRaw)
+ if e!=nil||released.(map[string]any)["hold"].(holdRow).FrozenMinor!=0{t.Fatal("released hold still frozen",released,e)}
  rec.Lines=append(rec.Lines,ReconciliationLine{EventType:"PAYOUT",ExternalRef:conf.BankReference,Amount:500,Currency:"CNY"})
  rec.Lines=append(rec.Lines,ReconciliationLine{EventType:"PAYMENT",ExternalRef:p2.ProviderTradeNo,PayNo:p2.PayNo,Amount:p2.Amount,Currency:p2.Currency})
  rv,e:=s.reconcile(ctx,rec);if e!=nil{t.Fatal(e)};if rv.(map[string]any)["status"]!="MISMATCH"||rv.(map[string]any)["matched_lines"]!=uint32(2){t.Fatal(rv)}
