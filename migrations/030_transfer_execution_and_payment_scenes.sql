@@ -143,3 +143,6 @@ CREATE TABLE IF NOT EXISTS channel_transfer_execution (
 );
 
 USE mpay_channel;
+
+USE mpay_system;
+INSERT IGNORE INTO sys_config(config_key,group_code,config_value) VALUES ('transfer.enabled','payment',CAST('false' AS JSON));
