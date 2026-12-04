@@ -5,6 +5,7 @@ import (
  "crypto/hmac"
  "crypto/sha256"
  "encoding/hex"
+ "encoding/xml"
  "errors"
  "fmt"
  "io"
@@ -94,6 +95,50 @@ func (s *s3EvidenceStore) check(resp *http.Response,allowed ...int)error{
  for _,v:=range allowed{if resp.StatusCode==v{io.Copy(io.Discard,io.LimitReader(resp.Body,4096));return nil}}
  b,_:=io.ReadAll(io.LimitReader(resp.Body,4096));return fmt.Errorf("S3 returned %s: %s",resp.Status,strings.TrimSpace(string(b)))
 }
+type lifecycleRuleRaw struct { Inner string `xml:",innerxml"` }
+type lifecycleConfigRaw struct {
+ XMLName xml.Name
+ Rules []lifecycleRuleRaw `xml:"Rule"`
+}
+func lifecycleRuleID(inner string)(string,error){
+ var rule struct{ID string `xml:"ID"`}
+ if err:=xml.Unmarshal([]byte("<Rule>"+inner+"</Rule>"),&rule);err!=nil{return "",err}
+ return rule.ID,nil
+}
+// Merge GoPay's lifecycle rules with the existing bucket configuration. S3's
+// PutBucketLifecycleConfiguration replaces the entire document, so sending
+// only our rules would silently remove unrelated operator-managed policies.
+func (s *s3EvidenceStore) lifecycleConfiguration(ctx context.Context,bucket string,retention int)([]byte,error){
+ const emptyHash="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ resp,err:=s.signed(ctx,http.MethodGet,bucket,"","lifecycle=","",emptyHash,"",nil,0)
+ if err!=nil{return nil,err}
+ existing:=lifecycleConfigRaw{}
+ switch resp.StatusCode{
+ case http.StatusOK:
+  raw,readErr:=io.ReadAll(io.LimitReader(resp.Body,2<<20+1));resp.Body.Close()
+  if readErr!=nil{return nil,readErr}
+  if len(raw)>2<<20{return nil,errors.New("existing S3 lifecycle configuration is too large")}
+  if err=xml.Unmarshal(raw,&existing);err!=nil{return nil,fmt.Errorf("parse existing S3 lifecycle configuration: %w",err)}
+  if existing.XMLName.Local!="LifecycleConfiguration"{return nil,errors.New("invalid existing S3 lifecycle configuration")}
+ case http.StatusNotFound:
+  resp.Body.Close()
+ default:
+  body,_:=io.ReadAll(io.LimitReader(resp.Body,4096));resp.Body.Close()
+  return nil,fmt.Errorf("read existing S3 lifecycle configuration: %s: %s",resp.Status,strings.TrimSpace(string(body)))
+ }
+ var out strings.Builder
+ out.WriteString(`<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">`)
+ for _,rule:=range existing.Rules{
+  id,parseErr:=lifecycleRuleID(rule.Inner);if parseErr!=nil{return nil,fmt.Errorf("parse existing S3 lifecycle rule: %w",parseErr)}
+  switch id{case "evidence-retention","healthcheck-retention","healthcheck-expired-delete-markers":continue}
+  out.WriteString("<Rule>");out.WriteString(rule.Inner);out.WriteString("</Rule>")
+ }
+ fmt.Fprintf(&out,"<Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>%d</NoncurrentDays></NoncurrentVersionExpiration></Rule>",retention,retention)
+ out.WriteString("<Rule><ID>healthcheck-retention</ID><Status>Enabled</Status><Filter><Prefix>healthcheck/</Prefix></Filter><Expiration><Days>1</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule>")
+ out.WriteString("<Rule><ID>healthcheck-expired-delete-markers</ID><Status>Enabled</Status><Filter><Prefix>healthcheck/</Prefix></Filter><Expiration><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration></Rule>")
+ out.WriteString("</LifecycleConfiguration>")
+ return []byte(out.String()),nil
+}
 func (s *s3EvidenceStore) ensureBucket(ctx context.Context,bucket string,retention int)error{
  empty:=sha256.Sum256(nil);hash:=hex.EncodeToString(empty[:])
  // Prefer pre-provisioned buckets so the runtime application role does not
@@ -113,12 +158,8 @@ func (s *s3EvidenceStore) ensureBucket(ctx context.Context,bucket string,retenti
  r.Body.Close()
  versionXML:=[]byte("<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>")
  vh:=hexSHA(versionXML);r,err=s.signed(ctx,http.MethodPut,bucket,"","versioning=","application/xml",vh,"",strings.NewReader(string(versionXML)),int64(len(versionXML)));if err!=nil{return err};if err=s.check(r,200,204);err!=nil{return err}
- life:=fmt.Sprintf("<LifecycleConfiguration>"+
-  "<Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>%d</NoncurrentDays></NoncurrentVersionExpiration></Rule>"+
-  "<Rule><ID>healthcheck-retention</ID><Status>Enabled</Status><Filter><Prefix>healthcheck/</Prefix></Filter><Expiration><Days>1</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule>"+
-  "<Rule><ID>healthcheck-expired-delete-markers</ID><Status>Enabled</Status><Filter><Prefix>healthcheck/</Prefix></Filter><Expiration><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration></Rule>"+
-  "</LifecycleConfiguration>",retention,retention)
- lb:=[]byte(life);r,err=s.signed(ctx,http.MethodPut,bucket,"","lifecycle=","application/xml",hexSHA(lb),"",strings.NewReader(life),int64(len(lb)));if err!=nil{return err};return s.check(r,200,204)
+ lb,err:=s.lifecycleConfiguration(ctx,bucket,retention);if err!=nil{return err}
+ r,err=s.signed(ctx,http.MethodPut,bucket,"","lifecycle=","application/xml",hexSHA(lb),"",strings.NewReader(string(lb)),int64(len(lb)));if err!=nil{return err};return s.check(r,200,204)
 }
 func (s *s3EvidenceStore) verifyObject(ctx context.Context,bucket,key,digest string,size int64)error{
  emptyHash:="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

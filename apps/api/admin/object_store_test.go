@@ -104,6 +104,7 @@ func TestEnsureBucketCreatesOnlyWhenMissing(t *testing.T){
  createCalls:=0
  server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if r.Method==http.MethodHead&&strings.Trim(r.URL.Path,"/")=="new-bucket"{if exists{w.WriteHeader(200)}else{http.NotFound(w,r)};return}
+  if r.Method==http.MethodGet&&r.URL.RawQuery=="lifecycle="{http.NotFound(w,r);return}
   if r.Method==http.MethodPut&&r.URL.RawQuery==""{createCalls++;exists=true;w.WriteHeader(200);return}
   if r.Method==http.MethodPut&&(r.URL.RawQuery=="versioning="||r.URL.RawQuery=="lifecycle="){io.Copy(io.Discard,r.Body);w.WriteHeader(200);return}
   http.Error(w,"unexpected request",400)
