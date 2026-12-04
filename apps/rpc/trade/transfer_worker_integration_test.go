@@ -79,6 +79,7 @@ func TestTransferWorkerQueriesOriginalTransferAndConfirmsLedgerOnce(t *testing.T
 	db := transferWorkerTestDB(t)
 	transferNo := "T_WORKER_SUCCESS_001"
 	insertTransferWorkerFixture(t, db, transferNo, "EXECUTING")
+	if _,err:=db.Exec("UPDATE trade_transfer_request SET lease_token='expired-worker-lease' WHERE transfer_no=?",transferNo);err!=nil{t.Fatal(err)}
 	var queryCalls, confirmCalls atomic.Int32
 	execution := startTransferWorkerRPC(t, func(_ context.Context, c rpcwire.Command)(any,error) {
 		if c.Action != "transfer.query" { t.Fatalf("unexpected execution action %q", c.Action) }
