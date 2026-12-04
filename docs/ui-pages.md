@@ -292,7 +292,7 @@
 ### PR #13 安全审查与资金一致性专项更新（2026-12-04）
 
 - 新增 `docs/reviews/pr-13-security-and-funds-acceptance.md`，记录 56 文件 PR 审查范围、签名与金额核验问题、Ledger 状态流、H5 域名与可信 IP 风险。
-- 修复微信 APP 支付 SDK 签名串字段顺序，并调整测试按官方 canonical string 独立验签。
+- 核验微信 APP 支付 SDK 签名串与官方四行 canonical string 一致，并调整测试按官方规范独立验签。
 - 微信转账服务商事实在所有状态下校验金额；新增 FAIL 缺失/错配金额负向测试。
 - 新增 Worker 失败释放、WAIT_USER_CONFIRM 后成功、UNKNOWN 恢复成功测试；新增 Ledger payout FAILED/RELEASED hold 幂等测试。
 - CI #103 早于这些新增提交，需对最新 PR head 重新手动执行 CI。当前没有真实商户沙箱凭据及本地运行环境，支付宝/微信 APP/H5/JSAPI 实测仍标记为未验收。
