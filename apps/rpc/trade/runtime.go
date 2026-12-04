@@ -94,6 +94,7 @@ func(rt *Runtime) WorkerHandle(ctx context.Context,c rpcwire.Command)(any,error)
   errs:=[]string{}
   if e:=rt.workOrder(ctx);e!=nil{errs=append(errs,"order")}
   if e:=rt.workRefund(ctx);e!=nil{errs=append(errs,"refund")}
+  if e:=rt.workTransfer(ctx);e!=nil{errs=append(errs,"transfer")}
   if e:=rt.workOutbox(ctx);e!=nil{errs=append(errs,"outbox")}
   if e:=rt.workNotify(ctx);e!=nil{errs=append(errs,"notify")}
   return map[string]any{"retry_categories":errs},nil
