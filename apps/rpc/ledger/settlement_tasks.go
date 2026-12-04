@@ -1,5 +1,5 @@
 package ledger
-import("context";"database/sql";"encoding/json";"strings";"time";"github.com/ityuan/goPay/pkg/auth";"github.com/ityuan/goPay/pkg/rpcwire";"google.golang.org/grpc/codes";"google.golang.org/grpc/status")
+import("context";"database/sql";"encoding/json";"fmt";"strings";"time";"github.com/ityuan/goPay/pkg/auth";"github.com/ityuan/goPay/pkg/rpcwire";"google.golang.org/grpc/codes";"google.golang.org/grpc/status")
 type settlementTaskRow struct{
  BatchNo string `json:"batch_no"`; ActorID string `json:"actor_id"`; Reason string `json:"reason"`; DueAt time.Time `json:"due_at"`; State string `json:"state"`; Attempts uint32 `json:"attempts"`; NextAt time.Time `json:"next_at"`; LastResult string `json:"last_result"`; UpdatedAt time.Time `json:"updated_at"`
 }
@@ -58,6 +58,68 @@ func(s Service) SnapshotMerchantPlan(ctx context.Context,p SettlementPolicySnaps
 }
 func(s Service) settlementPlanList(ctx context.Context,raw []byte)(any,error){
  var q struct{MerchantID uint64 `json:"merchant_id"`};if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};if q.MerchantID==0{return nil,rpcwire.Bad("merchant required")}
- rows,e:=s.DB.QueryContext(ctx,"SELECT policy_version,due_at,cycle_days,minimum_minor,payable_minor,reserved_minor,suggested_minor,state,created_at FROM ledger_merchant_settlement_plan WHERE merchant_id=? ORDER BY due_at DESC,policy_version DESC LIMIT 100",q.MerchantID);if e!=nil{return nil,e};defer rows.Close()
- out:=[]map[string]any{};for rows.Next(){var version uint64;var due,at time.Time;var cycle int;var min,payable,reserved,suggested int64;var state string;if e=rows.Scan(&version,&due,&cycle,&min,&payable,&reserved,&suggested,&state,&at);e!=nil{return nil,e};out=append(out,map[string]any{"policy_version":version,"due_at":due,"cycle_days":cycle,"minimum_minor":min,"payable_minor":payable,"reserved_minor":reserved,"suggested_minor":suggested,"state":state,"created_at":at})};return out,rows.Err()
+ rows,e:=s.DB.QueryContext(ctx,`SELECT p.policy_version,p.due_at,p.cycle_days,p.minimum_minor,p.payable_minor,p.reserved_minor,p.suggested_minor,p.state,p.created_at,
+ COALESCE(a.decision,''),COALESCE(a.state,''),COALESCE(a.actor_id,''),COALESCE(a.reason,''),COALESCE(a.batch_no,''),COALESCE(pb.state,'')
+ FROM ledger_merchant_settlement_plan p
+ LEFT JOIN ledger_merchant_settlement_plan_action a ON a.merchant_id=p.merchant_id AND a.policy_version=p.policy_version AND a.due_at=p.due_at
+ LEFT JOIN ledger_merchant_payout_batch pb ON pb.batch_no=a.batch_no
+ WHERE p.merchant_id=? ORDER BY p.due_at DESC,p.policy_version DESC LIMIT 100`,q.MerchantID);if e!=nil{return nil,e};defer rows.Close()
+ out:=[]map[string]any{};for rows.Next(){
+  var version uint64;var due,at time.Time;var cycle int;var min,payable,reserved,suggested int64
+  var state,decision,actionState,actor,reason,batch,payoutState string
+  if e=rows.Scan(&version,&due,&cycle,&min,&payable,&reserved,&suggested,&state,&at,&decision,&actionState,&actor,&reason,&batch,&payoutState);e!=nil{return nil,e}
+  out=append(out,map[string]any{"policy_version":version,"due_at":due,"cycle_days":cycle,"minimum_minor":min,"payable_minor":payable,"reserved_minor":reserved,"suggested_minor":suggested,"state":state,"created_at":at,"decision":decision,"action_state":actionState,"actor_id":actor,"action_reason":reason,"payout_batch_no":batch,"payout_state":payoutState})
+ };return out,rows.Err()
+}
+func(s Service) reviewSettlementPlan(ctx context.Context,raw []byte)(any,error){
+ var q struct{
+  MerchantID uint64 `json:"merchant_id"`;PolicyVersion uint64 `json:"policy_version"`;DueAt time.Time `json:"due_at"`
+  RequestKey string `json:"request_key"`;Decision string `json:"decision"`;Reason string `json:"reason"`;ActorID string `json:"actor_id"`
+ }
+ if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e}
+ q.Decision=strings.ToUpper(strings.TrimSpace(q.Decision));q.Reason=strings.TrimSpace(q.Reason);q.DueAt=q.DueAt.UTC().Truncate(time.Microsecond)
+ if q.MerchantID==0||q.PolicyVersion==0||q.DueAt.IsZero()||!code.MatchString(q.RequestKey)||!code.MatchString(q.ActorID)||q.Reason==""||len(q.Reason)>256||(q.Decision!="PREPARE"&&q.Decision!="REJECT"){return nil,rpcwire.Bad("invalid settlement plan review")}
+ tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
+ var planState string;var amount int64
+ e=tx.QueryRowContext(ctx,"SELECT state,suggested_minor FROM ledger_merchant_settlement_plan WHERE merchant_id=? AND policy_version=? AND due_at=? FOR UPDATE",q.MerchantID,q.PolicyVersion,q.DueAt).Scan(&planState,&amount)
+ if e==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"settlement plan not found")};if e!=nil{return nil,e}
+ var oldDecision,oldRequest,oldActor,oldReason,oldState string;var oldBatch,oldIdem sql.NullString;var oldAmount int64
+ e=tx.QueryRowContext(ctx,`SELECT decision,request_key,actor_id,reason,batch_no,idempotency_key,amount_minor,state
+ FROM ledger_merchant_settlement_plan_action WHERE merchant_id=? AND policy_version=? AND due_at=? FOR UPDATE`,q.MerchantID,q.PolicyVersion,q.DueAt).Scan(&oldDecision,&oldRequest,&oldActor,&oldReason,&oldBatch,&oldIdem,&oldAmount,&oldState)
+ var batchNo,idempotency string
+ if e==nil{
+  if oldDecision!=q.Decision||oldRequest!=q.RequestKey||oldActor!=q.ActorID||oldReason!=q.Reason{return nil,status.Error(codes.AlreadyExists,"settlement plan already reviewed with different request")}
+  if oldState=="PREPARED"||oldState=="REJECTED"||oldState=="REVIEW_REQUIRED"{
+   result:=map[string]any{"state":oldState,"decision":oldDecision,"payout_batch_no":oldBatch.String,"amount_minor":oldAmount}
+   return result,tx.Commit()
+  }
+  if oldState!="PREPARING"||q.Decision!="PREPARE"||!oldBatch.Valid||!oldIdem.Valid{return nil,status.Error(codes.FailedPrecondition,"settlement plan action requires manual review")}
+  batchNo=oldBatch.String;idempotency=oldIdem.String;amount=oldAmount
+ }else if e==sql.ErrNoRows{
+  if planState!="REVIEW_REQUIRED"{return nil,status.Error(codes.FailedPrecondition,"settlement plan is not awaiting review")}
+  if q.Decision=="PREPARE"&&amount<=0{return nil,status.Error(codes.FailedPrecondition,"settlement plan amount is not payable")}
+  state:="REJECTED";var batchArg,idempotencyArg any
+  if q.Decision=="PREPARE"{
+   batchNo,e=randomNo("SP");if e!=nil{return nil,e}
+   idempotency=fmt.Sprintf("sp_%d_%d_%d",q.MerchantID,q.PolicyVersion,q.DueAt.UnixMicro())
+   state="PREPARING";batchArg=batchNo;idempotencyArg=idempotency
+  }
+  _,e=tx.ExecContext(ctx,`INSERT INTO ledger_merchant_settlement_plan_action
+  (merchant_id,policy_version,due_at,decision,request_key,actor_id,reason,batch_no,idempotency_key,amount_minor,state)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?)`,q.MerchantID,q.PolicyVersion,q.DueAt,q.Decision,q.RequestKey,q.ActorID,q.Reason,batchArg,idempotencyArg,amount,state)
+  if e!=nil{return nil,e}
+  if q.Decision=="REJECT"{return map[string]any{"state":"REJECTED","decision":"REJECT","amount_minor":amount},tx.Commit()}
+ }else{return nil,e}
+ if e=tx.Commit();e!=nil{return nil,e}
+ payload,e:=json.Marshal(PayoutPrepare{BatchNo:batchNo,IdempotencyKey:idempotency,MerchantID:q.MerchantID,Amount:amount,Currency:"CNY"});if e!=nil{return nil,e}
+ prepared,e:=s.preparePayout(ctx,payload);if e!=nil{return nil,e}
+ payout,ok:=prepared.(map[string]string);if !ok||payout["batch_no"]!=batchNo{return nil,status.Error(codes.Internal,"payout preparation result mismatch")}
+ if payout["status"]=="FAILED"{
+  _,e=s.DB.ExecContext(ctx,"UPDATE ledger_merchant_settlement_plan_action SET state='REVIEW_REQUIRED' WHERE merchant_id=? AND policy_version=? AND due_at=? AND request_key=? AND state='PREPARING'",q.MerchantID,q.PolicyVersion,q.DueAt,q.RequestKey)
+  if e!=nil{return nil,e};return nil,status.Error(codes.FailedPrecondition,"payout batch is failed; manual review required")
+ }
+ if payout["status"]!="PREPARED"&&payout["status"]!="PAID"{return nil,status.Error(codes.FailedPrecondition,"payout batch is not in a reservable state")}
+ _,e=s.DB.ExecContext(ctx,"UPDATE ledger_merchant_settlement_plan_action SET state='PREPARED' WHERE merchant_id=? AND policy_version=? AND due_at=? AND request_key=? AND state='PREPARING'",q.MerchantID,q.PolicyVersion,q.DueAt,q.RequestKey)
+ if e!=nil{return nil,e}
+ return map[string]any{"state":"PREPARED","decision":"PREPARE","payout_state":payout["status"],"payout_batch_no":batchNo,"amount_minor":amount},nil
 }
