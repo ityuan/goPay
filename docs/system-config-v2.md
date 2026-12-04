@@ -25,7 +25,7 @@ Admin 系统管理 / 系统配置保留原绿色主题：基础、支付、安�
 见 servbay-development.md。仅 Go 1.26、Node 24、MySQL 8.0 必须；MinIO 按需安装。旧 .env.servbay 需增加主密钥并删去无效的旧存储/扫描变量。运行 create-keys.sh 初始化独立 runtime key（dev.sh 会调用）。密钥和已有数据库都不要覆盖、重置。启动/停止/状态参数保持原样；无需 Redis 或 Docker 数据库。
 
 ## 验收
-CI #108（Commit `4d1227cb4ca8f2f38818faadfb7551ff660a12b5`）和 CI #109（Run ID `47396182622`，Commit `6969822a6e1a51cb012b9ebc772c75fe289e24d8`）的 Go、MySQL Migration Runner、Web 三个 Job 均通过。CI #109 后的最终审查又修复了 S3 生命周期配置覆盖问题：读取并保留 Bucket 原有非 GoPay 规则及顶层扩展，替换 GoPay 自有规则；对可能缩短 `reconciliation/` 或 `healthcheck/` 保留期限的全局/重叠规则 fail closed；并补强仅配置备份凭据时的存储位置变更保护。上述修改发生在 CI #109 之后，须在当前 PR 最新 head 上执行 CI #110。另需在 Mac + ServBay 验收无 MinIO 启动、真实 MinIO 配置连接、文件上传下载、换密钥、禁用及恢复。真实 MinIO SSE/KMS、Bucket 公共访问策略、独立备份恢复和真实渠道资金闭环仍待本地/预生产实测。
+CI #108（Commit `4d1227cb4ca8f2f38818faadfb7551ff660a12b5`）、CI #109（Run ID `47396182622`）及 CI #110（Run ID `47399436891`，Commit `7e05fe7e65cf232e9461d1651aceb84e5e79829e`）的 Go、MySQL Migration Runner、Web 三个 Job 均通过。CI #109 后的审查修复了 S3 生命周期配置覆盖问题：读取并保留 Bucket 原有非 GoPay 规则及顶层扩展，只替换 GoPay 自有规则；对可能缩短 `reconciliation/` 或 `healthcheck/` 保留期限的全局/重叠规则 fail closed；并补强仅配置备份凭据时的存储位置变更保护。CI #110 后的最终审查又发现 Tag-only 生命周期规则可绕过前缀冲突检查，现已改为任何全局、Tag-only 或重叠前缀规则均 fail closed，并增加对应测试。最新修复发生在 CI #110 之后，须在当前 PR 最新 head 上执行 CI #111。另需在 Mac + ServBay 验收无 MinIO 启动、真实 MinIO 配置连接、文件上传下载、换密钥、禁用及恢复。真实 MinIO SSE/KMS、Bucket 公共访问策略、独立备份恢复和真实渠道资金闭环仍待本地/预生产实测。
 
 ### 已执行的独立单元测试
 

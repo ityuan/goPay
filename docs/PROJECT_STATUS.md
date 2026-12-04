@@ -151,7 +151,7 @@ main 已包含管理后台、商户/通道配置、支付订单与执行相关�
 | 本地 Docker Compose 环境 | 已实现 | MySQL、Redis、可选 MinIO |
 | S3 主备与生命周期 | 已实现代码 | 本地验证；生产独立故障域属于后续部署 |
 | SSE-S3/SSE-KMS | 已实现代码 | 生产 CMK/IAM/Secret 配置后续处理 |
-| 配置中心 V2 / 可选对象存储 | CI #108、#109 通过（旧 head）；CI #109 后生命周期保留修复待 CI #110 | sys_config 加密配置、下次使用生效、按需初始化；不提供病毒检测；真实 MinIO / ServBay 验收待完成 |
+| 配置中心 V2 / 可选对象存储 | CI #108–#110 通过（CI #110 旧 head）；Tag-only 生命周期冲突修复待 CI #111 | sys_config 加密配置、下次使用生效、按需初始化；不提供病毒检测；真实 MinIO / ServBay 验收待完成 |
 | SLA Worker/Outbox | 已实现 | 完成 Webhook 接收端及失败恢复测试 |
 | Prometheus 指标 | 已实现代码 | 9091/9092 指标端点；后续配置采集与告警 |
 | 日终 Worker | 已实现代码 | 校准 MySQL 会计时区及调度 |
