@@ -267,3 +267,13 @@
 - Migration Runner：clean install、legacy adoption、partial-schema refusal 全部通过。
 - Web：`npm ci`、`npm test`、`npm run build` 全部通过。
 - 结论：本轮补齐的三类自动化测试已通过 CI #102。该结论仅代表代码构建、自动化测试与迁移测试通过，不代表真实支付宝/微信商户沙箱、真实用户确认、生产资金执行、银行出款或逐视图视觉验收完成。四项业务仍按真实验收情况标记，`transfer.enabled` 保持关闭；未合并 main。
+
+
+### 四项功能整体代码审查与生产化准备（2026-12-04）
+
+- 新增专项报告：`docs/transfer-production-readiness.md`，记录 25 转账资金执行、45 商户退款与转账流程、54 APP/H5/JSAPI、S25 转账账户核验及执行适配的代码审查结论、P1/P2 风险、测试可信范围和合并门槛。
+- 审查确认 CI #102 的 Go / Migration / Web 三个 Job 全部通过；但发现两个需要代码修复的 P1：`transfer.enabled=false` 当前会停止所有转账 Worker，包括已派发单的查单/对账；微信转账 `transferFact` 未校验服务商返回的 `transfer_amount` 与本地订单金额一致。
+- 另有 P1：渠道派发标记与外部请求之间存在进程崩溃窗口，必须建立人工核验、双人审批、审计和告警的恢复流程，不得直接重置派发标记重发。
+- 真实支付宝/微信沙箱、APP/JSAPI/H5 真机端侧、可信代理 IP、return_url 域名策略、商户限额、浏览器 E2E 和生产运维 runbook 尚未完成。
+- **合并决策：暂缓合并 main**。先修复 P1-1/P1-3 并重新跑全量 CI，再完善派发崩溃恢复 runbook；合并后继续保持 `transfer.enabled=false`，真实商户沙箱验收通过并另行审批前不得打开。
+- 分支比较：工作分支相对 main ahead 167、behind 0；当前未创建本轮开放 PR；GitHub API 显示 main 和工作分支均未启用 branch protection。本轮未合并。
