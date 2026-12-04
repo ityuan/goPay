@@ -7,6 +7,7 @@ import(
  "io"
  "mime"
  "net/http"
+ "net/netip"
  "strings"
  "time"
 
@@ -16,7 +17,7 @@ import(
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
-type Gateway struct{Merchant,Trade,System,Ledger,Channel rpcwire.Client; CashierKey []byte}
+type Gateway struct{Merchant,Trade,System,Ledger,Channel rpcwire.Client; CashierKey []byte; TrustedProxies []netip.Prefix}
 func write(w http.ResponseWriter,httpCode int,data any,message string){
  w.Header().Set("Content-Type","application/json; charset=utf-8");w.Header().Set("Cache-Control","no-store")
  w.Header().Set("X-Content-Type-Options","nosniff");w.WriteHeader(httpCode)
@@ -50,7 +51,7 @@ func(g Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if !create&&!query||!openauth.ValidPath(path)||r.URL.EscapedPath()!=path||r.URL.RawQuery!=""{write(w,404,nil,"not found");return}
  if create{ct,_,e:=mime.ParseMediaType(r.Header.Get("Content-Type"));if e!=nil||ct!="application/json"{write(w,415,nil,"JSON required");return}}
  body,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,65536));if e!=nil{write(w,400,nil,"invalid body");return}
- auth:=openauth.Request{SourceIP:directPeer(r),APIKey:header(r,"X-Api-Key"),Timestamp:header(r,"X-Timestamp"),Nonce:header(r,"X-Nonce"),Signature:header(r,"X-Signature"),Method:r.Method,Path:path,Body:body,IdempotencyKey:header(r,"Idempotency-Key")}
+ auth:=openauth.Request{SourceIP:g.sourceIP(r),APIKey:header(r,"X-Api-Key"),Timestamp:header(r,"X-Timestamp"),Nonce:header(r,"X-Nonce"),Signature:header(r,"X-Signature"),Method:r.Method,Path:path,Body:body,IdempotencyKey:header(r,"Idempotency-Key")}
  if e=auth.Validate(time.Now());e!=nil{write(w,401,nil,"invalid API authentication");return}
  ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second);defer cancel()
  var identity struct{MerchantID uint64 `json:"merchant_id"`}
@@ -85,7 +86,7 @@ func(g Gateway) refund(w http.ResponseWriter,r *http.Request){
  if !create&&!query||!openauth.ValidPath(path)||r.URL.EscapedPath()!=path||r.URL.RawQuery!=""{write(w,404,nil,"not found");return}
  if create{ct,_,e:=mime.ParseMediaType(r.Header.Get("Content-Type"));if e!=nil||ct!="application/json"{write(w,415,nil,"JSON required");return}}
  body,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,65536));if e!=nil{write(w,400,nil,"invalid body");return}
- auth:=openauth.Request{SourceIP:directPeer(r),APIKey:header(r,"X-Api-Key"),Timestamp:header(r,"X-Timestamp"),Nonce:header(r,"X-Nonce"),Signature:header(r,"X-Signature"),Method:r.Method,Path:path,Body:body,IdempotencyKey:header(r,"Idempotency-Key")}
+ auth:=openauth.Request{SourceIP:g.sourceIP(r),APIKey:header(r,"X-Api-Key"),Timestamp:header(r,"X-Timestamp"),Nonce:header(r,"X-Nonce"),Signature:header(r,"X-Signature"),Method:r.Method,Path:path,Body:body,IdempotencyKey:header(r,"Idempotency-Key")}
  if e=auth.Validate(time.Now());e!=nil{write(w,401,nil,"invalid API authentication");return}
  ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second);defer cancel()
  var identity struct{MerchantID uint64 `json:"merchant_id"`}

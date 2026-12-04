@@ -6,7 +6,7 @@ func(i PortalIdentity) Allows(scope string)bool{if scope==""{return false};if i.
 func loadScopes(ctx context.Context,tx *sql.Tx,i *PortalIdentity)error{
  i.Scopes=append([]string{},readScopes...);if i.Role=="OWNER"{i.Scopes=append(i.Scopes,"refunds:write","transfers:write");return nil}
  var raw []byte;e:=tx.QueryRowContext(ctx,"SELECT scopes FROM merchant_portal_scope WHERE user_id=?",i.ID).Scan(&raw)
- if e==sql.ErrNoRows{return nil};if e!=nil{return e};var v []string;if e=json.Unmarshal(raw,&v);e!=nil{return e};if !validScopes(v){return rpcwire.Bad("invalid stored scopes")};i.Scopes=append([]string{},v...);return nil
+ if e==sql.ErrNoRows{i.Scopes=append([]string{},readScopes[:6]...);return nil};if e!=nil{return e};var v []string;if e=json.Unmarshal(raw,&v);e!=nil{return e};if !validScopes(v){return rpcwire.Bad("invalid stored scopes")};i.Scopes=append([]string{},v...);return nil
 }
 func canonicalPrefixes(raw []string)([]string,error){
  if len(raw)>32{return nil,rpcwire.Bad("too many IP prefixes")};out:=[]string{};seen:=map[string]bool{}

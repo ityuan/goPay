@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import {h,onMounted,ref} from 'vue'
+import {h,onMounted,onUnmounted,ref} from 'vue'
 import {NAlert,NButton,NDataTable,NInput,NModal,NSpace,type DataTableColumns} from 'naive-ui'
 import {api} from '../api'
 import {portal} from '../merchant/portal'
 import {money,type Row} from '../shared/operations'
 const props=defineProps<{admin?:boolean;token?:string;canCreate?:boolean;canReview?:boolean}>()
 const rows=ref<Row[]>([]),busy=ref(false),error=ref(''),detail=ref<Row|null>(null),action=ref(''),reference=ref(''),beneficiary=ref(''),amount=ref(''),reason=ref(''),password=ref(''),factor=ref(''),request=ref(''),selected=ref<Row|null>(null),submitted=ref<Record<string,unknown>|null>(null)
-onMounted(load)
+onMounted(load);onUnmounted(()=>{password.value='';factor.value=''})
 const columns:DataTableColumns<Row>=[{title:'申请编号',key:'transfer_no',minWidth:170},{title:'商户 ID',key:'merchant_id'},{title:'商户申请号',key:'merchant_transfer_no'},{title:'收款对象引用',key:'beneficiary_ref'},{title:'金额',key:'amount',render:r=>money(r.amount)},{title:'申请状态',key:'state',minWidth:170},{title:'操作',key:'op',render:r=>h(NButton,{text:true,type:'primary',onClick:()=>openDetail(r)},()=> '详情')}]
 async function load(){if(busy.value)return;busy.value=true;error.value='';try{rows.value=props.admin?await api<Row[]>('transfer.list'):await portal<Row[]>('transfers',{},props.token)}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
 async function openDetail(r:Row){selected.value=r;error.value='';try{detail.value=props.admin?await api<Row>('transfer.get',{transfer_no:r.transfer_no}):await portal<Row>('transfer-detail',{transfer_no:r.transfer_no},props.token)}catch(e){error.value=(e as Error).message}}

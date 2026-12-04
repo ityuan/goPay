@@ -104,6 +104,7 @@ func(s Service) portalCommand(ctx context.Context,action string,raw []byte)(any,
   if !portalName.MatchString(q.Username)||(q.Status!=0&&q.Status!=1){return nil,rpcwire.Bad("invalid subaccount")}
   if q.Scopes!=nil&&!validScopes(*q.Scopes){return nil,rpcwire.Bad("invalid subaccount scopes")}
   if q.ID==0{
+   if q.Scopes==nil{v:=[]string{};q.Scopes=&v}
    h,e:=auth.PasswordHash(q.NewPassword);if e!=nil{return nil,rpcwire.Bad(e.Error())}
    res,e:=tx.ExecContext(ctx,"INSERT INTO merchant_portal_user(merchant_id,username,password_hash,role,status) VALUES(?,?,?,'READER',?)",mid,q.Username,h,q.Status);if e!=nil{return nil,e};newID,e:=res.LastInsertId();if e!=nil{return nil,e};q.ID=uint64(newID)
   }else{
