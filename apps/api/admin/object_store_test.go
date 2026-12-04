@@ -71,11 +71,16 @@ func TestS3PutSignsServerSideEncryptionHeaders(t *testing.T){
 }
 
 
-func TestEnsureBucketLifecycleCleansHealthcheckVersions(t *testing.T){
+func TestEnsureBucketLifecyclePreservesExistingRules(t *testing.T){
  var lifecycle string
  createCalls:=0
  server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if r.Method==http.MethodHead&&strings.Trim(r.URL.Path,"/")=="primary"{w.WriteHeader(200);return}
+  if r.Method==http.MethodGet&&r.URL.RawQuery=="lifecycle="{
+   w.Header().Set("Content-Type","application/xml")
+   _,_=io.WriteString(w,`<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ID>operator-backup-expiration</ID><Filter><Prefix>operator-backups/</Prefix></Filter><Status>Enabled</Status><Expiration><Days>30</Days></Expiration><Transition><Days>7</Days><StorageClass>STANDARD_IA</StorageClass></Transition></Rule><Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>old-prefix/</Prefix></Filter><Expiration><Days>99</Days></Expiration></Rule></LifecycleConfiguration>`)
+   return
+  }
   if r.Method!=http.MethodPut{http.Error(w,"unexpected method",405);return}
   switch r.URL.RawQuery{
   case "":
@@ -93,10 +98,13 @@ func TestEnsureBucketLifecycleCleansHealthcheckVersions(t *testing.T){
  if err:=s.ensureBucket(context.Background(),"primary",2555);err!=nil{t.Fatal(err)}
  if createCalls!=0{t.Fatalf("pre-provisioned bucket should not require CreateBucket permission, calls=%d",createCalls)}
  for _,want:=range []string{
+  "operator-backup-expiration","<Prefix>operator-backups/</Prefix>","<Days>30</Days>",
+  "<Transition><Days>7</Days><StorageClass>STANDARD_IA</StorageClass></Transition>",
   "<Prefix>reconciliation/</Prefix>","<Days>2555</Days>","<NoncurrentDays>2555</NoncurrentDays>",
   "<Prefix>healthcheck/</Prefix>","<Days>1</Days>","<NoncurrentDays>1</NoncurrentDays>",
   "<ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker>",
- }{if !strings.Contains(lifecycle,want){t.Errorf("lifecycle policy missing %q: %s",want,lifecycle)}}
+ }{if !strings.Contains(lifecycle,want){t.Errorf("lifecycle policy missing or unrelated rule lost %q: %s",want,lifecycle)}}
+ if strings.Contains(lifecycle,"<ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>old-prefix/</Prefix>"){t.Error("stale GoPay rule was not replaced")}
 }
 
 func TestEnsureBucketCreatesOnlyWhenMissing(t *testing.T){
