@@ -171,9 +171,12 @@ jobs:
           for script in migrations/00[2-7]_*.sql; do
             apply_sql gopay-legacy "$script"
           done
-          legacy_output="$(run_migrator gopay-legacy)"
-          grep -Fq "Adopting fully initialized legacy schema" <<< "$legacy_output"
+          if ! legacy_output="$(run_migrator gopay-legacy 2>&1)"; then
+            printf '%s\n' "$legacy_output"
+            exit 1
+          fi
           printf '%s\n' "$legacy_output"
+          grep -Fq "Adopting fully initialized legacy schema" <<< "$legacy_output"
           test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "30"
 
           # A partially applied legacy schema must fail closed rather than
