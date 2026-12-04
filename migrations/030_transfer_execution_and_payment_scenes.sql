@@ -75,8 +75,10 @@ SET @ddl := IF(@has_col=0,'ALTER TABLE trade_transfer_request ADD COLUMN lease_t
 PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
 
 ALTER TABLE trade_transfer_request
- MODIFY state ENUM('REQUESTED','REVIEWED_WAITING_EXECUTOR','EXECUTING','WAIT_USER_CONFIRM','UNKNOWN','SUCCESS','FAILED','REJECTED','CANCELLED') NOT NULL DEFAULT 'REQUESTED',
- ADD KEY idx_transfer_worker(state,next_at,transfer_no);
+ MODIFY state ENUM('REQUESTED','REVIEWED_WAITING_EXECUTOR','EXECUTING','WAIT_USER_CONFIRM','UNKNOWN','SUCCESS','FAILED','REJECTED','CANCELLED') NOT NULL DEFAULT 'REQUESTED';
+SET @has_idx := (SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='mpay_trade' AND table_name='trade_transfer_request' AND index_name='idx_transfer_worker');
+SET @ddl := IF(@has_idx=0,'ALTER TABLE trade_transfer_request ADD KEY idx_transfer_worker(state,next_at,transfer_no)','SELECT 1');
+PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE migration_stmt;
 
 SET @has_fk := (SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema='mpay_trade' AND table_name='trade_transfer_request' AND constraint_name='fk_transfer_beneficiary');
 SET @ddl := IF(@has_fk=0,'ALTER TABLE trade_transfer_request ADD CONSTRAINT fk_transfer_beneficiary FOREIGN KEY(beneficiary_id) REFERENCES trade_transfer_beneficiary(id)','SELECT 1');
@@ -109,6 +111,7 @@ PREPARE migration_stmt FROM @ddl; EXECUTE migration_stmt; DEALLOCATE PREPARE mig
 
 CREATE TABLE IF NOT EXISTS channel_transfer_execution (
  transfer_no VARCHAR(64) PRIMARY KEY,
+ request_hash BINARY(32) NOT NULL,
  channel_id BIGINT UNSIGNED NOT NULL,
  merchant_id BIGINT UNSIGNED NOT NULL,
  amount BIGINT NOT NULL,
