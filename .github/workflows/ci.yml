@@ -138,7 +138,7 @@ jobs:
           }
           run_migrator() {
             local project="$1"
-            COMPOSE_FILE="$COMPOSE_FILE" COMPOSE_PROJECT_NAME="$project" bash deploy/dev/migrate.sh
+            COMPOSE_FILE="$COMPOSE_FILE" bash deploy/dev/migrate.sh "$project"
           }
           cleanup() {
             for project in gopay-clean gopay-legacy gopay-partial; do
