@@ -16,10 +16,10 @@ func TestTransferFactRequiresConfirmationPackageAndSuccessEvidence(t *testing.T)
  if err!=nil||result.Status!=contract.TransferWaitUserConfirm||result.PackageInfo!="0002-confirm-token"{t.Fatalf("unexpected wait-user-confirm fact: %+v %v",result,err)}
  missingPackage:=[]byte(`{"out_bill_no":"T0123456789ABCDEF0123456789ABCD","state":"WAIT_USER_CONFIRM"}`)
  if _,err=n.transferFact(order,missingPackage);err==nil{t.Fatal("missing confirmation package must not be accepted")}
- success:=[]byte(`{"out_bill_no":"T0123456789ABCDEF0123456789ABCD","transfer_bill_no":"WX123456789","state":"SUCCESS","update_time":"2026-12-04T14:30:00+08:00"}`)
+ success:=[]byte(`{"out_bill_no":"T0123456789ABCDEF0123456789ABCD","transfer_bill_no":"WX123456789","state":"SUCCESS","transfer_amount":300,"update_time":"2026-12-04T14:30:00+08:00"}`)
  result,err=n.transferFact(order,success)
  if err!=nil||result.Status!=contract.TransferSuccess||result.SuccessAt.IsZero()||!result.BeneficiaryVerified{t.Fatalf("unexpected success fact: %+v %v",result,err)}
- missingTime:=[]byte(`{"out_bill_no":"T0123456789ABCDEF0123456789ABCD","transfer_bill_no":"WX123456789","state":"SUCCESS"}`)
+ missingTime:=[]byte(`{"out_bill_no":"T0123456789ABCDEF0123456789ABCD","transfer_bill_no":"WX123456789","state":"SUCCESS","transfer_amount":300}`)
  if _,err=n.transferFact(order,missingTime);err==nil{t.Fatal("missing success timestamp must remain ambiguous")}
 }
 
@@ -36,4 +36,15 @@ func TestTransferSceneReportInfoSupportsMultipleFieldsAndProviderLimits(t *testi
  if validTransferSceneInfos([]TransferSceneReportInfo{{InfoType:"活动名称",InfoContent:"新会员有礼"+strings.Repeat("奖",30)}}){t.Fatal("overlong transfer scene info content accepted")}
  n:=Native{TransferSceneID:"1000",TransferSceneInfoType:"活动名称",TransferSceneInfoContent:"旧版活动"}
  if got:=n.transferSceneInfos();len(got)!=1||got[0].InfoType!="活动名称"{t.Fatalf("legacy single-field config fallback failed: %+v",got)}
+}
+
+func TestTransferFactRejectsMissingOrMismatchedAmount(t *testing.T) {
+ order:=contract.TransferOrder{TransferNo:"T0123456789ABCDEF0123456789ABCD",Amount:300,Currency:"CNY"}
+ n:=Native{}
+ cases:=[]struct{name string;body string}{
+  {"missing amount",`{"out_bill_no":"T0123456789ABCDEF0123456789ABCD","transfer_bill_no":"WX123456789","state":"SUCCESS","update_time":"2026-12-04T14:30:00+08:00"}`},
+  {"zero amount",`{"out_bill_no":"T0123456789ABCDEF0123456789ABCD","transfer_bill_no":"WX123456789","state":"SUCCESS","transfer_amount":0,"update_time":"2026-12-04T14:30:00+08:00"}`},
+  {"mismatched amount",`{"out_bill_no":"T0123456789ABCDEF0123456789ABCD","transfer_bill_no":"WX123456789","state":"SUCCESS","transfer_amount":301,"update_time":"2026-12-04T14:30:00+08:00"}`},
+ }
+ for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){if _,err:=n.transferFact(order,[]byte(tc.body));err==nil{t.Fatal("unsafe provider success fact accepted")}})}
 }
