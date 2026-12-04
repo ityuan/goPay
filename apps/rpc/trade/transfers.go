@@ -8,9 +8,9 @@ type transferRow struct{
 }
 const transferCols="transfer_no,merchant_id,merchant_transfer_no,beneficiary_ref,beneficiary_id,beneficiary_version,channel_id,provider_code,account_type,account_mask,account_name_mask,amount,currency,reason,requester,state,version,COALESCE(payout_batch_no,''),provider_ref,provider_state,COALESCE(provider_package,''),verification_status,last_error,created_at,updated_at"
 func scanTransfer(row interface{Scan(...any)error})(transferRow,error){var v transferRow;e:=row.Scan(&v.TransferNo,&v.MerchantID,&v.MerchantTransferNo,&v.BeneficiaryRef,&v.BeneficiaryID,&v.BeneficiaryVersion,&v.ChannelID,&v.ProviderCode,&v.AccountType,&v.AccountMask,&v.AccountNameMask,&v.Amount,&v.Currency,&v.Reason,&v.Requester,&v.State,&v.Version,&v.PayoutBatchNo,&v.ProviderRef,&v.ProviderState,&v.ProviderPackage,&v.VerificationStatus,&v.LastError,&v.CreatedAt,&v.UpdatedAt);return v,e}
-// Intake only. A request is never an instruction to a bank or a ledger hold.
-// No success state exists until an actual executor with verified beneficiary
-// and settlement facts is separately implemented.
+// A transfer request binds an immutable, encrypted beneficiary snapshot. It
+// remains REQUESTED until a different operator approves it; only the worker
+// can reserve Ledger funds and call the provider execution adapter.
 func(s Service) transferCreate(ctx context.Context,raw []byte)(any,error){
  var q TransferRequest;if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};q.Reason=strings.TrimSpace(q.Reason)
  if q.MerchantID==0||!orderCode.MatchString(q.MerchantTransferNo)||!orderCode.MatchString(q.BeneficiaryRef)||q.Amount<=0||q.Amount>9007199254740991||q.Currency!="CNY"||q.Reason==""||len(q.Reason)>256||!notifyActorPattern.MatchString(q.ActorID){return nil,rpcwire.Bad("invalid transfer request")}
@@ -18,7 +18,7 @@ func(s Service) transferCreate(ctx context.Context,raw []byte)(any,error){
  id:=make([]byte,15);if _,e:=rand.Read(id);e!=nil{return nil,e};no:="T"+hex.EncodeToString(id)
  var beneficiaryID,beneficiaryVersion,channelID uint64;var providerCode,accountType,accountMask,accountNameMask,beneficiaryStatus string
  e:=s.DB.QueryRowContext(ctx,"SELECT id,version,channel_id,provider_code,account_type,account_mask,account_name_mask,status FROM trade_transfer_beneficiary WHERE merchant_id=? AND beneficiary_ref=?",q.MerchantID,q.BeneficiaryRef).Scan(&beneficiaryID,&beneficiaryVersion,&channelID,&providerCode,&accountType,&accountMask,&accountNameMask,&beneficiaryStatus)
- if e==sql.ErrNoRows||beneficiaryStatus!="ACTIVE"{return nil,status.Error(codes.FailedPrecondition,"active transfer beneficiary required")};if e!=nil{return nil,e}
+ if e==sql.ErrNoRows{return nil,status.Error(codes.FailedPrecondition,"active transfer beneficiary required")};if e!=nil{return nil,e};if beneficiaryStatus!="ACTIVE"{return nil,status.Error(codes.FailedPrecondition,"active transfer beneficiary required")}
  tx,e:=s.DB.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelReadCommitted});if e!=nil{return nil,e};defer tx.Rollback()
  // Duplicate merchant reference returns the original only if payload matches.
  _,e=tx.ExecContext(ctx,"INSERT INTO trade_transfer_request(transfer_no,merchant_id,merchant_transfer_no,request_hash,beneficiary_ref,beneficiary_id,beneficiary_version,channel_id,provider_code,account_type,account_mask,account_name_mask,amount,currency,reason,requester) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE transfer_no=transfer_no",no,q.MerchantID,q.MerchantTransferNo,hash[:],q.BeneficiaryRef,beneficiaryID,beneficiaryVersion,channelID,providerCode,accountType,accountMask,accountNameMask,q.Amount,q.Currency,q.Reason,q.ActorID);if e!=nil{return nil,e}
