@@ -22,13 +22,14 @@ func(g Gateway) portal(w http.ResponseWriter,r *http.Request){
  token,ok:=strings.CutPrefix(header(r,"Authorization"),"Bearer ");if !ok||len(token)!=43{write(w,401,nil,"merchant session required");return}
  tokenRaw,_:=json.Marshal(token)
  switch action{
- case "authorize","logout","password","users","user.save","credentials","credential.create","credential.revoke":
+ case "mfa.status","mfa.begin","mfa.confirm","mfa.disable","authorize","logout","password","users","user.save","credentials","credential.create","credential.revoke":
   args["token"]=tokenRaw
   if e=g.Merchant.Call(ctx,"portal."+action,args,&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return
  }
  var who merchant.PortalIdentity
  if e=g.Merchant.Call(ctx,"portal.authorize",map[string]string{"token":token},&who);e!=nil{fail(w,e);return}
  if who.MerchantID==0{write(w,401,nil,"merchant session required");return}
+ if !who.Allows(portalScope(action)){write(w,403,nil,"merchant scope denied");return}
  if action=="payment-detail"||action=="refund-detail"{
   var field,rpc string;if action=="payment-detail"{field="order_no";rpc="open.query"}else{field="merchant_refund_no";rpc="refund.query"}
   if len(args)!=1||args[field]==nil{write(w,400,nil,"invalid query");return};mid,_:=json.Marshal(who.MerchantID);args["merchant_id"]=mid

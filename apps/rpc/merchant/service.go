@@ -19,7 +19,7 @@ type Credential struct{ID uint64 `json:"id"`;MerchantID uint64 `json:"merchant_i
 func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
  case "portal.login":return s.portalLogin(ctx,c.Body)
- case "portal.authorize","portal.logout","portal.password","portal.users","portal.user.save","portal.credentials","portal.credential.create","portal.credential.revoke":return s.portalCommand(ctx,c.Action,c.Body)
+ case "portal.mfa.status","portal.mfa.begin","portal.mfa.confirm","portal.mfa.disable","portal.reauthenticate","portal.authorize","portal.logout","portal.password","portal.users","portal.user.save","portal.credentials","portal.credential.create","portal.credential.revoke":return s.portalCommand(ctx,c.Action,c.Body)
  case "portal.admin.users","portal.admin.owner.save":return s.portalAdmin(ctx,c.Action,c.Body)
  case "notify.sign":return s.signNotification(ctx,c.Body)
  case "open.authenticate":return s.authenticate(ctx,c.Body)
