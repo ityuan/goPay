@@ -38,6 +38,7 @@ func(s Service) transferProcess(ctx context.Context,raw []byte)(any,error){
  e=tx.QueryRowContext(ctx,"SELECT actor_id,action,reason,resulting_state,resulting_version FROM trade_transfer_event WHERE transfer_no=? AND request_key=?",q.TransferNo,q.RequestKey).Scan(&actor,&action,&reason,&state,&version)
  if e==nil{if actor!=q.ActorID||action!=q.Action||reason!=q.Reason||version!=q.Version+1{return nil,status.Error(codes.AlreadyExists,"transfer operation conflict")};return map[string]any{"state":state,"version":version},tx.Commit()};if e!=sql.ErrNoRows{return nil,e}
  if v.Version!=q.Version{return nil,status.Error(codes.Aborted,"transfer changed; reload")}
+ if q.Action=="review"&&v.BeneficiaryID==0{return nil,status.Error(codes.FailedPrecondition,"transfer request must be recreated with an encrypted beneficiary before review")}
  next,ok:=transferTransition(v.State,q.Action,v.Requester,q.ActorID);if !ok{return nil,status.Error(codes.FailedPrecondition,"invalid transfer transition or reviewer")}
  if _,e=tx.ExecContext(ctx,"UPDATE trade_transfer_request SET state=?,version=version+1,next_at=IF(?='REVIEWED_WAITING_EXECUTOR',UTC_TIMESTAMP(6),next_at) WHERE transfer_no=?",next,next,q.TransferNo);e!=nil{return nil,e}
  if _,e=tx.ExecContext(ctx,"INSERT INTO trade_transfer_event(transfer_no,request_key,actor_id,action,reason,resulting_state,resulting_version) VALUES(?,?,?,?,?,?,?)",q.TransferNo,q.RequestKey,q.ActorID,q.Action,q.Reason,next,v.Version+1);e!=nil{return nil,e};return map[string]any{"state":next,"version":v.Version+1},tx.Commit()
