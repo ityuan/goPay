@@ -8,12 +8,26 @@ compose() {
   docker compose --project-name "$project" "$@"
 }
 
+# Native development mode reuses exactly the same migration checks as Docker.
+# The caller supplies a private MySQL client option file, never a password argument.
+native_mysql() {
+  "${GOPAY_DEV_MYSQL_BIN:-mysql}" --defaults-file="$GOPAY_DEV_MYSQL_CONFIG" --protocol=TCP --batch "$@"
+}
+
 mysql_query() {
-  compose exec -T mysql sh -c 'exec mysql --batch --skip-column-names -uroot -p"$MYSQL_ROOT_PASSWORD" -e "$1"' sh "$1"
+  if [[ -n "${GOPAY_DEV_MYSQL_CONFIG:-}" ]]; then
+    native_mysql --skip-column-names -e "$1"
+  else
+    compose exec -T mysql sh -c 'exec mysql --batch --skip-column-names -uroot -p"$MYSQL_ROOT_PASSWORD" -e "$1"' sh "$1"
+  fi
 }
 
 apply_sql() {
-  compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < "$1"
+  if [[ -n "${GOPAY_DEV_MYSQL_CONFIG:-}" ]]; then
+    native_mysql < "$1"
+  else
+    compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < "$1"
+  fi
 }
 
 sha256_file() {

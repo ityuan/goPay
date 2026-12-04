@@ -12,3 +12,5 @@ secrets/
 .idea/
 .DS_Store
 /var/evidence/
+
+/.gopay-dev/
