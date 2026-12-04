@@ -3,6 +3,7 @@ package wechat
 import (
  "context"
  "testing"
+ "strings"
 
  "github.com/ityuan/goPay/pkg/payment/contract"
 )
@@ -26,4 +27,13 @@ func TestWeChatTransferRejectsNonPositiveAmount(t *testing.T) {
  n:=Native{TransferSceneID:"1000",TransferSceneInfoType:"活动名称",TransferSceneInfoContent:"会员奖励"}
  order:=contract.TransferOrder{TransferNo:"T0123456789ABCDEF0123456789ABCD",AccountType:"WECHAT_OPENID",Account:"o_MYE42l80oelYMDE34nYD456Xoy",AccountName:"张三",Amount:0,Currency:"CNY",Reason:"会员奖励"}
  if _,err:=n.CreateTransfer(context.Background(),order);err==nil{t.Fatal("zero-amount transfer must be rejected")}
+}
+
+func TestTransferSceneReportInfoSupportsMultipleFieldsAndProviderLimits(t *testing.T) {
+ infos:=[]TransferSceneReportInfo{{InfoType:"活动名称",InfoContent:"新会员有礼"},{InfoType:"奖励说明",InfoContent:"注册会员抽奖一等奖"}}
+ if !validTransferSceneInfos(infos){t.Fatal("valid multi-field transfer scene report rejected")}
+ if validTransferSceneInfos([]TransferSceneReportInfo{{InfoType:"活动名称超过十五个字符长度",InfoContent:"新会员有礼"}}){t.Fatal("overlong transfer scene info type accepted")}
+ if validTransferSceneInfos([]TransferSceneReportInfo{{InfoType:"活动名称",InfoContent:"新会员有礼"+strings.Repeat("奖",30)}}){t.Fatal("overlong transfer scene info content accepted")}
+ n:=Native{TransferSceneID:"1000",TransferSceneInfoType:"活动名称",TransferSceneInfoContent:"旧版活动"}
+ if got:=n.transferSceneInfos();len(got)!=1||got[0].InfoType!="活动名称"{t.Fatalf("legacy single-field config fallback failed: %+v",got)}
 }
