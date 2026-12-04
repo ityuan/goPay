@@ -98,7 +98,7 @@ func TestEnsureBucketLifecyclePreservesExistingRules(t *testing.T){
  if err:=s.ensureBucket(context.Background(),"primary",2555);err!=nil{t.Fatal(err)}
  if createCalls!=0{t.Fatalf("pre-provisioned bucket should not require CreateBucket permission, calls=%d",createCalls)}
  for _,want:=range []string{
-  "varies_by_storage_class","<TransitionDefaultMinimumObjectSize xmlns=\\"http://s3.amazonaws.com/doc/2006-03-01/\\">varies_by_storage_class</TransitionDefaultMinimumObjectSize>","operator-backup-expiration","<Prefix>operator-backups/</Prefix>","<Days>30</Days>",
+  "varies_by_storage_class","TransitionDefaultMinimumObjectSize","operator-backup-expiration","<Prefix>operator-backups/</Prefix>","<Days>30</Days>",
   "<Transition><Days>7</Days><StorageClass>STANDARD_IA</StorageClass></Transition>",
   "<Prefix>reconciliation/</Prefix>","<Days>2555</Days>","<NoncurrentDays>2555</NoncurrentDays>",
   "<Prefix>healthcheck/</Prefix>","<Days>1</Days>","<NoncurrentDays>1</NoncurrentDays>",

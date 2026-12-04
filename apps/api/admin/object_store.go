@@ -140,6 +140,9 @@ func (s *s3EvidenceStore) lifecycleConfiguration(ctx context.Context,bucket stri
   switch id{case "evidence-retention","healthcheck-retention","healthcheck-expired-delete-markers":continue}
   out.WriteString("<Rule>");out.WriteString(rule.Inner);out.WriteString("</Rule>")
  }
+ fmt.Fprintf(&out,"<Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>%d</NoncurrentDays></NoncurrentVersionExpiration></Rule>",retention,retention)
+ out.WriteString("<Rule><ID>healthcheck-retention</ID><Status>Enabled</Status><Filter><Prefix>healthcheck/</Prefix></Filter><Expiration><Days>1</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule>")
+ out.WriteString("<Rule><ID>healthcheck-expired-delete-markers</ID><Status>Enabled</Status><Filter><Prefix>healthcheck/</Prefix></Filter><Expiration><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration></Rule>")
  // Preserve top-level S3 lifecycle extensions as well (for example
  // TransitionDefaultMinimumObjectSize), rather than silently dropping them.
  for _,element:=range existing.Other{
@@ -153,9 +156,6 @@ func (s *s3EvidenceStore) lifecycleConfiguration(ctx context.Context,bucket stri
   if err:=encoder.Flush();err!=nil{return nil,err}
   out.Write(raw.Bytes())
  }
- fmt.Fprintf(&out,"<Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>%d</NoncurrentDays></NoncurrentVersionExpiration></Rule>",retention,retention)
- out.WriteString("<Rule><ID>healthcheck-retention</ID><Status>Enabled</Status><Filter><Prefix>healthcheck/</Prefix></Filter><Expiration><Days>1</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule>")
- out.WriteString("<Rule><ID>healthcheck-expired-delete-markers</ID><Status>Enabled</Status><Filter><Prefix>healthcheck/</Prefix></Filter><Expiration><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration></Rule>")
  out.WriteString("</LifecycleConfiguration>")
  return []byte(out.String()),nil
 }
