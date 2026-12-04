@@ -249,3 +249,12 @@
 - Go 失败项：`TestTransferChannelReserveCreateAndQueryAreIdempotent` 返回 Alipay business result not confirmed；`TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch` 的测试先关闭 RPC 连接，随后错误地断言服务端 handler 被调用两次。
 - CI #100 后修订：Worker 测试移除提前关闭 RPC 连接，使用模拟 provider Unavailable 响应并验证两次查询；Alipay 查询成功响应补齐 `code=10000`，并增强业务码错误诊断，便于定位真实返回码。以上改动已推送到工作分支，但尚未由后续 CI 复验。
 - 当前验收状态：Web、Migration Runner 通过；Go 集成测试待 CI #101 复验。不得将 CI #100 标记为通过。
+
+
+### CI #101 复验结果与下一轮修正（2026-12-04）
+
+- Run #101：https://github.com/ityuan/goPay/actions/runs/47307939887，提交 `bcd7b39`，结论 **failure**。
+- Web Job：成功（`npm ci`、`npm test`、`npm run build`）；Migration Runner：成功；Go build：成功；Go race tests：失败。
+- 本次 Go 仅剩 `TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch` 一项失败。日志表明模拟 RPC handler 已按预期收到首次查询（计数为 1），而测试仍保留了上一版“关闭连接后 handler 不应被调用”的过期断言。首次查询和到期后的第二次查询均应由模拟 handler 收到；退避期间立即重入不应产生额外调用。
+- 已修复测试断言：确认首次查询计数为 1、退避期间立即重入后仍为 1、将 `next_at` 置为到期后第二次查询计数为 2。该修正提交 `f1c7f1b`，尚待 CI #102 验证。
+- CI #101 未通过，不得标记三个测试缺口全部验收，不合并 main，不开启真实转账执行。
