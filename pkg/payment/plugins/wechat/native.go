@@ -23,7 +23,9 @@ import(
 const gateway="https://api.mch.weixin.qq.com"
 type TrustedKey struct{PublicKey *rsa.PublicKey;ValidFrom time.Time;ValidUntil *time.Time}
 type Native struct{
- AppID,MchID,MerchantSerial,PlatformKeyID,NotifyURL string
+ AppID,MchID,MerchantSerial,PlatformKeyID,NotifyURL,H5AppName string
+ TransferSceneID,TransferSceneInfoType,TransferSceneInfoContent string
+ TransferSceneReportInfos []TransferSceneReportInfo
  PrivateKey *rsa.PrivateKey
  PlatformKey *rsa.PublicKey
  PlatformKeys map[string]TrustedKey
@@ -45,11 +47,15 @@ func(n Native) verify(h http.Header,body []byte)error{
  return VerifyMessage(n.PlatformKey,timestamp,header(h,"Wechatpay-Nonce"),header(h,"Wechatpay-Signature"),body,time.Now())
 }
 func(n Native) request(ctx context.Context,method,path string,input any)(int,[]byte,error){
+ return n.requestSerial(ctx,method,path,input,"")
+}
+func(n Native) requestSerial(ctx context.Context,method,path string,input any,serial string)(int,[]byte,error){
  var body []byte;var e error
  if input!=nil{body,e=json.Marshal(input);if e!=nil{return 0,nil,e}}
  nonce,e:=auth.Random(18);if e!=nil{return 0,nil,e}
  sig,e:=SignRequest(n.PrivateKey,n.MchID,n.MerchantSerial,method,path,nonce,time.Now(),body);if e!=nil{return 0,nil,e}
  h:=http.Header{"Authorization":[]string{sig},"Accept":[]string{"application/json"},"Content-Type":[]string{"application/json"}}
+ if serial!=""{h.Set("Wechatpay-Serial",serial)}
  status,headers,b,e:=provider.Do(ctx,n.Transport,method,gateway+path,h,bytes.NewReader(body));if e!=nil{return 0,nil,e}
  // A close response may be empty. Never release quota based on its status
  // alone: the caller must follow with a signed query confirming CLOSED.
@@ -59,6 +65,8 @@ func(n Native) request(ctx context.Context,method,path string,input any)(int,[]b
 }
 func(n Native) Precreate(ctx context.Context,o contract.ScanOrder)(contract.Result,error){
  if !provider.ValidOrder(o)||o.Subject==""||!o.ExpiresAt.After(time.Now())||!strings.HasPrefix(n.NotifyURL,"https://")||n.AppID==""||n.MchID==""{return contract.Result{},errors.New("invalid native order")}
+ if o.PaymentScene=="APP"||o.PaymentScene=="H5"||o.PaymentScene=="JSAPI"{return n.mobilePrecreate(ctx,o)}
+ if o.PaymentScene!=""&&o.PaymentScene!="NATIVE"{return contract.Result{},errors.New("unsupported WeChat payment scene")}
  body:=map[string]any{"appid":n.AppID,"mchid":n.MchID,"description":o.Subject,"out_trade_no":o.PayNo,"time_expire":o.ExpiresAt.Format(time.RFC3339),"notify_url":n.NotifyURL,"amount":map[string]any{"total":o.Amount,"currency":"CNY"}}
  code,b,e:=n.request(ctx,"POST","/v3/pay/transactions/native",body);if e!=nil{return contract.Result{},e}
  var v struct{CodeURL string `json:"code_url"`}
@@ -107,7 +115,7 @@ func(n Native) fact(o contract.ScanOrder,b []byte)(contract.Result,error){
  result:=contract.Result{Amount:o.Amount,Currency:o.Currency,ChannelTradeNo:v.TradeNo}
  switch v.State{
  case "SUCCESS":
-  paid,e:=time.Parse(time.RFC3339,v.PaidAt);if e!=nil||v.TradeNo==""||v.TradeType!="NATIVE"{return contract.Result{},errors.New("invalid success evidence")};result.Status=contract.Success;result.PaidAt=paid
+  paid,e:=time.Parse(time.RFC3339,v.PaidAt);if e!=nil||v.TradeNo==""||v.TradeType!="NATIVE"&&v.TradeType!="JSAPI"&&v.TradeType!="APP"&&v.TradeType!="MWEB"{return contract.Result{},errors.New("invalid success evidence")};result.Status=contract.Success;result.PaidAt=paid
  case "NOTPAY","USERPAYING":result.Status=contract.Paying
  case "CLOSED":result.Status=contract.Closed
  default:result.Status=contract.Unknown

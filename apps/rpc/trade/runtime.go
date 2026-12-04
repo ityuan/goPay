@@ -12,11 +12,13 @@ import(
  "github.com/ityuan/goPay/apps/rpc/trade/domain"
  "github.com/ityuan/goPay/pkg/payment/contract"
  "github.com/ityuan/goPay/pkg/rpcwire"
+ "github.com/ityuan/goPay/pkg/secret"
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
 type Runtime struct{
  DB *sql.DB
+ Key []byte
  Executor Executor
  Channel,Execution,System,Merchant,Ledger rpcwire.Client
 }
@@ -35,7 +37,9 @@ func NewRuntime(db *sql.DB,channel,execution,system,merchant rpcwire.Client,ledg
  },
  Reserve:func(ctx context.Context,a Attempt)error{
   var out map[string]string
-  e:=execution.Call(ctx,"exec.reserve",map[string]any{"pay_no":a.PayNo,"merchant_id":a.MerchantID,"channel_id":a.ChannelID,"amount":a.Amount,"currency":a.Currency,"version":a.Version,"plugin_code":a.PluginCode,"method":a.Method,"fee_bp":a.FeeBP,"subject":a.Subject,"expires_at":a.ExpiresAt},&out)
+  payerOpenID:=""
+  if a.PayerOpenIDCipher!=""{plain,openErr:=secret.Open(rt.Key,a.PayerOpenIDCipher,[]byte(a.BizNo+":payer-openid"));if openErr!=nil{return openErr};payerOpenID=string(plain);clear(plain)}
+  e:=execution.Call(ctx,"exec.reserve",map[string]any{"pay_no":a.PayNo,"merchant_id":a.MerchantID,"channel_id":a.ChannelID,"amount":a.Amount,"currency":a.Currency,"version":a.Version,"plugin_code":a.PluginCode,"method":a.Method,"fee_bp":a.FeeBP,"subject":a.Subject,"payment_scene":a.PaymentScene,"payer_openid":payerOpenID,"client_ip":a.ClientIP,"return_url":a.ReturnURL,"expires_at":a.ExpiresAt},&out)
   if e!=nil{return e};if out["status"]!="RESERVED"{return errors.New("reservation not confirmed")};return nil
  },
  Pay:func(ctx context.Context,a Attempt)(contract.Result,error){return rt.provider(ctx,"exec.pay",a.PayNo,nil,nil)},
@@ -90,6 +94,7 @@ func(rt *Runtime) WorkerHandle(ctx context.Context,c rpcwire.Command)(any,error)
   errs:=[]string{}
   if e:=rt.workOrder(ctx);e!=nil{errs=append(errs,"order")}
   if e:=rt.workRefund(ctx);e!=nil{errs=append(errs,"refund")}
+  if e:=rt.workTransfer(ctx);e!=nil{errs=append(errs,"transfer")}
   if e:=rt.workOutbox(ctx);e!=nil{errs=append(errs,"outbox")}
   if e:=rt.workNotify(ctx);e!=nil{errs=append(errs,"notify")}
   return map[string]any{"retry_categories":errs},nil

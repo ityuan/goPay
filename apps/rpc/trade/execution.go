@@ -29,6 +29,10 @@ type Attempt struct{
  FeeBP int
  State domain.State
  Subject string
+ PaymentScene string
+ PayerOpenIDCipher string
+ ClientIP string
+ ReturnURL string
  ExpiresAt time.Time
 }
 type Executor struct{
@@ -42,9 +46,9 @@ type Executor struct{
 }
 func attempt(ctx context.Context,q queryer,biz string)(Attempt,error){
  var a Attempt
- e:=q.QueryRowContext(ctx,`SELECT p.pay_no,p.biz_no,p.attempt_no,p.merchant_id,p.channel_id,p.amount,p.currency,p.config_version,t.plugin_code,p.status,r.subject,r.expires_at,r.payment_method,p.fee_bp,t.reservation_rejected
+ e:=q.QueryRowContext(ctx,`SELECT p.pay_no,p.biz_no,p.attempt_no,p.merchant_id,p.channel_id,p.amount,p.currency,p.config_version,t.plugin_code,p.status,r.subject,r.expires_at,r.payment_method,r.payment_scene,r.payer_openid,r.client_ip,r.return_url,p.fee_bp,t.reservation_rejected
  FROM pay_order p JOIN pay_attempt_runtime t ON t.pay_no=p.pay_no JOIN biz_order_request r ON r.biz_no=p.biz_no
- WHERE p.biz_no=? ORDER BY p.attempt_no DESC LIMIT 1`,biz).Scan(&a.PayNo,&a.BizNo,&a.AttemptNo,&a.MerchantID,&a.ChannelID,&a.Amount,&a.Currency,&a.Version,&a.PluginCode,&a.State,&a.Subject,&a.ExpiresAt,&a.Method,&a.FeeBP,&a.ReservationRejected)
+ WHERE p.biz_no=? ORDER BY p.attempt_no DESC LIMIT 1`,biz).Scan(&a.PayNo,&a.BizNo,&a.AttemptNo,&a.MerchantID,&a.ChannelID,&a.Amount,&a.Currency,&a.Version,&a.PluginCode,&a.State,&a.Subject,&a.ExpiresAt,&a.Method,&a.PaymentScene,&a.PayerOpenIDCipher,&a.ClientIP,&a.ReturnURL,&a.FeeBP,&a.ReservationRejected)
  return a,e
 }
 const maxPaymentAttempts=3
@@ -144,7 +148,7 @@ func(x Executor) Dispatch(ctx context.Context,biz string)error{
  a.State=domain.Dispatching
  result,callErr:=x.Pay(ctx,a)
  saveCtx,cancel:=context.WithTimeout(context.WithoutCancel(ctx),10*time.Second);defer cancel()
- if callErr!=nil||result.Status!=contract.Paying||result.Presentation==""||len(result.Presentation)>4096||result.PresentationType!="qr"{
+ if callErr!=nil||result.Status!=contract.Paying||result.Presentation==""||len(result.Presentation)>4096||result.PresentationType!="qr"&&result.PresentationType!="app"&&result.PresentationType!="redirect"&&result.PresentationType!="jsapi"{
   _,e=x.advance(saveCtx,a,domain.Dispatching,domain.Unknown);if e!=nil{return e}
   return status.Error(codes.Unavailable,"upstream outcome unknown; query original payment")
  }

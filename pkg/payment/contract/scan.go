@@ -4,6 +4,10 @@ import("context";"net/http";"time")
 type ScanOrder struct{
  PayNo string
  Subject string
+ PaymentScene string
+ PayerOpenID string
+ ClientIP string
+ ReturnURL string
  Amount int64
  Currency string
  ExpiresAt time.Time

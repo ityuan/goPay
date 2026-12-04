@@ -67,7 +67,7 @@ func(g Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   enabled:=false
   for _,c:=range configs{if c.Key=="payment.enabled"{_ = json.Unmarshal(c.Value,&enabled)}}
   if !enabled{write(w,503,nil,"payment execution disabled");return}
-  e=g.Trade.Call(ctx,"open.create",trade.CreateRequest{MerchantID:identity.MerchantID,IdempotencyKey:auth.IdempotencyKey,Payment:p},&out)
+  e=g.Trade.Call(ctx,"open.create",trade.CreateRequest{MerchantID:identity.MerchantID,IdempotencyKey:auth.IdempotencyKey,Payment:p,ClientIP:p.PayerClientIP},&out)
  }
  if e!=nil{fail(w,e);return}
  var v trade.PaymentView

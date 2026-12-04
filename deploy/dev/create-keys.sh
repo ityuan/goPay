@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 mkdir -p secrets
-for name in internal jwt merchant channel execution cashier worker ledger; do
+for name in internal jwt merchant channel execution cashier worker ledger trade; do
   if [ ! -e "secrets/$name.key" ]; then
     (set -C; openssl rand 32 > "secrets/$name.key")
   fi

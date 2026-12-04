@@ -273,7 +273,8 @@ func(s Service) failPayout(ctx context.Context,raw []byte)(any,error){
  if e:=rpcwire.Decode(raw,&v);e!=nil{return nil,e}
  if !code.MatchString(v.BatchNo)||len(v.Reason)>256{return nil,rpcwire.Bad("invalid payout failure")}
  tx,e:=s.DB.BeginTx(ctx,nil);if e!=nil{return nil,e};defer tx.Rollback()
- var amount int64;var state string;if e=tx.QueryRowContext(ctx,"SELECT amount,state FROM ledger_merchant_payout_batch WHERE batch_no=? FOR UPDATE",v.BatchNo).Scan(&amount,&state);e!=nil{return nil,e}
+ var amount int64;var state,lastError string;if e=tx.QueryRowContext(ctx,"SELECT amount,state,last_error FROM ledger_merchant_payout_batch WHERE batch_no=? FOR UPDATE",v.BatchNo).Scan(&amount,&state,&lastError);e!=nil{return nil,e}
+ if state=="FAILED"&&lastError==v.Reason{return map[string]string{"status":"FAILED"},tx.Commit()}
  if state!="PREPARED"{return nil,status.Error(codes.FailedPrecondition,"payout is not prepared")}
  if _,e=tx.ExecContext(ctx,"UPDATE ledger_merchant_payout_batch SET state='FAILED',last_error=? WHERE batch_no=?",v.Reason,v.BatchNo);e!=nil{return nil,e}
  if e=appendHold(ctx,tx,v.BatchNo,"RELEASED",amount);e!=nil{return nil,e};return map[string]string{"status":"FAILED"},tx.Commit()

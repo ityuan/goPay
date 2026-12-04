@@ -34,6 +34,32 @@ func(g Gateway) portal(w http.ResponseWriter,r *http.Request){
  var who merchant.PortalIdentity
  if e=g.Merchant.Call(ctx,"portal.authorize",map[string]string{"token":token},&who);e!=nil{fail(w,e);return}
  if who.MerchantID==0{write(w,401,nil,"merchant session required");return}
+ if action=="beneficiaries"{
+  if !who.Allows("transfers:read"){write(w,403,nil,"transfer read scope denied");return}
+  if len(args)!=0{write(w,400,nil,"invalid query");return}
+  if e=g.Trade.Call(ctx,"transfer.beneficiary.list",map[string]any{"merchant_id":who.MerchantID},&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return
+ }
+ if action=="beneficiary.create"{
+  var q struct{BeneficiaryRef string `json:"beneficiary_ref"`;ChannelID uint64 `json:"channel_id"`;ProviderCode string `json:"provider_code"`;AccountType string `json:"account_type"`;Account string `json:"account"`;AccountName string `json:"account_name"`;Password string `json:"password"`;Factor string `json:"factor"`}
+  if e=rpcwire.Decode(b,&q);e!=nil{fail(w,e);return};if !who.Allows("transfers:write"){write(w,403,nil,"transfer write scope required");return}
+  var confirmed merchant.PortalIdentity;if e=g.Merchant.Call(ctx,"portal.reauthenticate",map[string]string{"token":token,"password":q.Password,"factor":q.Factor},&confirmed);e!=nil{fail(w,e);return}
+  if confirmed.ID!=who.ID||confirmed.MerchantID!=who.MerchantID||!confirmed.Allows("transfers:write"){write(w,403,nil,"transfer scope required");return}
+  if g.Channel.Conn==nil{write(w,503,nil,"channel service unavailable");return}
+  var channels []struct{Method string `json:"method"`;PluginCode string `json:"plugin_code"`;ChannelID uint64 `json:"channel_id"`;ConfiguredEnabled bool `json:"configured_enabled"`}
+  if e=g.Channel.Call(ctx,"collection.list",map[string]uint64{"merchant_id":confirmed.MerchantID},&channels);e!=nil{fail(w,e);return}
+  expected:="alipay_api";if q.ProviderCode=="wechat"{expected="wechat_api"}
+  allowed:=false;for _,channel:=range channels{if channel.ChannelID==q.ChannelID&&channel.Method==q.ProviderCode&&channel.PluginCode==expected&&channel.ConfiguredEnabled{allowed=true;break}}
+  if !allowed{write(w,400,nil,"beneficiary channel is not an active authorized provider");return}
+  if e=g.Trade.Call(ctx,"transfer.beneficiary.create",trade.BeneficiaryCreateRequest{MerchantID:confirmed.MerchantID,BeneficiaryRef:q.BeneficiaryRef,ChannelID:q.ChannelID,ProviderCode:q.ProviderCode,AccountType:q.AccountType,Account:q.Account,AccountName:q.AccountName},&out);e!=nil{fail(w,e);return}
+  write(w,200,out,"beneficiary saved; provider verification occurs during transfer execution");return
+ }
+ if action=="beneficiary.revoke"{
+  var q struct{BeneficiaryRef string `json:"beneficiary_ref"`;Version uint64 `json:"version"`;Password string `json:"password"`;Factor string `json:"factor"`}
+  if e=rpcwire.Decode(b,&q);e!=nil{fail(w,e);return};if !who.Allows("transfers:write"){write(w,403,nil,"transfer write scope required");return}
+  var confirmed merchant.PortalIdentity;if e=g.Merchant.Call(ctx,"portal.reauthenticate",map[string]string{"token":token,"password":q.Password,"factor":q.Factor},&confirmed);e!=nil{fail(w,e);return}
+  if confirmed.ID!=who.ID||confirmed.MerchantID!=who.MerchantID||!confirmed.Allows("transfers:write"){write(w,403,nil,"transfer scope required");return}
+  if e=g.Trade.Call(ctx,"transfer.beneficiary.revoke",map[string]any{"merchant_id":confirmed.MerchantID,"beneficiary_ref":q.BeneficiaryRef,"version":q.Version},&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return
+ }
  if action=="transfer.create"{
   var q struct{MerchantTransferNo string `json:"merchant_transfer_no"`;BeneficiaryRef string `json:"beneficiary_ref"`;Amount int64 `json:"amount"`;Currency string `json:"currency"`;Reason string `json:"reason"`;Password string `json:"password"`;Factor string `json:"factor"`}
   if e=rpcwire.Decode(b,&q);e!=nil{fail(w,e);return};if !who.Allows("transfers:write"){write(w,403,nil,"transfer write scope required");return}
@@ -62,7 +88,7 @@ func(g Gateway) portal(w http.ResponseWriter,r *http.Request){
   if len(args)!=1||args[field]==nil{write(w,400,nil,"invalid query");return};mid,_:=json.Marshal(who.MerchantID);args["merchant_id"]=mid
   if e=g.Trade.Call(ctx,rpc,args,&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return
  }
- if action=="collection-channels"{if len(args)!=0{write(w,400,nil,"invalid query");return};if g.Channel.Conn==nil{write(w,503,nil,"channel service unavailable");return};if e=g.Channel.Call(ctx,"collection.list",map[string]uint64{"merchant_id":who.MerchantID},&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return}
+ if action=="collection-channels"{if !who.Allows("transfers:read")&&!who.Allows("channels:read"){write(w,403,nil,"channel or transfer read scope required");return};if len(args)!=0{write(w,400,nil,"invalid query");return};if g.Channel.Conn==nil{write(w,503,nil,"channel service unavailable");return};if e=g.Channel.Call(ctx,"collection.list",map[string]uint64{"merchant_id":who.MerchantID},&out);e!=nil{fail(w,e);return};write(w,200,out,"success");return}
  // Only the fixed read-only allowlist can reach trade and ledger services.
  // No arbitrary RPC action, merchant_id, actor or permission is forwarded.
  route,ok:=merchantReadRoutes["/open/v1/"+action]

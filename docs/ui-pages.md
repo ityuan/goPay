@@ -34,7 +34,7 @@
 
 约束：NModal 用于短表单/确认；NDrawer 用于复杂详情/授权；长表单用独立路由。所有表单需 loading/error/empty/无权限状态、提交锁及后端校验。不得直接补写成功状态或余额。商户只读平台限额；密钥掩码；退款/转账严格按实际授权。收银台未知状态不得显示失败重试。
 
-第三阶段：新增 PC/移动响应式收银台、二维码与轮询、成功/失败/关闭/未知及过期等待状态。当前 main 已新增商户显式指定 payment_method=cashier 时的首次支付方式选择；既有指定支付方式保持不变。APP/H5/JSAPI 调起及全部原型验收仍待完成。
+第三阶段：新增 PC/移动响应式收银台、二维码与轮询、成功/失败/关闭/未知及过期等待状态。当前 main 已新增商户显式指定 payment_method=cashier 时的首次支付方式选择；既有指定支付方式保持不变。APP/H5/JSAPI 官方适配与自动化测试已补；商户沙箱/真实 App SDK 调起及全部原型验收仍待完成。
 
 
 ## 2026-12-03 三端逐视图实施核对（已合并 main）
@@ -73,7 +73,7 @@
 |22|支付订单|admin|payorders|联动|游标分页、详情|
 |23|支付详情|admin|payorders / 详情|联动|真实支付详情、状态事件、回调与查单审计；新增历史自迁移后记录|
 |24|退款订单|admin|refunds / 详情|联动|管理员退款详情 API 及商户退款详情|
-|25|转账|admin|transfers|部分|真实转账申请查询、详情、独立复核和取消；收款账户核验、资金执行与可信回执待补|
+|25|转账|admin|transfers|部分|申请/详情/独立复核；Worker 以 Ledger 预占后调用支付宝统一转账或微信商家转账并查单；执行开关默认关闭，待 CI 与商户沙箱验收|
 |26|异常订单|admin|exceptions|联动|真实异常记录只读查询；人工处置流程仍缺（S26）|
 |27|上游回调|admin|callbacks|联动|真实上游回调接收及验签结果审计，敏感报文不回显|
 |28|商户通知|admin|notifications|联动|投递列表、耗尽重试、人工重试审计|
@@ -93,7 +93,7 @@
 |42|商户工作台|merchant|overview|联动|独立商户会话及 localhost HMAC 联调入口|
 |43|商户收款通道|merchant|collection-channels|联动|当前商户真实授权通道、支付方式及费率；不承诺实时可路由|
 |44|商户支付订单|merchant|payments、orders|联动|商户隔离查询及业务单详情|
-|45|商户退款与转账|merchant|refunds / transfers|部分|所有者会话退款接入真实退款状态机；转账申请可登记和查询，资金执行待补|
+|45|商户退款与转账|merchant|refunds / transfers|部分|商户退款 API、密码/MFA 重新认证及幂等查询；转账收款账户加密/脱敏、停用、申请和执行状态查询；待 CI 与沙箱验收|
 |46|商户余额|merchant|balance|联动|实际余额查询|
 |47|商户流水|merchant|journals|联动|商户 Journal 列表|
 |48|商户清算|merchant|payouts|联动|实际出款批次查询，不执行银行出款|
@@ -102,7 +102,7 @@
 |51|签名调试|merchant|signing|联动|本地签名结果，不宣称服务端验签|
 |52|通知记录|merchant|notifications|联动|商户通知列表|
 |53|PC 收银台|cashier|payment / PC|联动|二维码与首次支付尝试前的授权方式选择；已锁定订单不可切换|
-|54|移动收银台|cashier|payment / 移动端|部分|响应式二维码及首次支付方式选择；APP/H5/JSAPI 适配仍缺|
+|54|移动收银台|cashier|payment / 移动端|部分|响应式收银台；支付宝 APP/WAP、微信 APP/H5/JSAPI 官方支付场景适配及自动化测试已补，待 CI 与商户沙箱验收|
 |55|扫码等待|cashier|payment / 等待|联动|轮询、未知和超时保护|
 |56|支付结果|cashier|payment / 结果|联动|服务端终态与本地过期等待区分|
 |57|管理员登录及 MFA|admin|登录 / 安全设置|联动|密码登录、TOTP MFA 绑定验证、防重放、一次性恢复码与会话撤销|
@@ -138,7 +138,7 @@
 |S22|上游查单|联动|受权查单、原因、幂等、Worker 租约与可信事实处理；不重新派发|
 |S23|发起退款|联动|localhost 商户 HMAC 退款申请；稳定幂等键、未知结果原退款号查询；未开放管理员代退款|
 |S24|退款详情|联动|管理员退款独立详情与已有商户详情|
-|S25|发起转账|部分|所有者重新认证后持久化幂等申请；独立复核，不核验收款账户、不执行资金转移|
+|S25|发起转账|部分|收款账户独立加密、脱敏、渠道约束与停用；独立复核后 Ledger 预占、支付宝/微信官方适配及查单；账户核验以服务商结果为准，执行开关默认关闭|
 |S26|异常订单处理|联动|认领、调查、升级、独立复核、重开及可信查单，版本与审计保护，不直接更改资金事实|
 |S27|手动重试通知|联动|EXHAUSTED、权限、原因、幂等|
 |S28|通知投递详情|联动|逐次通知投递及人工重试审计；保留状态、耗时和摘要，不保存敏感原始正文|
@@ -210,3 +210,98 @@
 - CI #83 / Run 47269489783：Go、Migration Runner、Vue Web 三个 Job 全部 success，验证代码提交 `1b703b5d661363542e98b8361d982fb8807c93ae`。
 - PR #12 已合并 main（squash），合并提交 `1988a1f9a4644c95c90d5339d18abf331392fb3e`。
 - Migration 029 与 07/S12 本轮新增工作流进入 main。视图统计仍为 94 联动、6 部分、0 阻塞；代码联动统计不替代 100 个视图逐页视觉验收。
+
+
+## 2026-12-04 转账执行、账户核验及移动支付适配（开发分支，尚未合并）
+
+- 工作分支：`work/transfer-execution-app-h5-jsapi`。本节记录分支开发进度，不计入上文 main 分支 94 联动 / 6 部分的历史统计。
+- **25 转账资金执行**：新增受控 Transfer Worker；复核后先通过 Ledger 建立幂等 PREPARED 预占，再调用渠道执行并按原转账号查单。明确区分 WAIT_USER_CONFIRM、EXECUTING、UNKNOWN、SUCCESS、FAILED；只有服务商成功事实、交易单号和成功时间齐备后才确认 Ledger。执行开关 `transfer.enabled` 默认 false。
+- **45 商户退款与转账**：保留退款真实状态机、账号密码/MFA 重新认证和原商户退款号查询；商户端新增收款账户登记/停用、转账申请和详情。转账申请由独立管理员复核，申请人不能自审。
+- **54 APP/H5/JSAPI**：支付宝 APP/WAP 参数签名、微信 APP/JSAPI 客户端签名及 H5 安全跳转；微信 H5 应用名称改为通道配置项。JSAPI 仅允许微信并要求格式有效的 payer_openid；H5 要求 HTTPS return_url 与合法 payer_client_ip。新增支付场景验证测试。
+- **S25 转账账户核验及执行适配**：账户及实名分开加密保存、仅回显脱敏值；请求绑定 beneficiary_id/version，账户停用与新申请通过同一行锁串行化；旧版无收款账户快照的转账不得复核/执行。支付宝使用 `alipay.fund.trans.uni.transfer` / `alipay.fund.trans.common.query`；微信使用商家转账 API，支持完整多字段场景报备及 WAIT_USER_CONFIRM package_info。
+- **资金安全边界**：渠道适配器在 dispatch marker 之前完成本地配置校验；轮询不得清空已取得的服务商单号/用户确认 package；失败释放 Ledger 预占失败时保持可重试状态；缺少服务商成功时间时不伪造 paid_at。账户核验状态只有服务商返回成功事实后才标记 VERIFIED。
+- **测试与验收**：已新增支付宝统一转账签名响应/场景配置测试、微信转账确认凭据与成功事实测试、收款账户校验及脱敏测试、APP/H5/JSAPI 场景验证测试；`transfers_test.go` 覆盖申请人自审/自拒、独立复核、申请取消窗口及终态锁定；`go test -race ./...` 已通过。已补充 Transfer Worker 与 channel transfer RPC 的数据库/服务集成测试，并在 Web Job 中增加 Node 24 前端逻辑自动化测试；具体覆盖范围及首次 CI 结果见下方“测试缺口补齐记录”。尚未连接真实支付宝/微信商户沙箱；因此四项仍为“部分实现”，不得视为生产验收完成。
+- **上线前置条件**：完成 Go build/race tests、migration-runner 和 web build；配置真实商户证书、公钥、支付宝转账场景名称、微信商家转账场景 ID 及完整报备字段；由财务/商户在沙箱完成真实转账申请、用户确认、查单、失败释放和重复请求验收后，才可通过受控变更开启 `transfer.enabled`。
+
+
+### 本轮代码审查、边界修复与手动 CI 验证（2026-12-04）
+
+- 复核四项功能的资金状态边界：保持“预占成功后才派发、派发不确定时查原单、服务商成功事实齐备才确认 Ledger”；未知状态不得自动释放余额，缺少成功时间/交易单号不得伪造成功。收款账户按 ID+版本绑定，停用/更新与申请通过事务行锁串行化。
+- 修复 Migration 030 的 MySQL TEXT 默认值和字段依赖顺序；迁移版本计数按 migrations/002–030 共 29 条记录核对。迁移 CI 覆盖 clean install、legacy adoption、partial-schema refusal。
+- 修复测试夹具边界：cashier selection 明确传 payment_scene；Alipay 签名成功响应包含业务成功 code；channel 乐观锁测试使用明确过期版本。Go build 与 race tests 均通过。
+- **手动 CI #97**：https://github.com/ityuan/goPay/actions/runs/47302813090；提交 `b82dd6e683f2b44ffac3bc939f2b1d5530754d99`；Go、migration-runner、web 三个 Job 全部 success。Go Job 完成 `go build ./...` 与 `go test -race ./...`；Migration Job 完成 clean、legacy 与 partial-schema 测试；Web Job 完成 `npm ci` 与 `npm run build`。
+- **尚未完成**：前端自动化测试框架与 UI 交互测试；Transfer Worker/渠道转账 RPC 的专用集成测试；真实支付宝/微信沙箱、用户确认、异步查单、失败释放与幂等重试验收；生产转账开关仍保持关闭。四个视图/功能仍标记为部分实现，不提升 94/6 统计，不代表视觉逐页验收。
+
+
+### 2026-12-04 测试缺口补齐记录（CI #99 首轮反馈，修订待复验）
+
+- **Transfer Worker**：新增 `transfer_worker_integration_test.go`，使用隔离 MySQL schema 和模拟 RPC，覆盖过期租约回收、服务商成功事实写入、Ledger 确认幂等、终态不重复领取、传输不可用后的退避重试、未知状态重查，以及缺少服务商交易号/成功时间时不确认成功。测试断言遵循 Worker 的语义：重试已可靠写入数据库时返回 nil，检查 state/attempts/next_at/lease_token，而不是要求调度函数把可恢复错误抛给上层。
+- **Channel transfer RPC**：新增 `transfer_rpc_test.go`（参数校验先于配置读取、执行开关 fail-closed、管理 RPC 不暴露执行动作、转账号格式、配置损坏拒绝）；新增 `transfer_integration_test.go`，覆盖 MySQL 预留快照幂等、同一转账号参数冲突、无授权渠道拒绝、派发标记只允许一次及原转账号查单。集成测试还覆盖渠道配置加密 AAD 必须使用不可变 channel_code；修复 `transferAdapter` 解密配置时错误使用合成编码的问题。
+- **Web 自动化测试**：新增 `transferForm.ts`，由真实 `TransferWorkspace.vue` 使用；新增 `web/tests/transferForm.test.ts` 六项 Node 24 测试，覆盖人民币精确分转、金额非法/越界、收款账户状态、申请号和原因校验、payload 规范化、并发重复提交拦截及失败后重试。新增 `npm test` 并纳入 Web CI，保持无新增第三方依赖。
+- **CI #99 首轮**：https://github.com/ityuan/goPay/actions/runs/47305151452。Web 的 `npm test`、`npm run build` 成功；Migration Runner 成功；Go build 成功，但 `go test -race ./...` 暴露三个测试断言/模拟响应夹具问题（Worker 的持久化重试语义断言、Alipay signed response envelope fixture）。已修正 Worker 断言为验证 durable retry state，并改用与插件单测一致的 JSON RawMessage 签名响应 envelope；增加 Worker fixture eligibility 断言。**这些修订尚未重新执行 CI，不能记为通过。**
+- **当前结论**：三个测试缺口已有自动化测试代码并接入 CI；Go 测试最终复验待完成。MySQL 集成测试仅在 CI 提供的隔离数据库运行，不会访问真实支付商户；前端测试不连接生产 API。保持 `transfer.enabled=false`。
+
+
+### CI #100 复验结果（2026-12-04）
+
+- Run #100：https://github.com/ityuan/goPay/actions/runs/47306522391，提交 `b793d6a`，结论 **failure**。
+- Web Job：通过（`npm ci`、`npm test`、`npm run build`）。Migration Runner：通过。Go Job：`go build ./...` 通过，`go test -race ./...` 失败。
+- Go 失败项：`TestTransferChannelReserveCreateAndQueryAreIdempotent` 返回 Alipay business result not confirmed；`TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch` 的测试先关闭 RPC 连接，随后错误地断言服务端 handler 被调用两次。
+- CI #100 后修订：Worker 测试移除提前关闭 RPC 连接，使用模拟 provider Unavailable 响应并验证两次查询；Alipay 查询成功响应补齐 `code=10000`，并增强业务码错误诊断，便于定位真实返回码。以上改动已推送到工作分支，但尚未由后续 CI 复验。
+- 当前验收状态：Web、Migration Runner 通过；Go 集成测试待 CI #101 复验。不得将 CI #100 标记为通过。
+
+
+### CI #101 复验结果与下一轮修正（2026-12-04）
+
+- Run #101：https://github.com/ityuan/goPay/actions/runs/47307939887，提交 `bcd7b39`，结论 **failure**。
+- Web Job：成功（`npm ci`、`npm test`、`npm run build`）；Migration Runner：成功；Go build：成功；Go race tests：失败。
+- 本次 Go 仅剩 `TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch` 一项失败。日志表明模拟 RPC handler 已按预期收到首次查询（计数为 1），而测试仍保留了上一版“关闭连接后 handler 不应被调用”的过期断言。首次查询和到期后的第二次查询均应由模拟 handler 收到；退避期间立即重入不应产生额外调用。
+- 已修复测试断言：确认首次查询计数为 1、退避期间立即重入后仍为 1、将 `next_at` 置为到期后第二次查询计数为 2。该修正提交 `f1c7f1b`，尚待 CI #102 验证。
+- CI #101 未通过，不得标记三个测试缺口全部验收，不合并 main，不开启真实转账执行。
+
+
+### CI #102 最终复验结果（2026-12-04）
+
+- Run #102：https://github.com/ityuan/goPay/actions/runs/47308490451，提交 `ea1d61b78f3111ffbdbc0c31ad2a6b7e081c348f`，结论 **success**。
+- Go Job：`go build ./...` 与 `go test -race ./...` 全部通过，包含新增 Transfer Worker 与 Channel Transfer RPC 集成测试。
+- Migration Runner：clean install、legacy adoption、partial-schema refusal 全部通过。
+- Web：`npm ci`、`npm test`、`npm run build` 全部通过。
+- 结论：本轮补齐的三类自动化测试已通过 CI #102。该结论仅代表代码构建、自动化测试与迁移测试通过，不代表真实支付宝/微信商户沙箱、真实用户确认、生产资金执行、银行出款或逐视图视觉验收完成。四项业务仍按真实验收情况标记，`transfer.enabled` 保持关闭；未合并 main。
+
+
+### 四项功能整体代码审查与生产化准备（2026-12-04）
+
+- 新增专项报告：`docs/transfer-production-readiness.md`，记录 25 转账资金执行、45 商户退款与转账流程、54 APP/H5/JSAPI、S25 转账账户核验及执行适配的代码审查结论、P1/P2 风险、测试可信范围和合并门槛。
+- 审查确认 CI #102 的 Go / Migration / Web 三个 Job 全部通过；但发现两个需要代码修复的 P1：`transfer.enabled=false` 当前会停止所有转账 Worker，包括已派发单的查单/对账；微信转账 `transferFact` 未校验服务商返回的 `transfer_amount` 与本地订单金额一致。
+- 另有 P1：渠道派发标记与外部请求之间存在进程崩溃窗口，必须建立人工核验、双人审批、审计和告警的恢复流程，不得直接重置派发标记重发。
+- 真实支付宝/微信沙箱、APP/JSAPI/H5 真机端侧、可信代理 IP、return_url 域名策略、商户限额、浏览器 E2E 和生产运维 runbook 尚未完成。
+- **合并决策：暂缓合并 main**。先修复 P1-1/P1-3 并重新跑全量 CI，再完善派发崩溃恢复 runbook；合并后继续保持 `transfer.enabled=false`，真实商户沙箱验收通过并另行审批前不得打开。
+- 分支比较：工作分支相对 main ahead 167、behind 0；当前未创建本轮开放 PR；GitHub API 显示 main 和工作分支均未启用 branch protection。本轮未合并。
+
+
+
+### 五阶段集中实施更新（2026-12-04）
+
+- **代码修复**：转账开关关闭时仅停止新派发，已派发单继续查单和完成 Ledger 终态；微信转账 SUCCESS 必须核对服务商 `transfer_amount`。新增 Worker MySQL 集成测试和微信金额负向测试。
+- **异常恢复**：新增 `docs/runbooks/transfer-unknown-recovery.md`，明确 UNKNOWN 止损、只读排查、服务商核验、双人审批及禁止重置 dispatch marker 重发。
+- **本地沙箱**：新增 `docs/runbooks/local-provider-sandbox-acceptance.md`，列出隔离数据库、支付宝/微信凭据、APP/H5/JSAPI、转账终态和证据签字验收流程。实际真实沙箱尚未运行。
+- **CI**：修复后的新代码必须手动执行 workflow_dispatch；CI #102 仅是修复前基线，不能代替本轮复验。
+- **PR**：本轮建立 draft PR 用于 review 和 CI，不自动合并；生产开关保持关闭。
+
+
+### PR #13 安全审查与资金一致性专项更新（2026-12-04）
+
+- 新增 `docs/reviews/pr-13-security-and-funds-acceptance.md`，记录 56 文件 PR 审查范围、签名与金额核验问题、Ledger 状态流、H5 域名与可信 IP 风险。
+- 核验微信 APP 支付 SDK 签名串与官方四行 canonical string 一致，并调整测试按官方规范独立验签。
+- 微信转账服务商事实在所有状态下校验金额；新增 FAIL 缺失/错配金额负向测试。
+- 新增 Worker 失败释放、WAIT_USER_CONFIRM 后成功、UNKNOWN 恢复成功测试；新增 Ledger payout FAILED/RELEASED hold 幂等测试。
+- CI #103 早于这些新增提交，需对最新 PR head 重新手动执行 CI。当前没有真实商户沙箱凭据及本地运行环境，支付宝/微信 APP/H5/JSAPI 实测仍标记为未验收。
+- 合并仍暂缓；H5 return_url 域名白名单、限额和 UNKNOWN 告警是剩余生产化项目。
+
+
+### CI #105 复验记录（2026-12-04）
+
+- [CI #105](https://github.com/ityuan/goPay/actions/runs/47315767918)，workflow_dispatch，验证提交 `5ffac05c78056f04bd2a9136be841476601b84fa`，结论 **success**，Go / migration-runner / web 三个 Job 均通过。
+- Go build、`go test -race ./...` 均通过；日志确认 Trade、Channel、Ledger、Alipay、WeChat 包测试成功。CI #104 的微信 APP 签名换行符回归失败已通过复验。Web 的 npm ci/test/build 及 MySQL clean install/legacy adoption/partial-schema refusal 均成功。
+- 本次仅确认 CI 验证范围；日志为包级结果，不等同逐个用例或真实渠道资金对账的独立验收。真实商户沙箱、APP/H5/JSAPI 真机、真实 Ledger 对账尚未执行。H5 商户域名白名单、商户及渠道限额、UNKNOWN 告警工单仍待完善。
+- PR #13 保持 Draft、未合并；本次仅追加验收文档，不改变业务代码或生产开关。真实支付闭环及银行出款仍按既定本地验收安排执行。

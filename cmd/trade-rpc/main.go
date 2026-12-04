@@ -11,6 +11,7 @@ func main(){
  systemAddr:=flag.String("system","127.0.0.1:9101","system RPC")
  ledgerAddr:=flag.String("ledger","127.0.0.1:9105","ledger RPC")
  ledgerKey:=flag.String("ledger-key","./secrets/ledger.key","ledger RPC key")
+ secretKey:=flag.String("secret-key","./secrets/trade.key","trade encryption key")
  merchantAddr:=flag.String("merchant","127.0.0.1:9102","merchant RPC")
  flag.Parse()
  db,e:=bootstrap.DB("mpay_trade");if e!=nil{log.Fatal(e)};defer db.Close()
@@ -18,13 +19,15 @@ func main(){
  ek,e:=bootstrap.Key(*executionKey);if e!=nil{log.Fatal(e)}
  wk,e:=bootstrap.Key(*workerKey);if e!=nil{log.Fatal(e)}
  lk,e:=bootstrap.Key(*ledgerKey);if e!=nil{log.Fatal(e)}
+ sk,e:=bootstrap.Key(*secretKey);if e!=nil{log.Fatal(e)}
  channel,e:=rpcwire.Dial(*channelAddr,key);if e!=nil{log.Fatal(e)};defer channel.Conn.Close()
  exec,e:=rpcwire.Dial(*execAddr,ek);if e!=nil{log.Fatal(e)};defer exec.Conn.Close()
  sys,e:=rpcwire.Dial(*systemAddr,key);if e!=nil{log.Fatal(e)};defer sys.Conn.Close()
  merchant,e:=rpcwire.Dial(*merchantAddr,key);if e!=nil{log.Fatal(e)};defer merchant.Conn.Close()
  ledger,e:=rpcwire.Dial(*ledgerAddr,lk);if e!=nil{log.Fatal(e)};defer ledger.Conn.Close()
  rt:=trade.NewRuntime(db,channel,exec,sys,merchant,ledger)
- s:=trade.Service{DB:db,Runtime:rt}
+ rt.Key=sk
+ s:=trade.Service{DB:db,Runtime:rt,Key:sk}
  go func(){log.Fatal(rpcwire.Serve(*workerAddr,wk,rt.WorkerHandle))}()
  log.Fatal(rpcwire.Serve(*addr,key,s.Handle))
 }

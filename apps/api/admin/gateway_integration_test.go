@@ -107,7 +107,7 @@ func TestAdminRPCMySQL(t *testing.T){
  methodID:=getID(call(token,"method.save",map[string]any{"id":0,"code":"alipay","name":"支付宝","status":1},200))
  limit:=map[string]any{"daily_limit":map[string]any{"enabled":true,"max_amount":10000}}
  chID:=getID(call(token,"channel.save",map[string]any{"id":0,"code":"CI_CH","name":"CI channel","method_id":methodID,"plugin_code":"alipay_api","status":0,"trade_limit":limit,"version":0},200))
- call(token,"channel.save",map[string]any{"id":chID,"code":"CI_CH","name":"CI channel","method_id":methodID,"plugin_code":"alipay_api","status":1,"trade_limit":limit,"version":1},409)
+ call(token,"channel.save",map[string]any{"id":chID,"code":"CI_CH","name":"CI channel","method_id":methodID,"plugin_code":"alipay_api","status":1,"trade_limit":limit,"version":999},409)
  call(token,"authorization.save",map[string]any{"merchant_id":mid,"channel_id":chID,"status":1,"version":0,"trade_limit":map[string]any{"daily_limit":map[string]any{"enabled":true,"max_amount":3000}}},200)
  groupID:=getID(call(token,"group.save",map[string]any{"id":0,"name":"CI group","method_id":methodID,"strategy":"FIXED","fixed_channel_id":chID,"status":1,"members":[]map[string]any{{"channel_id":chID,"weight":1,"sort_order":1}}},200))
  call(token,"paymentconfig.save",map[string]any{"merchant_id":mid,"method_id":methodID,"group_id":groupID,"fee_bp":60,"status":1},200)
