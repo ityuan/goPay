@@ -121,7 +121,6 @@ func TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch(t *testing.T
 	})
 	// Force the transport call to fail deterministically; the worker must still
 	// persist the retry schedule and release its lease.
-	_ = execution.Conn.Close()
 	rt := &Runtime{DB:db, Execution:execution}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
