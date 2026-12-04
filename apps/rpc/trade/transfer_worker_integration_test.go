@@ -1,0 +1,150 @@
+package trade
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net"
+	"os"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/go-sql-driver/mysql"
+	"github.com/ityuan/goPay/pkg/payment/contract"
+	"github.com/ityuan/goPay/pkg/rpcwire"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func transferWorkerTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	dsn := os.Getenv("GOPAY_TEST_ADMIN_DSN")
+	if dsn == "" {
+		t.Skip("disposable MySQL required")
+	}
+	cfg, err := mysql.ParseDSN(dsn)
+	if err != nil { t.Fatal(err) }
+	root, err := sql.Open("mysql", cfg.FormatDSN())
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func(){ _ = root.Close() })
+	name := "ci_transfer_worker_" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if _, err = root.Exec("CREATE DATABASE " + name + " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"); err != nil { t.Fatal(err) }
+	t.Cleanup(func(){ _, _ = root.Exec("DROP DATABASE " + name) })
+	for _, table := range []string{"trade_transfer_request", "trade_transfer_event"} {
+		if _, err = root.Exec("CREATE TABLE " + name + "." + table + " LIKE mpay_trade." + table); err != nil { t.Fatal(err) }
+	}
+	dbCfg := cfg.Clone()
+	dbCfg.DBName = name
+	dbCfg.ParseTime = true
+	dbCfg.Loc = time.UTC
+	db, err := sql.Open("mysql", dbCfg.FormatDSN())
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func(){ _ = db.Close() })
+	return db
+}
+
+func insertTransferWorkerFixture(t *testing.T, db *sql.DB, transferNo, state string) {
+	t.Helper()
+	_, err := db.Exec(`INSERT INTO trade_transfer_request (
+		transfer_no,merchant_id,merchant_transfer_no,request_hash,beneficiary_ref,
+		beneficiary_id,beneficiary_version,channel_id,provider_code,account_type,
+		account_mask,account_name_mask,amount,currency,reason,requester,state,version,
+		payout_batch_no,provider_ref,provider_state,provider_package,verification_status,
+		last_error,next_at,attempts,lease_token
+	) VALUES (?,77,?,REPEAT(CHAR(1),32),'BENEFICIARY_1',88,1,99,'alipay',
+		'ALIPAY_LOGONID','***1234','张*',1234,'CNY','integration test','merchant_77',
+		?,3,NULL,'','',NULL,'UNVERIFIED','',UTC_TIMESTAMP(6)-INTERVAL 1 SECOND,0,'')`,
+		transferNo, "MERCHANT_"+transferNo, state)
+	if err != nil { t.Fatal(err) }
+}
+
+func startTransferWorkerRPC(t *testing.T, handler rpcwire.Handler) rpcwire.Client {
+	t.Helper()
+	key := []byte("0123456789abcdef0123456789abcdef")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	server := rpcwire.NewServer(key, handler)
+	go func(){ _ = server.Serve(listener) }()
+	client, err := rpcwire.Dial(listener.Addr().String(), key)
+	if err != nil { server.Stop(); _ = listener.Close(); t.Fatal(err) }
+	t.Cleanup(func(){ server.Stop(); _ = client.Conn.Close(); _ = listener.Close() })
+	return client
+}
+
+func TestTransferWorkerQueriesOriginalTransferAndConfirmsLedgerOnce(t *testing.T) {
+	db := transferWorkerTestDB(t)
+	transferNo := "T_WORKER_SUCCESS_001"
+	insertTransferWorkerFixture(t, db, transferNo, "EXECUTING")
+	var queryCalls, confirmCalls atomic.Int32
+	execution := startTransferWorkerRPC(t, func(_ context.Context, c rpcwire.Command)(any,error) {
+		if c.Action != "transfer.query" { t.Fatalf("unexpected execution action %q", c.Action) }
+		queryCalls.Add(1)
+		return contract.TransferResult{
+			TransferNo: transferNo, ProviderTransferNo: "ALI_ORDER_001",
+			Status: contract.TransferSuccess, ProviderState: "SUCCESS",
+			SuccessAt: time.Date(2026,12,4,9,0,0,0,time.UTC),
+		}, nil
+	})
+	ledger := startTransferWorkerRPC(t, func(_ context.Context, c rpcwire.Command)(any,error) {
+		if c.Action != "ledger.merchant-payout.confirm" { t.Fatalf("unexpected ledger action %q", c.Action) }
+		confirmCalls.Add(1)
+		return map[string]string{"status":"PAID"}, nil
+	})
+	rt := &Runtime{DB:db, Execution:execution, Ledger:ledger}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := rt.workTransferEvent(ctx, transferNo); err != nil { t.Fatal(err) }
+	// Terminal success is not eligible for another worker claim.
+	if err := rt.workTransferEvent(ctx, transferNo); err != nil { t.Fatal(err) }
+	var state, providerRef, lease string
+	var attempts, events int
+	if err := db.QueryRowContext(ctx, "SELECT state,provider_ref,lease_token,attempts FROM trade_transfer_request WHERE transfer_no=?", transferNo).Scan(&state,&providerRef,&lease,&attempts); err != nil { t.Fatal(err) }
+	if state!="SUCCESS" || providerRef!="ALI_ORDER_001" || lease!="" || attempts!=1 { t.Fatalf("unexpected persisted transfer state: state=%s ref=%s lease=%q attempts=%d",state,providerRef,lease,attempts) }
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM trade_transfer_event WHERE transfer_no=?", transferNo).Scan(&events); err != nil { t.Fatal(err) }
+	if queryCalls.Load()!=1 || confirmCalls.Load()!=1 || events!=1 { t.Fatalf("query=%d ledger_confirm=%d events=%d",queryCalls.Load(),confirmCalls.Load(),events) }
+}
+
+func TestTransferWorkerTimeoutSchedulesQueryRetryWithoutNewDispatch(t *testing.T) {
+	db := transferWorkerTestDB(t)
+	transferNo := "T_WORKER_TIMEOUT_001"
+	insertTransferWorkerFixture(t, db, transferNo, "UNKNOWN")
+	var queryCalls atomic.Int32
+	execution := startTransferWorkerRPC(t, func(_ context.Context, c rpcwire.Command)(any,error) {
+		if c.Action != "transfer.query" { t.Fatalf("worker must query original transfer, got %q", c.Action) }
+		queryCalls.Add(1)
+		return nil, status.Error(codes.Unavailable, "simulated provider timeout")
+	})
+	rt := &Runtime{DB:db, Execution:execution}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := rt.workTransferEvent(ctx, transferNo); status.Code(err)!=codes.Unavailable { t.Fatalf("expected unavailable retry result, got %v",err) }
+	var state, lease string
+	var attempts int
+	var nextAt time.Time
+	if err := db.QueryRowContext(ctx, "SELECT state,lease_token,attempts,next_at FROM trade_transfer_request WHERE transfer_no=?", transferNo).Scan(&state,&lease,&attempts,&nextAt); err != nil { t.Fatal(err) }
+	if state!="UNKNOWN" || lease!="" || attempts!=1 || !nextAt.After(time.Now().UTC()) { t.Fatalf("retry not durably scheduled: state=%s lease=%q attempts=%d next_at=%s",state,lease,attempts,nextAt) }
+	// Immediate re-entry cannot steal the future retry; when due, the same
+	// transfer number is queried again (never a new transfer.create).
+	if err := rt.workTransferEvent(ctx, transferNo); err != nil { t.Fatal(err) }
+	if queryCalls.Load()!=1 { t.Fatalf("query calls before retry deadline = %d", queryCalls.Load()) }
+	if _, err := db.ExecContext(ctx, "UPDATE trade_transfer_request SET next_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE transfer_no=?", transferNo); err != nil { t.Fatal(err) }
+	if err := rt.workTransferEvent(ctx, transferNo); status.Code(err)!=codes.Unavailable { t.Fatalf("expected second query retry, got %v",err) }
+	if queryCalls.Load()!=2 { t.Fatalf("expected original transfer queried twice, got %d",queryCalls.Load()) }
+}
+
+func TestTransferWorkerRejectsIncompleteProviderSuccessEvidence(t *testing.T) {
+	db := transferWorkerTestDB(t)
+	transferNo := "T_WORKER_EVIDENCE_001"
+	insertTransferWorkerFixture(t, db, transferNo, "EXECUTING")
+	execution := startTransferWorkerRPC(t, func(_ context.Context, c rpcwire.Command)(any,error) {
+		return contract.TransferResult{TransferNo:transferNo,Status:contract.TransferSuccess,ProviderState:"SUCCESS"},nil
+	})
+	rt := &Runtime{DB:db,Execution:execution}
+	ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+	if err:=rt.workTransferEvent(ctx,transferNo);status.Code(err)!=codes.Unknown && err==nil { t.Fatalf("incomplete provider success must not be accepted: %v",err) }
+	var state,lease string
+	if err:=db.QueryRowContext(ctx,"SELECT state,lease_token FROM trade_transfer_request WHERE transfer_no=?",transferNo).Scan(&state,&lease);err!=nil{t.Fatal(err)}
+	if state!="UNKNOWN"||lease!=""{t.Fatalf("incomplete success evidence must remain queryable: state=%s lease=%q",state,lease)}
+}
