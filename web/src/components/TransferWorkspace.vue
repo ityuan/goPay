@@ -31,7 +31,7 @@ const beneficiaryColumns:DataTableColumns<Row>=[
  {title:'姓名',key:'account_name_mask'},
  {title:'核验状态',key:'verification_status'},
  {title:'状态',key:'status'},
- {title:'操作',key:'op',width:70,render:r=>h(NButton,{text:true,type:'error',onClick:()=>startBeneficiaryRevoke(r)},()=> '停用')}
+ {title:'操作',key:'op',width:70,render:r=>r.status==='ACTIVE'?h(NButton,{text:true,type:'error',onClick:()=>startBeneficiaryRevoke(r)},()=> '停用'):'—'}
 ]
 onMounted(load);onUnmounted(()=>{password.value='';factor.value='';account.value='';accountName.value=''})
 async function load(){if(busy.value)return;busy.value=true;error.value='';try{if(props.admin){rows.value=await api<Row[]>('transfer.list')}else{const [t,b,c]=await Promise.all([portal<Row[]>('transfers',{},props.token),portal<Row[]>('beneficiaries',{},props.token),portal<Row[]>('collection-channels',{},props.token)]);rows.value=t;beneficiaries.value=b;channels.value=c;if(!channelId.value&&channelOptions.value.length)channelId.value=channelOptions.value[0].value}}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
