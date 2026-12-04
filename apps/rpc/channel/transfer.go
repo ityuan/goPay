@@ -119,9 +119,12 @@ func (s Service) createTransfer(ctx context.Context,raw []byte)(any,error) {
  var q struct{TransferNo string `json:"transfer_no"`}
  if err:=rpcwire.Decode(raw,&q);err!=nil{return nil,err};if !execNo.MatchString(q.TransferNo){return nil,rpcwire.Bad("invalid transfer number")}
  v,err:=s.loadTransfer(ctx,q.TransferNo);if err!=nil{return nil,err}
+ // Validate the immutable provider snapshot and required credentials before
+ // committing the one-way dispatch marker. A local configuration failure
+ // must never make an unsent transfer look as though it reached the provider.
+ adapter,err:=s.transferAdapter(ctx,v);if err!=nil{return nil,err}
  res,err:=s.DB.ExecContext(ctx,"UPDATE channel_transfer_execution SET dispatch_started=1 WHERE transfer_no=? AND dispatch_started=0",q.TransferNo)
  if err!=nil{return nil,err};n,err:=res.RowsAffected();if err!=nil{return nil,err};if n!=1{return nil,status.Error(codes.FailedPrecondition,"transfer dispatch already started; query original transfer")}
- adapter,err:=s.transferAdapter(ctx,v);if err!=nil{return nil,err}
  result,err:=adapter.CreateTransfer(ctx,v.Order);if err!=nil{return nil,err}
  return s.persistTransferResult(ctx,q.TransferNo,result)
 }
