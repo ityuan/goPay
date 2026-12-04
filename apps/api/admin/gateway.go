@@ -17,7 +17,9 @@ import(
 )
 type Route struct{Service,Permission string;Root bool}
 var routes=map[string]Route{
+ "health.overview":{"system","system:health:read",false},
  "config.list":{"system","system:config:read",false},
+ "channel.connection-test":{"channel","channel:write",false},
  "file.list":{"system","system:file:read",false},
  "file.upload":{"system","system:file:write",false},
  "file.download":{"system","system:file:read",false},
@@ -209,6 +211,7 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
   respond(w,200,out,"ok");return
  }
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
+ if action=="health.overview"{respond(w,200,g.healthOverview(ctx),"ok");return}
  if route.Service=="trade" && (action=="notify.retry"||action=="payorder.query-upstream") {
   var payload map[string]json.RawMessage
   if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}

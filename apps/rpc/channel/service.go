@@ -29,12 +29,14 @@ func validStatus(v int)bool{return v==0||v==1}
 func notFound(e error,what string)error{if errors.Is(e,sql.ErrNoRows){return status.Error(codes.NotFound,what+" not found")};return e}
 func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
+ case "health.ready":if e:=s.DB.PingContext(ctx);e!=nil{return nil,status.Error(codes.Unavailable,"database unavailable")};return map[string]string{"status":"READY"},nil
  case "route.select":return s.selectRoute(ctx,c.Body)
  case "route.preview":return s.previewRoute(ctx,c.Body)
  case "channel.stats":return s.stats(ctx,c.Body)
  case "collection.list":return s.collectionList(ctx,c.Body)
  case "cashier.methods":return s.cashierMethods(ctx,c.Body)
  case "plugin.list":return plugins,nil
+ case "channel.connection-test":return s.connectionTest(ctx,c.Body)
  case "method.list":return s.methods(ctx)
  case "method.save":return s.methodSave(ctx,c.Body)
  case "channel.list":return s.channels(ctx)

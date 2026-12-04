@@ -7,6 +7,7 @@ import("context";"database/sql"
 type Service struct{DB *sql.DB; Runtime *Runtime}
 func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
+ case "health.ready":if e:=s.DB.PingContext(ctx);e!=nil{return nil,status.Error(codes.Unavailable,"database unavailable")};return map[string]string{"status":"READY"},nil
  case "provider.callback":
   if s.Runtime==nil{return nil,status.Error(codes.Unavailable,"execution unavailable")};return s.Runtime.Callback(ctx,c.Body)
  case "open.create":return s.create(ctx,c.Body)

@@ -77,6 +77,7 @@ func proRata(part,total,feeTotal int64)int64{
 func randomNo(prefix string)(string,error){v,e:=auth.Random(18);return prefix+v,e}
 func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
+ case "health.ready":if e:=s.DB.PingContext(ctx);e!=nil{return nil,status.Error(codes.Unavailable,"database unavailable")};return map[string]string{"status":"READY"},nil
  case "ledger.post-payment":var v PaymentPost;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.postPayment(ctx,v)
  case "ledger.post-refund":var v RefundPost;if e:=rpcwire.Decode(c.Body,&v);e!=nil{return nil,e};return s.postRefund(ctx,v)
  case "ledger.balance":return s.balance(ctx,c.Body)
