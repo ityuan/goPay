@@ -96,12 +96,14 @@ func(n Native) transferFact(t contract.TransferOrder,raw []byte)(contract.Transf
   PackageInfo string `json:"package_info"`
   FailReason string `json:"fail_reason"`
   UpdateTime string `json:"update_time"`
+  TransferAmount int64 `json:"transfer_amount"`
  }
  if err:=json.Unmarshal(raw,&v);err!=nil{return contract.TransferResult{},err}
  if v.OutBillNo!=t.TransferNo{return contract.TransferResult{},errors.New("WeChat transfer fact mismatch")}
  out:=contract.TransferResult{TransferNo:t.TransferNo,ProviderTransferNo:v.TransferBillNo,ProviderState:v.State,PackageInfo:v.PackageInfo,FailureReason:v.FailReason,Status:contract.TransferUnknown}
  switch v.State{
  case "SUCCESS":
+  if v.TransferAmount<=0||v.TransferAmount!=t.Amount{return contract.TransferResult{},errors.New("WeChat transfer amount mismatch")}
   out.SuccessAt=transferTime(v.UpdateTime);if out.SuccessAt.IsZero()||out.ProviderTransferNo==""{return contract.TransferResult{},errors.New("WeChat transfer success evidence incomplete")};out.Status=contract.TransferSuccess;out.BeneficiaryVerified=true
  case "WAIT_USER_CONFIRM":
   if out.PackageInfo==""{return contract.TransferResult{},errors.New("WeChat transfer confirmation package missing")};out.Status=contract.TransferWaitUserConfirm
