@@ -23,7 +23,7 @@ import(
 const gateway="https://api.mch.weixin.qq.com"
 type TrustedKey struct{PublicKey *rsa.PublicKey;ValidFrom time.Time;ValidUntil *time.Time}
 type Native struct{
- AppID,MchID,MerchantSerial,PlatformKeyID,NotifyURL string
+ AppID,MchID,MerchantSerial,PlatformKeyID,NotifyURL,H5AppName string
  TransferSceneID,TransferSceneInfoType,TransferSceneInfoContent string
  TransferSceneReportInfos []TransferSceneReportInfo
  PrivateKey *rsa.PrivateKey
