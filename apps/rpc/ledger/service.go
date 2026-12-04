@@ -94,6 +94,7 @@ func(s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "ledger.settlement.post":return s.postSettlement(ctx,c.Body)
  case "ledger.settlement-task.create","ledger.settlement-task.list":return s.settlementTask(ctx,c.Action,c.Body)
  case "ledger.settlement-plan.list":return s.settlementPlanList(ctx,c.Body)
+ case "ledger.settlement-plan.review":return s.reviewSettlementPlan(ctx,c.Body)
  case "ledger.settlement.list":return s.settlementList(ctx,c.Body)
  case "ledger.settlement.get":return s.settlementDetail(ctx,c.Body)
  case "ledger.settlement.lines":return s.settlementLines(ctx,c.Body)

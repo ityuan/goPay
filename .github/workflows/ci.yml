@@ -65,6 +65,7 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/026_trade_exception_workflow.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/027_settlement_tasks.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/028_transfer_intake.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/029_settlement_plan_review.sql
           # Verify resumable migrations are safe to re-run.
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/008_ledger_identity_and_payout_reference.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/009_refund_idempotency.sql
@@ -87,6 +88,7 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/026_trade_exception_workflow.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/027_settlement_tasks.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/028_transfer_intake.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/029_settlement_plan_review.sql
       - run: go mod download
       - run: go build ./...
       - run: go test -race ./...
@@ -148,7 +150,7 @@ jobs:
           compose gopay-clean up -d --wait mysql
           run_migrator gopay-clean
           run_migrator gopay-clean
-          test "$(query gopay-clean "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "27"
+          test "$(query gopay-clean "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "28"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_reconciliation_case','ledger_reconciliation_case_event','ledger_reconciliation_case_approval','ledger_reconciliation_case_evidence')")" = "4"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='mpay_ledger' AND table_name='ledger_reconciliation_case' AND index_name='uk_recon_case_source'")" = "2"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_adjustment_request','ledger_adjustment_line','ledger_adjustment_approval','ledger_adjustment_event')")" = "4"
@@ -158,6 +160,7 @@ jobs:
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_adjustment_control_policy','ledger_adjustment_account_policy','ledger_accounting_period','ledger_accounting_period_event','ledger_trial_balance_snapshot','ledger_trial_balance_snapshot_line','ledger_financial_control_event')")" = "7"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mpay_ledger' AND table_name='ledger_adjustment_request' AND column_name='accounting_date'")" = "1"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_trade' AND table_name='merchant_notify_retry_audit'")" = "1"
+          test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name='ledger_merchant_settlement_plan_action'")" = "1"
 
           # A database created by the old one-shot migration flow must be
           # adopted, not migrated a second time.
@@ -169,7 +172,7 @@ jobs:
           legacy_output="$(run_migrator gopay-legacy)"
           printf '%s\n' "$legacy_output"
           grep -Fq "Adopting fully initialized legacy schema" <<< "$legacy_output"
-          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "27"
+          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "28"
 
           # A partially applied legacy schema must fail closed rather than
           # replaying non-idempotent DDL.

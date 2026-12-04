@@ -32,3 +32,11 @@
 - 商户工作台 HMAC 只读 API：覆盖路由存在性、服务边界、拒绝 merchant_id 伪造、重复参数、未知参数、无效 limit/channel_id。
 
 - CI #78 / Run 47108787378：Go build、go test -race、Migration Runner、Vue build 全部成功，覆盖商户工作台 HMAC 查询 API 和 Ledger merchant_id 范围过滤。
+
+
+## 2026-12-04 生产化增量测试（CI #83 待手动执行）
+
+- channel connection preflight：HTTPS callback base 接受/拒绝单元用例；执行 gate 必须同时满足插件已实现、payment.enabled、通道启用和 callback 有效；MySQL 集成测试使用加密 Alipay 配置构造适配器并确认本地预检不发起网络请求、不创建支付尝试。
+- ledger settlement plan review：MySQL 集成测试覆盖快照 PREPARE、相同 request_key 幂等重放、不同请求冲突拒绝、单次 RESERVED hold event、出款 Journal 不存在、REJECT 记录。
+- Migration 029：CI 初始化和重复执行均加载 ledger_merchant_settlement_plan_action；Migration Runner clean/legacy 数据库迁移数量断言更新为 28。
+- 本轮未触发 CI，保持 workflow_dispatch 手动执行。用户执行 CI #83 后，再根据 Go build、go test -race、Migration Runner 和 Vue build 的实际结果更新验收记录；不得提前标记通过。

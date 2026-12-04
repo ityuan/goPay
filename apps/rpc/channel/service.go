@@ -37,6 +37,7 @@ func (s Service) Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "cashier.methods":return s.cashierMethods(ctx,c.Body)
  case "plugin.list":return plugins,nil
  case "channel.connection-test":return s.connectionTest(ctx,c.Body)
+ case "channel.connection-preflight":return s.connectionPreflight(ctx,c.Body)
  case "method.list":return s.methods(ctx)
  case "method.save":return s.methodSave(ctx,c.Body)
  case "channel.list":return s.channels(ctx)
