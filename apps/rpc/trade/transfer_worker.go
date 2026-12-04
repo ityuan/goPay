@@ -85,6 +85,7 @@ func(rt *Runtime) processTransfer(ctx context.Context,w transferWork,lease strin
   if result.BeneficiaryVerified{if _,err=tx.ExecContext(ctx,"UPDATE trade_transfer_beneficiary SET verification_status='VERIFIED' WHERE id=? AND merchant_id=?",w.BeneficiaryID,w.MerchantID);err!=nil{return err}}
   return tx.Commit()
  }
+ _ = persist
  if w.State=="REVIEWED_WAITING_EXECUTOR"{
   if rt.Ledger.Conn==nil{return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",errors.New("ledger service unavailable"))}
   var prepared map[string]string
