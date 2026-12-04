@@ -136,9 +136,11 @@ func(s Service) adapter(v executionSnapshot)(contract.ScanAdapter,error){
   }else if trusted[c["platform_key_id"]].PublicKey!=nil{
    pub=trusted[c["platform_key_id"]].PublicKey
   }
+  var reportInfos []wechat.TransferSceneReportInfo
+  if raw:=c["transfer_scene_report_infos"];raw!=""{if e=json.Unmarshal([]byte(raw),&reportInfos);e!=nil{return nil,errors.New("invalid WeChat transfer scene report JSON")}}
   return wechat.Native{
    AppID:c["app_id"],MchID:c["mch_id"],MerchantSerial:c["serial_no"],PlatformKeyID:c["platform_key_id"],NotifyURL:v.Callback,
-   TransferSceneID:c["transfer_scene_id"],TransferSceneInfoType:c["transfer_scene_info_type"],TransferSceneInfoContent:c["transfer_scene_info_content"],
+   TransferSceneID:c["transfer_scene_id"],TransferSceneInfoType:c["transfer_scene_info_type"],TransferSceneInfoContent:c["transfer_scene_info_content"],TransferSceneReportInfos:reportInfos,
    PrivateKey:key,PlatformKey:pub,PlatformKeys:trusted,APIv3Key:[]byte(c["api_v3_key"]),Transport:s.testTransport,
   },nil
  }
