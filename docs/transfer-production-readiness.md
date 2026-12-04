@@ -171,7 +171,7 @@ Web 的六项 Node 测试主要覆盖转账表单纯逻辑与重复提交门闩�
 ## 八、PR #13 后续安全审查与 Ledger 一致性专项（2026-12-04）
 
 - 新增 `docs/reviews/pr-13-security-and-funds-acceptance.md`，覆盖 PR 56 文件/182 commits 范围、微信 APP SDK 签名、微信转账全状态金额核验、Worker/ Ledger 状态路径、H5 域名白名单和可信 IP 风险。
-- **新增修复 P1：微信 APP 支付签名字段顺序错误**。已按微信 APP SDK 官方规范修正为 appid / partnerid / prepayid / package / noncestr / timestamp，并修订测试使用独立规范串验签。参考微信官方文档：https://pay.wechatpay.cn/doc/v3/partner/4013080233。
+- **微信 APP 支付签名专项核验**：对照官方 APP 调起支付签名规范确认，签名串为四行 `appId / timeStamp / nonceStr / prepayId`，当前代码符合规范；测试按官方 canonical string 验签。参考：https://pay.wechatpay.cn/doc/v3/partner/4012365868。
 - 微信转账金额现在对所有服务商状态统一校验，不仅 SUCCESS；增加 FAIL 金额缺失/错配测试。
 - Worker 新增 provider failure → Ledger release、WAIT_USER_CONFIRM → SUCCESS、UNKNOWN 暂时不可查 → 原单恢复成功测试；Ledger service 集成测试新增 payout FAILED / RELEASED hold 幂等测试。
 - **CI #103 不是最新 head 的验证**：上述改动在 #103 后提交，必须重新手动执行 CI。
