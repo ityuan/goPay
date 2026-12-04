@@ -107,10 +107,29 @@ type lifecycleConfigRaw struct {
  Rules []lifecycleRuleRaw `xml:"Rule"`
  Other []lifecycleOtherRaw `xml:",any"`
 }
-func lifecycleRuleID(inner string)(string,error){
- var rule struct{ID string `xml:"ID"`}
- if err:=xml.Unmarshal([]byte("<Rule>"+inner+"</Rule>"),&rule);err!=nil{return "",err}
- return rule.ID,nil
+func lifecycleRuleDetails(inner string)(id,prefix string,tagFiltered bool,err error){
+ var rule struct{
+  ID string `xml:"ID"`
+  Prefix string `xml:"Prefix"`
+  Filter struct{
+   Prefix string `xml:"Prefix"`
+   Tag *struct{} `xml:"Tag"`
+   And struct{
+    Prefix string `xml:"Prefix"`
+    Tags []struct{} `xml:"Tag"`
+   } `xml:"And"`
+  } `xml:"Filter"`
+ }
+ if err=xml.Unmarshal([]byte("<Rule>"+inner+"</Rule>"),&rule);err!=nil{return}
+ id=rule.ID
+ prefix=rule.Filter.Prefix
+ if prefix==""{prefix=rule.Filter.And.Prefix}
+ if prefix==""{prefix=rule.Prefix}
+ tagFiltered=rule.Filter.Tag!=nil||len(rule.Filter.And.Tags)>0
+ return
+}
+func lifecyclePrefixesOverlap(existing,managed string)bool{
+ return existing==""||strings.HasPrefix(existing,managed)||strings.HasPrefix(managed,existing)
 }
 // Merge GoPay's lifecycle rules with the existing bucket configuration. S3's
 // PutBucketLifecycleConfiguration replaces the entire document, so sending
@@ -136,8 +155,11 @@ func (s *s3EvidenceStore) lifecycleConfiguration(ctx context.Context,bucket stri
  var out strings.Builder
  out.WriteString(`<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">`)
  for _,rule:=range existing.Rules{
-  id,parseErr:=lifecycleRuleID(rule.Inner);if parseErr!=nil{return nil,fmt.Errorf("parse existing S3 lifecycle rule: %w",parseErr)}
+  id,prefix,tagFiltered,parseErr:=lifecycleRuleDetails(rule.Inner);if parseErr!=nil{return nil,fmt.Errorf("parse existing S3 lifecycle rule: %w",parseErr)}
   switch id{case "evidence-retention","healthcheck-retention","healthcheck-expired-delete-markers":continue}
+  if (lifecyclePrefixesOverlap(prefix,"reconciliation/")||lifecyclePrefixesOverlap(prefix,"healthcheck/"))&&!tagFiltered{
+   return nil,fmt.Errorf("existing S3 lifecycle rule %q overlaps GoPay-managed object prefixes",id)
+  }
   out.WriteString("<Rule>");out.WriteString(rule.Inner);out.WriteString("</Rule>")
  }
  fmt.Fprintf(&out,"<Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>%d</NoncurrentDays></NoncurrentVersionExpiration></Rule>",retention,retention)

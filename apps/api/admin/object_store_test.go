@@ -122,3 +122,18 @@ func TestEnsureBucketCreatesOnlyWhenMissing(t *testing.T){
  if err:=s.ensureBucket(context.Background(),"new-bucket",2555);err!=nil{t.Fatal(err)}
  if !exists||createCalls!=1{t.Fatalf("missing bucket must be created once, exists=%v calls=%d",exists,createCalls)}
 }
+
+func TestEnsureBucketRejectsOverlappingLifecycleRules(t *testing.T){
+ lifecyclePuts:=0
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.Method==http.MethodHead{w.WriteHeader(200);return}
+  if r.Method==http.MethodGet&&r.URL.RawQuery=="lifecycle="{io.WriteString(w,`<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ID>operator-global-expiration</ID><Prefix></Prefix><Status>Enabled</Status><Expiration><Days>30</Days></Expiration></Rule></LifecycleConfiguration>`);return}
+  if r.Method==http.MethodPut&&r.URL.RawQuery=="versioning="{w.WriteHeader(200);return}
+  if r.Method==http.MethodPut&&r.URL.RawQuery=="lifecycle="{lifecyclePuts++;w.WriteHeader(200);return}
+  http.Error(w,"unexpected request",400)
+ }))
+ defer server.Close()
+ s:=&s3EvidenceStore{endpoint:mustURL(t,server.URL),region:"us-east-1",bucket:"primary",access:"test-access",secret:"test-secret",client:server.Client()}
+ if err:=s.ensureBucket(context.Background(),"primary",2555);err==nil||!strings.Contains(err.Error(),"overlaps"){t.Fatal("global lifecycle rule should be rejected",err)}
+ if lifecyclePuts!=0{t.Fatal("overlapping policy must not be overwritten")}
+}
