@@ -2,6 +2,7 @@ package admin
 
 import (
  "context"
+ "bytes"
  "crypto/hmac"
  "crypto/sha256"
  "encoding/hex"
@@ -96,9 +97,15 @@ func (s *s3EvidenceStore) check(resp *http.Response,allowed ...int)error{
  b,_:=io.ReadAll(io.LimitReader(resp.Body,4096));return fmt.Errorf("S3 returned %s: %s",resp.Status,strings.TrimSpace(string(b)))
 }
 type lifecycleRuleRaw struct { Inner string `xml:",innerxml"` }
+type lifecycleOtherRaw struct {
+ XMLName xml.Name
+ Inner string `xml:",innerxml"`
+ Attrs []xml.Attr `xml:",any,attr"`
+}
 type lifecycleConfigRaw struct {
  XMLName xml.Name
  Rules []lifecycleRuleRaw `xml:"Rule"`
+ Other []lifecycleOtherRaw `xml:",any"`
 }
 func lifecycleRuleID(inner string)(string,error){
  var rule struct{ID string `xml:"ID"`}
@@ -132,6 +139,19 @@ func (s *s3EvidenceStore) lifecycleConfiguration(ctx context.Context,bucket stri
   id,parseErr:=lifecycleRuleID(rule.Inner);if parseErr!=nil{return nil,fmt.Errorf("parse existing S3 lifecycle rule: %w",parseErr)}
   switch id{case "evidence-retention","healthcheck-retention","healthcheck-expired-delete-markers":continue}
   out.WriteString("<Rule>");out.WriteString(rule.Inner);out.WriteString("</Rule>")
+ }
+ // Preserve top-level S3 lifecycle extensions as well (for example
+ // TransitionDefaultMinimumObjectSize), rather than silently dropping them.
+ for _,element:=range existing.Other{
+  var raw bytes.Buffer
+  encoder:=xml.NewEncoder(&raw)
+  start:=xml.StartElement{Name:element.XMLName,Attr:element.Attrs}
+  if err:=encoder.EncodeToken(start);err!=nil{return nil,err}
+  if err:=encoder.Flush();err!=nil{return nil,err}
+  raw.WriteString(element.Inner)
+  if err:=encoder.EncodeToken(start.End());err!=nil{return nil,err}
+  if err:=encoder.Flush();err!=nil{return nil,err}
+  out.Write(raw.Bytes())
  }
  fmt.Fprintf(&out,"<Rule><ID>evidence-retention</ID><Status>Enabled</Status><Filter><Prefix>reconciliation/</Prefix></Filter><Expiration><Days>%d</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>%d</NoncurrentDays></NoncurrentVersionExpiration></Rule>",retention,retention)
  out.WriteString("<Rule><ID>healthcheck-retention</ID><Status>Enabled</Status><Filter><Prefix>healthcheck/</Prefix></Filter><Expiration><Days>1</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule>")
