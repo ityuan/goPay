@@ -59,16 +59,16 @@ func(s Service) SnapshotMerchantPlan(ctx context.Context,p SettlementPolicySnaps
 func(s Service) settlementPlanList(ctx context.Context,raw []byte)(any,error){
  var q struct{MerchantID uint64 `json:"merchant_id"`};if e:=rpcwire.Decode(raw,&q);e!=nil{return nil,e};if q.MerchantID==0{return nil,rpcwire.Bad("merchant required")}
  rows,e:=s.DB.QueryContext(ctx,`SELECT p.policy_version,p.due_at,p.cycle_days,p.minimum_minor,p.payable_minor,p.reserved_minor,p.suggested_minor,p.state,p.created_at,
- COALESCE(a.decision,''),COALESCE(a.state,''),COALESCE(a.actor_id,''),COALESCE(a.reason,''),COALESCE(a.batch_no,''),COALESCE(pb.state,'')
+ COALESCE(a.decision,''),COALESCE(a.state,''),COALESCE(a.request_key,''),COALESCE(a.actor_id,''),COALESCE(a.reason,''),COALESCE(a.batch_no,''),COALESCE(pb.state,'')
  FROM ledger_merchant_settlement_plan p
  LEFT JOIN ledger_merchant_settlement_plan_action a ON a.merchant_id=p.merchant_id AND a.policy_version=p.policy_version AND a.due_at=p.due_at
  LEFT JOIN ledger_merchant_payout_batch pb ON pb.batch_no=a.batch_no
  WHERE p.merchant_id=? ORDER BY p.due_at DESC,p.policy_version DESC LIMIT 100`,q.MerchantID);if e!=nil{return nil,e};defer rows.Close()
  out:=[]map[string]any{};for rows.Next(){
   var version uint64;var due,at time.Time;var cycle int;var min,payable,reserved,suggested int64
-  var state,decision,actionState,actor,reason,batch,payoutState string
-  if e=rows.Scan(&version,&due,&cycle,&min,&payable,&reserved,&suggested,&state,&at,&decision,&actionState,&actor,&reason,&batch,&payoutState);e!=nil{return nil,e}
-  out=append(out,map[string]any{"policy_version":version,"due_at":due,"cycle_days":cycle,"minimum_minor":min,"payable_minor":payable,"reserved_minor":reserved,"suggested_minor":suggested,"state":state,"created_at":at,"decision":decision,"action_state":actionState,"actor_id":actor,"action_reason":reason,"payout_batch_no":batch,"payout_state":payoutState})
+  var state,decision,actionState,requestKey,actor,reason,batch,payoutState string
+  if e=rows.Scan(&version,&due,&cycle,&min,&payable,&reserved,&suggested,&state,&at,&decision,&actionState,&requestKey,&actor,&reason,&batch,&payoutState);e!=nil{return nil,e}
+  out=append(out,map[string]any{"policy_version":version,"due_at":due,"cycle_days":cycle,"minimum_minor":min,"payable_minor":payable,"reserved_minor":reserved,"suggested_minor":suggested,"state":state,"created_at":at,"decision":decision,"action_state":actionState,"request_key":requestKey,"actor_id":actor,"action_reason":reason,"payout_batch_no":batch,"payout_state":payoutState})
  };return out,rows.Err()
 }
 func(s Service) reviewSettlementPlan(ctx context.Context,raw []byte)(any,error){
