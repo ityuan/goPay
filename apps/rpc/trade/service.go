@@ -4,7 +4,7 @@ import("context";"database/sql"
  "google.golang.org/grpc/codes"
  "google.golang.org/grpc/status"
 )
-type Service struct{DB *sql.DB; Runtime *Runtime}
+type Service struct{DB *sql.DB; Runtime *Runtime; Key []byte}
 func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
  switch c.Action{
  case "health.ready":if e:=s.DB.PingContext(ctx);e!=nil{return nil,status.Error(codes.Unavailable,"database unavailable")};return map[string]string{"status":"READY"},nil
@@ -15,6 +15,8 @@ func(s Service)Handle(ctx context.Context,c rpcwire.Command)(any,error){
  case "cashier.select":return s.cashierSelect(ctx,c.Body)
  case "refund.create":return s.createRefund(ctx,c.Body)
  case "transfer.create":return s.transferCreate(ctx,c.Body)
+ case "transfer.beneficiary.create":return s.transferBeneficiaryCreate(ctx,c.Body)
+ case "transfer.beneficiary.list":return s.transferBeneficiaryList(ctx,c.Body)
  case "transfer.list":return s.transferList(ctx,c.Body)
  case "transfer.get":return s.transferDetail(ctx,c.Body)
  case "transfer.process":return s.transferProcess(ctx,c.Body)
