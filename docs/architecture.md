@@ -66,7 +66,7 @@
 
 ## 7. Migration 与测试
 
-- 当前候选数据库迁移：002–029（28 个版本）；Migration 029 新增商户结算计划复核动作表。CI #83 通过前仍视为开发分支候选。历史迁移文件不可修改，结构变化必须新增 migration。
+- 当前 main 数据库迁移：002–029（28 个版本）；Migration 029 新增商户结算计划复核动作表，已通过 CI #83 的干净安装、重复执行和迁移器检查。历史迁移文件不可修改，结构变化必须新增 migration。
 - 本地迁移：`bash deploy/dev/migrate.sh`；迁移器校验已应用文件 SHA-256，支持干净安装、旧库接管和部分 Schema fail-closed。
 - CI 执行 Go build、Go race tests、MySQL migration runner 和 Vue build。
 - CI 通过证明代码及自动化测试覆盖范围内的行为，不代表真实支付、真实清算或生产安全验收。Migration 029 需验证干净安装、重复执行和旧库升级。
@@ -78,3 +78,10 @@
 3. 真实资金清算及银行出款执行留待后续本地运行时。
 4. 标准账单只使用 GoPay 标准化格式，不开发第三方原始账单下载/解密/字段适配。
 5. 生产 MySQL/Redis 高可用、异地 S3/KMS、告警接收端、渗透测试和灾备演练属于后续生产部署阶段。
+
+
+## 9. 2026-12-04 CI #83 验收
+
+- PR #12 的结算计划复核、幂等 PREPARED Ledger 预占、插件本地配置预检及 Migration 029 已合入 main（合并提交 `1988a1f9a4644c95c90d5339d18abf331392fb3e`）。
+- CI #83 / Run `47269489783` 验证提交 `1b703b5d661363542e98b8361d982fb8807c93ae`；Go、migration-runner、web 三个 Job 全部 success。
+- CI 自动化通过不等于真实银行出款、第三方上游网络连通、真实支付闭环或生产安全验收。
