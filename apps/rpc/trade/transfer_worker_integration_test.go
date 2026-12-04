@@ -3,7 +3,6 @@ package trade
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"net"
 	"os"
 	"strconv"
@@ -143,7 +142,7 @@ func TestTransferWorkerRejectsIncompleteProviderSuccessEvidence(t *testing.T) {
 	})
 	rt := &Runtime{DB:db,Execution:execution}
 	ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
-	if err:=rt.workTransferEvent(ctx,transferNo);status.Code(err)!=codes.Unknown && err==nil { t.Fatalf("incomplete provider success must not be accepted: %v",err) }
+	if err:=rt.workTransferEvent(ctx,transferNo);err==nil { t.Fatal("incomplete provider success must not be accepted") }
 	var state,lease string
 	if err:=db.QueryRowContext(ctx,"SELECT state,lease_token FROM trade_transfer_request WHERE transfer_no=?",transferNo).Scan(&state,&lease);err!=nil{t.Fatal(err)}
 	if state!="UNKNOWN"||lease!=""{t.Fatalf("incomplete success evidence must remain queryable: state=%s lease=%q",state,lease)}
