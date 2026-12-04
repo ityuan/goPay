@@ -65,26 +65,7 @@ func(rt *Runtime) workTransferEvent(ctx context.Context,onlyTransferNo string)er
 }
 
 func(rt *Runtime) processTransfer(ctx context.Context,w transferWork,lease string)error{
- persist:=func(state string,result contract.TransferResult,cause error)error{
-  msg:="";if cause!=nil{msg=cause.Error()};if len(msg)>500{msg=msg[:500]}
-  providerRef:=result.ProviderTransferNo;providerState:=result.ProviderState;pkg:=result.PackageInfo
-  nextAt:=time.Now().UTC().Add(transferRetrySeconds*time.Second)
-  if state=="SUCCESS"||state=="FAILED"{nextAt=time.Now().UTC()}
-  requestKeyHash:=sha256.Sum256([]byte(w.TransferNo+":"+state+":"+strconv.FormatUint(w.Version+1,10)))
-  requestKey:="tw_"+hex.EncodeToString(requestKeyHash[:16])
-  tx,err:=rt.DB.BeginTx(context.WithoutCancel(ctx),&sql.TxOptions{Isolation:sql.LevelReadCommitted});if err!=nil{return err};defer tx.Rollback()
-  var currentVersion uint64;var currentState string
-  if err=tx.QueryRowContext(ctx,"SELECT version,state FROM trade_transfer_request WHERE transfer_no=? AND lease_token=? FOR UPDATE",w.TransferNo,lease).Scan(&currentVersion,&currentState);err!=nil{return err}
-  if currentVersion!=w.Version||currentState!=w.State{return status.Error(codes.Aborted,"transfer changed during execution")}
-  _,err=tx.ExecContext(ctx,"UPDATE trade_transfer_request SET state=?,payout_batch_no=IF(?='',payout_batch_no,?),provider_ref=?,provider_state=?,provider_package=?,verification_status=?,last_error=?,version=version+1,next_at=?,lease_token='' WHERE transfer_no=? AND lease_token=?",state,providerRef,providerState,nullTransferText(pkg),func()string{if result.BeneficiaryVerified{return "VERIFIED"};return "PENDING"}(),msg,nextAt,w.TransferNo,lease)
-  if err!=nil{return err}
-  action:="provider_"+strings.ToLower(state)
-  _,err=tx.ExecContext(ctx,"INSERT INTO trade_transfer_event(transfer_no,request_key,actor_id,action,reason,resulting_state,resulting_version) VALUES(?,?,?,?,?,?,?)",w.TransferNo,requestKey,"transfer-worker",action,transferEventReason(state,msg),state,w.Version+1)
-  if err!=nil{return err}
-  if result.BeneficiaryVerified{if _,err=tx.ExecContext(ctx,"UPDATE trade_transfer_beneficiary SET verification_status='VERIFIED' WHERE id=? AND merchant_id=?",w.BeneficiaryID,w.MerchantID);err!=nil{return err}}
-  return tx.Commit()
- }
- _ = persist
+
  if w.State=="REVIEWED_WAITING_EXECUTOR"{
   if rt.Ledger.Conn==nil{return rt.retryTransfer(ctx,w,lease,"REVIEWED_WAITING_EXECUTOR",errors.New("ledger service unavailable"))}
   var prepared map[string]string
