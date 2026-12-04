@@ -72,6 +72,7 @@ func (s Service) reserveTransfer(ctx context.Context,raw []byte)(any,error) {
  err=s.DB.QueryRowContext(ctx,"SELECT request_hash FROM channel_transfer_execution WHERE transfer_no=?",q.TransferNo).Scan(&oldHash)
  if err==nil{
   if len(oldHash)!=32||string(oldHash)!=string(hash[:]){return nil,status.Error(codes.AlreadyExists,"transfer execution idempotency conflict")}
+  snapshot,loadErr:=s.loadTransfer(ctx,q.TransferNo);if loadErr!=nil{return nil,loadErr};if _,loadErr=s.transferAdapter(ctx,snapshot);loadErr!=nil{return nil,loadErr}
   return map[string]string{"status":"RESERVED","transfer_no":q.TransferNo},nil
  }
  if err!=sql.ErrNoRows{return nil,err}
@@ -83,7 +84,9 @@ func (s Service) reserveTransfer(ctx context.Context,raw []byte)(any,error) {
   if strings.Contains(strings.ToLower(err.Error()),"duplicate"){return nil,status.Error(codes.AlreadyExists,"transfer snapshot already exists; retry original request")}
   return nil,err
  }
- return map[string]string{"status":"RESERVED","transfer_no":q.TransferNo},tx.Commit()
+ if err=tx.Commit();err!=nil{return nil,err}
+ snapshot,err:=s.loadTransfer(ctx,q.TransferNo);if err!=nil{return nil,err};if _,err=s.transferAdapter(ctx,snapshot);err!=nil{return nil,err}
+ return map[string]string{"status":"RESERVED","transfer_no":q.TransferNo},nil
 }
 
 func (s Service) loadTransfer(ctx context.Context,no string)(transferExecution,error) {
@@ -108,6 +111,7 @@ func (s Service) transferAdapter(ctx context.Context,v transferExecution)(contra
  if err=rows.Err();err!=nil{return nil,err}
  a,err:=s.adapter(snap);if err!=nil{return nil,err}
  transferAdapter,ok:=a.(contract.TransferAdapter);if !ok{return nil,status.Error(codes.Unimplemented,"provider does not support transfers")}
+ if readiness,ok:=a.(interface{TransferReady()bool});ok&&!readiness.TransferReady(){return nil,status.Error(codes.FailedPrecondition,"provider transfer scene configuration is incomplete")}
  return transferAdapter,nil
 }
 
