@@ -108,3 +108,12 @@ Ledger 集成测试新增：
 - 真实沙箱支付场景和转账终态逐项签字；
 - 财务核对 Ledger PREPARED/PAID/FAILED、RESERVED/CONSUMED/RELEASED 与服务商流水；
 - 保持 `transfer.enabled=false` 直到单独的生产变更审批。
+
+
+## CI #104 结果及后续修复（2026-12-04 10:20）
+
+- CI #104：Go build 通过；Migration Runner 通过；Web test/build 通过；Go race tests 失败。
+- 唯一失败用例：`pkg/payment/plugins/wechat` 的 `TestMobilePrecreateReturnsSignedJSAPIAndAPPParameters/APP`，报 `crypto/rsa: verification error`（`mobile_test.go:58`）。
+- 根因：APP 签名串代码误写成 Go 字符串 `"\\\\n"`，实际签名输入是反斜杠+n 字符，而非换行符；测试按正确换行符验签，故失败。
+- 已修复 `pkg/payment/plugins/wechat/mobile.go`，将四个分隔符改为实际换行转义 `"\\n"`，提交：`005b279168a2702b68de88d01a21e03c14832b2d`。
+- **仍需重新执行 CI（建议 CI #105）**，确认 race tests 和三个 Job 全绿；不能将 CI #104 标记为通过。
