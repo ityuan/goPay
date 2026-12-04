@@ -114,6 +114,7 @@ func(s Service) transferBeneficiaryRevoke(ctx context.Context,raw []byte)(any,er
  if err==sql.ErrNoRows{return nil,status.Error(codes.NotFound,"beneficiary not found")};if err!=nil{return nil,err}
  if version!=q.Version{return nil,status.Error(codes.Aborted,"beneficiary changed; reload")}
  if active==0{return map[string]bool{"ok":true},tx.Commit()}
+ var pending int;if err=tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM trade_transfer_request WHERE beneficiary_id=(SELECT id FROM trade_transfer_beneficiary WHERE merchant_id=? AND beneficiary_ref=?) AND state IN ('REQUESTED','REVIEWED_WAITING_EXECUTOR','EXECUTING','WAIT_USER_CONFIRM','UNKNOWN')",q.MerchantID,q.BeneficiaryRef).Scan(&pending);err!=nil{return nil,err};if pending>0{return nil,status.Error(codes.FailedPrecondition,"beneficiary has an active transfer; cancel or resolve it first")}
  if _,err=tx.ExecContext(ctx,"UPDATE trade_transfer_beneficiary SET status='REVOKED',version=version+1 WHERE merchant_id=? AND beneficiary_ref=?",q.MerchantID,q.BeneficiaryRef);err!=nil{return nil,err}
  return map[string]bool{"ok":true},tx.Commit()
 }
