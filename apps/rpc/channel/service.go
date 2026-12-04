@@ -90,8 +90,12 @@ func(s Service) channelSave(ctx context.Context,raw []byte)(any,error){
  if v.Status==1&&!plugin.Implemented{return nil,status.Error(codes.FailedPrecondition,"official adapter not implemented; channel must stay disabled")}
  config:="{}"
  if v.Config!=nil{
-  for _,f:=range plugin.Fields{if strings.TrimSpace(v.Config[f.Key])==""{return nil,rpcwire.Bad("all plugin fields required on replacement")}}
-  if len(v.Config)!=len(plugin.Fields){return nil,rpcwire.Bad("unknown plugin parameter")}
+  allowed:=map[string]bool{}
+  for _,field:=range plugin.Fields{
+   allowed[field.Key]=true
+   if field.Required&&strings.TrimSpace(v.Config[field.Key])==""{return nil,rpcwire.Bad("required plugin field missing: "+field.Key)}
+  }
+  for key:=range v.Config{if !allowed[key]{return nil,rpcwire.Bad("unknown plugin parameter")}}
   b,e:=json.Marshal(v.Config);if e!=nil{return nil,e}
   cipher,e:=secret.Seal(s.Key,b,[]byte(v.Code+":"+v.PluginCode));if e!=nil{return nil,e}
   enc,e:=json.Marshal(map[string]string{"cipher":cipher});if e!=nil{return nil,e};config=string(enc)
