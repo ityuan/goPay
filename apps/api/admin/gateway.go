@@ -72,6 +72,9 @@ var routes=map[string]Route{
  "exception.get":{"trade","trade:read",false},
  "exception.process":{"trade","trade:exception:manage",false},
  "refund.list":{"trade","trade:read",false},
+ "transfer.list":{"trade","trade:read",false},
+ "transfer.get":{"trade","trade:read",false},
+ "transfer.process":{"trade","trade:transfer:review",false},
  "refund.get":{"trade","trade:read",false},
  "notify.list":{"trade","trade:read",false},
  "notify.retry.history":{"trade","trade:read",false},
@@ -221,7 +224,7 @@ func(g *Gateway) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if !permitted(identity,route){respond(w,403,nil,"permission denied");return}
  if action=="health.overview"{respond(w,200,g.healthOverview(ctx),"ok");return}
  if action=="ledger.settlement-task.create"{var payload map[string]json.RawMessage;if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return};actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID));payload["actor_id"]=actor;body,e=json.Marshal(payload);if e!=nil{respond(w,400,nil,"invalid request");return}}
- if route.Service=="trade" && (action=="notify.retry"||action=="payorder.query-upstream"||action=="exception.process") {
+ if route.Service=="trade" && (action=="notify.retry"||action=="payorder.query-upstream"||action=="exception.process"||action=="transfer.process") {
   var payload map[string]json.RawMessage
   if e=json.Unmarshal(body,&payload);e!=nil{respond(w,400,nil,"invalid request");return}
   actor,_:=json.Marshal(fmt.Sprintf("admin_%d",identity.ID))

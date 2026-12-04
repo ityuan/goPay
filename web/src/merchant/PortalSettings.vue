@@ -7,7 +7,7 @@ import type {Row} from '../shared/operations'
 const props=defineProps<{kind:string;identity:PortalIdentity;token:string}>()
 const emit=defineEmits<{logout:[]}>()
 const rows=ref<Row[]>([]),busy=ref(false),error=ref(''),notice=ref(''),action=ref(''),password=ref(''),newPassword=ref(''),name=ref(''),expires=ref(''),username=ref(''),selected=ref<Row|null>(null),enabled=ref(true),issued=ref<Row|null>(null)
-const factor=ref(''),networks=ref(''),scopeOptions=[{value:'overview:read',label:'运营概览'},{value:'orders:read',label:'订单与支付'},{value:'refunds:read',label:'退款查询'},{value:'notifications:read',label:'通知'},{value:'funds:read',label:'资金与流水'},{value:'channels:read',label:'收款通道'}],scopes=ref<string[]>(scopeOptions.map(x=>x.value))
+const factor=ref(''),networks=ref(''),scopeOptions=[{value:'overview:read',label:'运营概览'},{value:'orders:read',label:'订单与支付'},{value:'refunds:read',label:'退款查询'},{value:'notifications:read',label:'通知'},{value:'funds:read',label:'资金与流水'},{value:'channels:read',label:'收款通道'},{value:'transfers:read',label:'转账申请查询'}],scopes=ref<string[]>(scopeOptions.map(x=>x.value))
 const owner=computed(()=>props.identity.role==='OWNER'),allowed=computed(()=>props.kind==='security'||props.kind==='collection-channels'||owner.value)
 let disposed=false
 async function load(){if(!allowed.value||props.kind==='security')return;busy.value=true;error.value='';try{const r=await portal<Row[]>(props.kind==='subaccounts'?'users':props.kind,{},props.token);if(!disposed)rows.value=r}catch(e){if(!disposed)error.value=(e as Error).message}finally{busy.value=false}}

@@ -1,10 +1,10 @@
 package merchant
 import("context";"database/sql";"encoding/json";"net/netip";"strings";"github.com/ityuan/goPay/pkg/rpcwire")
-var readScopes=[]string{"overview:read","orders:read","refunds:read","notifications:read","funds:read","channels:read"}
+var readScopes=[]string{"overview:read","orders:read","refunds:read","notifications:read","funds:read","channels:read","transfers:read"}
 func validScopes(scopes []string)bool{seen:=map[string]bool{};for _,s:=range scopes{if seen[s]{return false};seen[s]=true;found:=false;for _,v:=range readScopes{if s==v{found=true;break}};if !found{return false}};return true}
 func(i PortalIdentity) Allows(scope string)bool{if scope==""{return false};if i.Role=="OWNER"{return true};for _,v:=range i.Scopes{if v==scope{return true}};return false}
 func loadScopes(ctx context.Context,tx *sql.Tx,i *PortalIdentity)error{
- i.Scopes=append([]string{},readScopes...);if i.Role=="OWNER"{i.Scopes=append(i.Scopes,"refunds:write");return nil}
+ i.Scopes=append([]string{},readScopes...);if i.Role=="OWNER"{i.Scopes=append(i.Scopes,"refunds:write","transfers:write");return nil}
  var raw []byte;e:=tx.QueryRowContext(ctx,"SELECT scopes FROM merchant_portal_scope WHERE user_id=?",i.ID).Scan(&raw)
  if e==sql.ErrNoRows{return nil};if e!=nil{return e};var v []string;if e=json.Unmarshal(raw,&v);e!=nil{return e};if !validScopes(v){return rpcwire.Bad("invalid stored scopes")};i.Scopes=append([]string{},v...);return nil
 }
