@@ -16,6 +16,7 @@ import PortalSettings from './PortalSettings.vue'
 import TransferWorkspace from '../components/TransferWorkspace.vue'
 import { portal, portalRead, type PortalIdentity } from './portal'
 import { APIError } from '../api'
+import { readSession, writeSession } from '../session'
 const props = defineProps<{ pageKey: string }>()
 const emit = defineEmits<{ navigate: [page: string] }>()
 const apiKey = ref(''),
@@ -39,7 +40,7 @@ const groups = [
   { label: '工作台', keys: ['overview'] },
   {
     label: '交易管理',
-    keys: ['orders', 'payments', 'refunds', 'transfers', 'notifications', 'collection-channels']
+    keys: ['payments', 'refunds', 'transfers', 'notifications', 'collection-channels']
   },
   { label: '资金管理', keys: ['balance', 'journals', 'payouts'] },
   {
@@ -112,6 +113,7 @@ const load: Loader = async (action, body) => {
       throw e
     }
   }
+  if (action === '/open/v1/collection-channels') throw Error('HMAC 联调模式不提供通道列表，请使用商户账号登录')
   if (!key.value || !connected.value) throw Error('请先连接商户测试凭证')
   return signedRead(apiKey.value, key.value, action, body)
 }
@@ -133,6 +135,7 @@ async function login() {
       factor: factor.value.trim()
     })
     if (id !== generation) return
+    writeSession('merchant', r.token)
     portalToken.value = r.token
     who.value = r.identity
     connected.value = true
@@ -183,7 +186,8 @@ async function connect() {
     }
   }
 }
-function disconnect() {
+function disconnect(preserveSession = false) {
+  if (!preserveSession) writeSession('merchant', '')
   generation++
   portalToken.value = ''
   who.value = null
@@ -228,13 +232,33 @@ async function makePreview() {
     if (id === generation) previewBusy.value = false
   }
 }
-onMounted(() => {
+const restoring = ref(!!readSession('merchant'))
+onMounted(async () => {
   document.title = 'GoPay · 商户中心'
+  const saved = readSession('merchant')
+  if (!saved) return
+  const id = ++generation
+  busy.value = true
+  try {
+    const current = await portal<PortalIdentity>('authorize', {}, saved)
+    if (id !== generation) return
+    portalToken.value = saved
+    who.value = current
+    connected.value = true
+  } catch (e) {
+    if (id === generation) {
+      if (e instanceof APIError && e.status === 401) writeSession('merchant', '')
+      error.value = (e as Error).message
+    }
+  } finally {
+    if (id === generation) { restoring.value = false; busy.value = false }
+  }
 })
-onUnmounted(disconnect)
+onUnmounted(() => disconnect(true))
 </script>
 <template>
-  <main v-if="!connected" class="login-shell">
+  <main v-if="restoring" class="login-shell"><p role="status">正在恢复登录状态…</p></main>
+  <main v-else-if="!connected" class="login-shell">
     <section class="login-story">
       <div class="brand-block" style="padding: 0">
         <span class="brand-symbol">G</span>
@@ -390,7 +414,7 @@ onUnmounted(disconnect)
             :key="active + '-' + refundRevision"
             :view="view"
             :load="load" /></template
-        ><DataWorkspace v-else-if="view" :key="'data-workspace:' + active" :view="view" :load="load" /><PortalSettings
+        ><DataWorkspace v-else-if="view" :key="'data-workspace:' + active" :view="view" :load="load" :can-refund="!who || who.scopes.includes('refunds:write')" :submit-refund="requestRefund" :portal-mode="!!who" /><PortalSettings
           v-else-if="
             who &&
             ['credentials', 'security', 'subaccounts', 'collection-channels'].includes(active)
@@ -399,7 +423,7 @@ onUnmounted(disconnect)
           :kind="active"
           :identity="who"
           :token="portalToken"
-          @logout="disconnect"
+          @logout="disconnect()"
         />
         <section v-else-if="active === 'credentials'" class="surface-card">
           <h3>当前连接凭证</h3>

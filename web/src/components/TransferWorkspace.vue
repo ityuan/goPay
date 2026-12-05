@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { computed, h, onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -18,6 +19,7 @@ import {
   createTransferSubmissionGate,
   type TransferPayload
 } from './transferForm'
+const feedback = useOperationMessages()
 const props = defineProps<{
   admin?: boolean
   token?: string
@@ -290,6 +292,7 @@ async function submit() {
         reason: reason.value.trim()
       })
     }
+    feedback.success('操作请求已提交，请以服务端最终状态为准')
     action.value = ''
     submitted.value = null
     detail.value = null

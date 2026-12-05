@@ -32,3 +32,22 @@ func TestMerchantReadRoutesAreReadOnlyAndScoped(t *testing.T) {
 		t.Fatal("merchant read route wired to wrong service")
 	}
 }
+
+func TestUnifiedPaymentOrderRoutesAreMerchantScoped(t *testing.T) {
+	for _, path := range []string{"/open/v1/payment-orders", "/open/v1/payment-order"} {
+		route, ok := merchantReadRoutes[path]
+		if !ok || route.service != "trade" {
+			t.Fatalf("missing route %s", path)
+		}
+		if _, err := parseMerchantReadArgs("merchant_id=2", route); err == nil {
+			t.Fatalf("browser-selected merchant accepted: %s", path)
+		}
+	}
+	if portalScope("payment-orders") != "orders:read" || portalScope("payment-order") != "orders:read" {
+		t.Fatal("unified order routes must require order read scope")
+	}
+	args, err := parseMerchantReadArgs("biz_no=B123", merchantReadRoutes["/open/v1/payment-order"])
+	if err != nil || args["biz_no"] != "B123" {
+		t.Fatal(args, err)
+	}
+}

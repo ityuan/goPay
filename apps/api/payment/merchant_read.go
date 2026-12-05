@@ -20,14 +20,16 @@ type merchantReadRoute struct {
 }
 
 var merchantReadRoutes = map[string]merchantReadRoute{
-	"/open/v1/overview":      {action: "trade.stats.overview", service: "trade", allowed: map[string]bool{"from_date": true, "to_date": true}},
-	"/open/v1/orders":        {action: "bizorder.list", service: "trade", allowed: map[string]bool{"status": true, "from_date": true, "to_date": true, "limit": true, "before_created_at": true, "before_no": true}},
-	"/open/v1/payments":      {action: "payorder.list", service: "trade", allowed: map[string]bool{"status": true, "from_date": true, "to_date": true, "limit": true, "before_created_at": true, "before_no": true, "channel_id": true}},
-	"/open/v1/refunds":       {action: "refund.list", service: "trade", allowed: map[string]bool{"status": true, "biz_no": true, "limit": true}},
-	"/open/v1/notifications": {action: "notify.list", service: "trade", allowed: map[string]bool{"state": true, "limit": true}},
-	"/open/v1/balance":       {action: "ledger.balance", service: "ledger", allowed: map[string]bool{"currency": true}},
-	"/open/v1/journals":      {action: "ledger.journal.list", service: "ledger", allowed: map[string]bool{"biz_no": true, "pay_no": true}},
-	"/open/v1/payouts":       {action: "ledger.merchant-payout.list", service: "ledger", allowed: map[string]bool{}},
+	"/open/v1/payment-orders": {action: "payment-order.list", service: "trade", allowed: map[string]bool{"status": true, "channel_id": true, "from_date": true, "to_date": true, "limit": true, "before_created_at": true, "before_no": true}},
+	"/open/v1/payment-order":  {action: "payment-order.get", service: "trade", allowed: map[string]bool{"biz_no": true}},
+	"/open/v1/overview":       {action: "trade.stats.overview", service: "trade", allowed: map[string]bool{"from_date": true, "to_date": true}},
+	"/open/v1/orders":         {action: "bizorder.list", service: "trade", allowed: map[string]bool{"status": true, "from_date": true, "to_date": true, "limit": true, "before_created_at": true, "before_no": true}},
+	"/open/v1/payments":       {action: "payorder.list", service: "trade", allowed: map[string]bool{"status": true, "from_date": true, "to_date": true, "limit": true, "before_created_at": true, "before_no": true, "channel_id": true}},
+	"/open/v1/refunds":        {action: "refund.list", service: "trade", allowed: map[string]bool{"status": true, "biz_no": true, "limit": true}},
+	"/open/v1/notifications":  {action: "notify.list", service: "trade", allowed: map[string]bool{"state": true, "limit": true}},
+	"/open/v1/balance":        {action: "ledger.balance", service: "ledger", allowed: map[string]bool{"currency": true}},
+	"/open/v1/journals":       {action: "ledger.journal.list", service: "ledger", allowed: map[string]bool{"biz_no": true, "pay_no": true}},
+	"/open/v1/payouts":        {action: "ledger.merchant-payout.list", service: "ledger", allowed: map[string]bool{}},
 }
 
 func parseMerchantReadArgs(raw string, route merchantReadRoute) (map[string]any, error) {

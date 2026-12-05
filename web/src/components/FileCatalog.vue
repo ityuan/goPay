@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
+import { useOperationNotice } from '../shared/operationMessages'
 import { computed, h, onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -11,6 +13,7 @@ import {
 } from 'naive-ui'
 import { api, downloadCatalogFile, uploadCatalogFile, has, type Identity } from '../api'
 import type { Row } from '../shared/operations'
+const feedback = useOperationMessages()
 const props = defineProps<{ identity: Identity }>()
 const rows = ref<Row[]>([]),
   filename = ref(''),
@@ -94,7 +97,7 @@ async function download(r: Row) {
   try {
     await downloadCatalogFile(r.file_id, r.filename)
   } catch (e) {
-    error.value = (e as Error).message
+    feedback.error((e as Error).message)
   } finally {
     downloading.value = ''
   }
@@ -129,6 +132,7 @@ onUnmounted(() => {
   generation++
   file.value = null
 })
+useOperationNotice(notice)
 </script>
 <template>
   <section class="surface-card">
@@ -137,7 +141,6 @@ onUnmounted(() => {
       MiB。上传必须通过内容类型检查和主备存储；下载前校验
       SHA-256。系统不提供恶意文件检测。案件附件仍在原有案件权限范围内独立管理。</n-alert
     ><n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert
-    ><n-alert v-if="notice" type="success" class="page-notice">{{ notice }}</n-alert
     ><n-space class="page-notice"
       ><n-input
         v-model:value="filename"

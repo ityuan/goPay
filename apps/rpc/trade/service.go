@@ -17,6 +17,10 @@ type Service struct {
 
 func (s Service) Handle(ctx context.Context, c rpcwire.Command) (any, error) {
 	switch c.Action {
+	case "payment-order.list":
+		return s.paymentWorkspaceList(ctx, c.Body)
+	case "payment-order.get":
+		return s.paymentWorkspaceDetail(ctx, c.Body)
 	case "health.ready":
 		if e := s.DB.PingContext(ctx); e != nil {
 			return nil, status.Error(codes.Unavailable, "database unavailable")

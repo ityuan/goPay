@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationError } from '../shared/operationMessages'
 import { onMounted, ref } from 'vue'
 import { NAlert, NButton, NDataTable, type DataTableColumns } from 'naive-ui'
 import { api } from '../api'
@@ -27,6 +28,7 @@ async function load() {
   }
 }
 onMounted(load)
+useOperationError(error)
 </script>
 <template>
   <section class="detail-summary">
@@ -34,7 +36,6 @@ onMounted(load)
     <n-alert type="info"
       >从当前配置版本生效时间起按 UTC 每 24
       小时计算周期。快照仅供审批参考；不表示实际银行可用资金。</n-alert
-    ><n-alert v-if="error" type="error">{{ error }}</n-alert
     ><n-button :loading="busy" @click="load">刷新</n-button
     ><n-data-table :data="rows" :columns="columns" :loading="busy" :scroll-x="700" size="small" />
   </section>

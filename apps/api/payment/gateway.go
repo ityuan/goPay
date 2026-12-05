@@ -142,24 +142,6 @@ func (g Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, e)
 			return
 		}
-		var configs []struct {
-			Key   string          `json:"key"`
-			Value json.RawMessage `json:"value"`
-		}
-		if e = g.System.Call(ctx, "config.list", struct{}{}, &configs); e != nil {
-			fail(w, e)
-			return
-		}
-		enabled := false
-		for _, c := range configs {
-			if c.Key == "payment.enabled" {
-				_ = json.Unmarshal(c.Value, &enabled)
-			}
-		}
-		if !enabled {
-			write(w, 503, nil, "payment execution disabled")
-			return
-		}
 		e = g.Trade.Call(ctx, "open.create", trade.CreateRequest{MerchantID: identity.MerchantID, IdempotencyKey: auth.IdempotencyKey, Payment: p, ClientIP: p.PayerClientIP}, &out)
 	}
 	if e != nil {

@@ -110,7 +110,7 @@ func TestPaymentChainMySQL(t *testing.T) {
 	sys := start(func(context.Context, rpcwire.Command) (any, error) {
 		return []map[string]any{
 			{"key": "business.timezone", "value": "UTC"},
-			{"key": "payment.enabled", "value": true},
+			{"key": "payment.enabled", "value": false},
 			{"key": "payment.callback_base", "value": "https://example.invalid"},
 			{"key": "notify.retry_seconds", "value": []int{10, 30}},
 		}, nil

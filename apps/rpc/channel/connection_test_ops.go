@@ -63,8 +63,8 @@ func validCallbackBase(raw string) bool {
 	return e == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && len(raw) <= 1800
 }
 
-func connectionExecutionReady(pluginImplemented, paymentEnabled, channelEnabled, callbackConfigured bool) bool {
-	return pluginImplemented && paymentEnabled && channelEnabled && callbackConfigured
+func connectionExecutionReady(pluginImplemented, channelEnabled, callbackConfigured bool) bool {
+	return pluginImplemented && channelEnabled && callbackConfigured
 }
 
 // connectionPreflight validates the saved encrypted configuration locally.
@@ -92,7 +92,7 @@ func (s Service) connectionPreflight(ctx context.Context, raw []byte) (any, erro
 	if !ok {
 		return map[string]any{"outcome": "PLUGIN_UNKNOWN", "config_valid": false, "network_request_performed": false, "scope": "LOCAL_CONFIGURATION_ONLY", "channel_id": q.ChannelID}, nil
 	}
-	paymentEnabled, callbackBase, e := s.paymentSettings(ctx)
+	callbackBase, e := s.paymentSettings(ctx)
 	if e != nil {
 		return nil, e
 	}
@@ -126,16 +126,13 @@ func (s Service) connectionPreflight(ctx context.Context, raw []byte) (any, erro
 	snapshot := executionSnapshot{ChannelID: q.ChannelID, Code: channelCode, Plugin: plugin, Cipher: cipher, Callback: callbackBase + "/callback/v1/preflight", TrustKeys: trustKeys}
 	_, adapterErr := s.adapter(snapshot)
 	configValid := adapterErr == nil && cipher != "" && version > 0 && method == p.Method
-	ready := connectionExecutionReady(p.Implemented, paymentEnabled, channelStatus == 1, callbackOK)
+	ready := connectionExecutionReady(p.Implemented, channelStatus == 1, callbackOK)
 	reasons := []string{}
 	if !configValid {
 		reasons = append(reasons, "PLUGIN_CONFIGURATION_INVALID")
 	}
 	if !p.Implemented {
 		reasons = append(reasons, "PLUGIN_EXECUTION_NOT_IMPLEMENTED")
-	}
-	if !paymentEnabled {
-		reasons = append(reasons, "PAYMENT_FEATURE_DISABLED")
 	}
 	if channelStatus != 1 {
 		reasons = append(reasons, "CHANNEL_DISABLED")
@@ -153,7 +150,7 @@ func (s Service) connectionPreflight(ctx context.Context, raw []byte) (any, erro
 		"outcome": outcome, "config_valid": configValid, "can_execute": configValid && ready,
 		"channel_id": q.ChannelID, "channel_code": channelCode, "plugin_code": plugin, "payment_method": method,
 		"config_version": version, "channel_enabled": channelStatus == 1, "plugin_implemented": p.Implemented,
-		"payment_enabled": paymentEnabled, "callback_configured": callbackOK, "provider_trust_key_count": len(trustKeys),
+		"callback_configured": callbackOK, "provider_trust_key_count": len(trustKeys),
 		"network_request_performed": false, "payment_attempt_created": false, "gate_reasons": reasons,
 		"checked_at": time.Now().UTC(), "scope": "LOCAL_CONFIGURATION_ONLY",
 	}, nil

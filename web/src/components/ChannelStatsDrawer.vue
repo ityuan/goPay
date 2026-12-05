@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationError } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -92,6 +93,7 @@ onMounted(() => {
 onUnmounted(() => {
   generation++
 })
+useOperationError(error)
 </script>
 <template>
   <n-drawer
@@ -119,7 +121,7 @@ onUnmounted(() => {
           >商户额度</n-button
         ></n-space
       >
-      <n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert>
+
       <p v-if="busy" class="muted">正在读取真实额度和统计…</p>
       <div v-if="current" class="metric-grid">
         <article

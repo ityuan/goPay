@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { NAlert, NButton, NDataTable, NEmpty, NInputNumber, type DataTableColumns } from 'naive-ui'
+import { NAlert, NButton, NDataTable, NEmpty, type DataTableColumns } from 'naive-ui'
+import EntitySelect from '../shared/EntitySelect.vue'
 import { api } from '../api'
 import { money, type Row } from '../shared/operations'
 const props = defineProps<{ merchantId?: number }>()
@@ -61,8 +62,8 @@ onUnmounted(() => {
     >
     <div class="filterbar">
       <div v-if="!merchantId" class="filter-field">
-        <label>商户 ID（空为全平台）</label
-        ><n-input-number v-model:value="merchant" :min="1" :precision="0" :disabled="loading" />
+        <label>商户（空为全平台）</label
+        ><EntitySelect v-model:value="merchant" kind="merchant" :disabled="loading" />
       </div>
       <n-button type="primary" :loading="loading" @click="load">查询资金总览</n-button>
     </div>

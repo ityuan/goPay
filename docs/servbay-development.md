@@ -63,7 +63,7 @@ mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u root -p < deploy/dev/seed-admin.sql
 - Go 代码修改后执行 stop 再 start 重新构建；Vue 由 Vite HMR 热更新。
 - 如果启动失败，已启动的本项目进程会按反向依赖顺序停止；数据库迁移和账号创建不会回滚。停止使用 SIGTERM，不强杀长时间未退出进程；可查看日志并再次 stop。
 - start/stop 通过目录锁串行执行。如果脚本遭 SIGKILL 造成残留锁，先核实 .gopay-dev/lock/pid 对应的脚本已退出，再手工删除锁目录。
-- 不自动打开 payment.enabled / transfer.enabled，不自动配置真实支付渠道；已有数据库的配置原样保留。只使用测试数据和本地测试凭据。真实支付、出款、账务验收另行执行。
+- payment.enabled 已移除；不自动打开 transfer.enabled，不自动配置真实支付渠道；已有数据库的配置原样保留。只使用测试数据和本地测试凭据。真实支付、出款、账务验收另行执行。
 - 运行状态属于本机，不等价于生产就绪；ServBay 的实际安装、权限及依赖需在你的 Mac 上验证。
 
 ServBay 文档：[命令行工具](https://support.servbay.com/zh-CN/basic-usage/command-line-support)、[MySQL 连接信息](https://support.servbay.com/zh-CN/database-management/getting-started/database-account-and-connection-info)。

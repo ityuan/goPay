@@ -13,7 +13,6 @@ CREATE TABLE IF NOT EXISTS sys_config (
 INSERT IGNORE INTO sys_config(config_key,group_code,config_value) VALUES
  ('site.name','base',JSON_QUOTE('GoPay')),
  ('business.timezone','base',JSON_QUOTE('Asia/Shanghai')),
- ('payment.enabled','payment',CAST('false' AS JSON)),
  ('payment.expire_seconds','payment',CAST('900' AS JSON)),
  ('transfer.enabled','payment',CAST('false' AS JSON)),
  ('notify.retry_seconds','notify',JSON_ARRAY(10,30,60,300,1800,7200));

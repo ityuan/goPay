@@ -99,7 +99,7 @@ func validConfigValue(key string, raw json.RawMessage) bool {
 		}
 		return true
 	default:
-		// Payment and transfer switches and business timezone remain read-only.
+		// Transfer switch and business timezone remain read-only. Removed config keys are rejected.
 		return false
 	}
 }

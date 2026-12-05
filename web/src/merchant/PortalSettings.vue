@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationNotice } from '../shared/operationMessages'
 import { computed, h, onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -199,11 +200,11 @@ onUnmounted(() => {
   newPassword.value = ''
   issued.value = null
 })
+useOperationNotice(notice)
 </script>
 <template>
   <section class="surface-card">
     <n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert
-    ><n-alert v-if="notice" type="success">{{ notice }}</n-alert
     ><n-alert v-if="!allowed" type="warning">仅商户所有者可管理凭证及子账户。</n-alert
     ><template v-else-if="kind === 'security'"
       ><dl class="detail-grid">

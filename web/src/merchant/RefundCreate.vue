@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { ref, onUnmounted } from 'vue'
 import { NAlert, NButton, NForm, NFormItem, NInput, NModal, NSpace, NTag } from 'naive-ui'
 import { money, statusLabel, statusType, type Loader, type Row } from '../shared/operations'
 import type { RefundRequest } from './hmac'
+const feedback = useOperationMessages()
 const props = defineProps<{
   submit: (
     payload: RefundRequest,
@@ -79,6 +81,7 @@ async function submit() {
       factor: factor.value.trim()
     })
     if (id === generation) {
+      feedback.info('退款请求已处理，请以查询到的退款状态为准')
       receipt.value = v as Row
       unknown.value = false
       emit('changed')
@@ -103,6 +106,7 @@ async function query() {
   try {
     const v = await props.load('/open/v1/refunds/' + review.value.merchant_refund_no, {})
     if (id === generation) {
+      feedback.info('退款请求已处理，请以查询到的退款状态为准')
       receipt.value = v as Row
       unknown.value = false
       emit('changed')

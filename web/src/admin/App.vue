@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { NAlert, NButton, NForm, NFormItem, NInput, NSpace, NTag } from 'naive-ui'
-import { api, has, setToken, type Identity } from '../api'
+import { api, has, hasToken, setToken, type Identity } from '../api'
 import { pages } from '../pages'
 import { adminViews, type Loader } from '../shared/operations'
 import AdminPage from '../components/AdminPage.vue'
@@ -21,6 +22,7 @@ import ServiceHealth from '../components/ServiceHealth.vue'
 import SettlementTasks from '../components/SettlementTasks.vue'
 import SettlementPlans from '../components/SettlementPlans.vue'
 import TransferWorkspace from '../components/TransferWorkspace.vue'
+const feedback = useOperationMessages()
 const props = defineProps<{ pageKey: string }>()
 const emit = defineEmits<{ navigate: [page: string] }>()
 const identity = ref<Identity | null>(null),
@@ -48,7 +50,6 @@ const groups = [
   {
     label: '交易管理',
     keys: [
-      'bizorders',
       'payorders',
       'refunds',
       'transfers',
@@ -185,6 +186,7 @@ function navigate(k: string) {
   mobile.value = false
   emit('navigate', k)
 }
+const restoring = ref(hasToken())
 let disposed = false
 async function login() {
   if (busy.value) return
@@ -225,23 +227,36 @@ async function logout() {
 }
 function expired() {
   clear()
-  error.value = '会话已过期，请重新登录'
+  feedback.error('会话已过期，请重新登录')
 }
-onMounted(() => {
+onMounted(async () => {
   document.title = 'GoPay · 管理平台'
   window.addEventListener('gopay-session-expired', expired)
+  if (restoring.value) {
+    busy.value = true
+    try {
+      const current = await api<Identity>('me')
+      if (!disposed) identity.value = current
+    } catch (e) {
+      if (!disposed) error.value = (e as Error).message
+    } finally {
+      if (!disposed) { restoring.value = false; busy.value = false }
+    }
+  }
 })
 onUnmounted(() => {
   disposed = true
   window.removeEventListener('gopay-session-expired', expired)
-  clear()
+  setToken('', false)
+  identity.value = null
 })
 watch(active, () => {
   mobile.value = false
 })
 </script>
 <template>
-  <main v-if="!identity" class="login-shell">
+  <main v-if="restoring" class="login-shell"><p role="status">正在恢复登录状态…</p></main>
+  <main v-else-if="!identity" class="login-shell">
     <section class="login-story">
       <div class="brand-block" style="padding: 0">
         <span class="brand-symbol">G</span>
@@ -376,6 +391,7 @@ watch(active, () => {
             :load="load"
             :can-retry="has(identity, 'trade:notify:retry')"
             :can-query="has(identity, 'trade:query')"
+            :can-refund="identity.root"
             :can-manage-exception="has(identity, 'trade:exception:manage')" /><TransferWorkspace
             v-else-if="active === 'transfers'"
             :admin="true"

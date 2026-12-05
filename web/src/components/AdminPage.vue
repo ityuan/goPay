@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationMessages, useOperationError } from '../shared/operationMessages'
 import { computed, h, onMounted, ref } from 'vue'
 import {
   NAlert,
@@ -28,6 +29,8 @@ import TradeLimitForm from './TradeLimitForm.vue'
 import ChannelStatsDrawer from './ChannelStatsDrawer.vue'
 import RoutePreview from './RoutePreview.vue'
 import PluginConnection from './PluginConnection.vue'
+import { validateGroup, type GroupDraft } from './groupForm'
+const feedback = useOperationMessages()
 const props = defineProps<{ pageKey: string; identity: Identity; initialMerchantId?: number }>()
 const emit = defineEmits<{ navigate: [page: string] }>()
 const page = computed(() => pages[props.pageKey])
@@ -225,6 +228,8 @@ function payload(): Row {
     if (replaceConfig.value) out.plugin_config = pluginConfig.value
   }
   if (props.pageKey === 'groups') {
+    validateGroup(form.value as GroupDraft, (options.value.channels ?? []) as { id: number; method_id: number }[])
+    out.name = form.value.name.trim()
     out.members = form.value.members
     out.fixed_channel_id = form.value.strategy === 'FIXED' ? form.value.fixed_channel_id : null
   }
@@ -236,6 +241,7 @@ async function save() {
   formError.value = ''
   try {
     await api(page.value.save, payload())
+    feedback.success('已保存')
     closeEdit()
     confirmation.value = false
     await refresh()
@@ -286,6 +292,7 @@ async function revoke(row: Row) {
   busy.value = true
   try {
     await api('credential.revoke', { merchant_id: merchantId.value, id: row.id })
+    feedback.success('凭证已停用')
     await load()
   } catch (e) {
     error.value = (e as Error).message
@@ -423,28 +430,21 @@ function clearSecret() {
   secretModal.value = false
   issued.value = {}
 }
+useOperationError(error)
 </script>
 <template>
   <n-card :title="page.title" class="management-card">
     <p class="muted">{{ page.desc }}</p>
-    <n-alert v-if="error" type="error" closable @close="error = ''">{{ error }}</n-alert>
+
     <n-space align="center" style="margin: 16px 0">
       <template v-if="page.scoped && !initialMerchantId">
         <n-select
-          v-if="options.merchants?.length"
           :value="merchantId"
-          :options="options.merchants.map(m => ({ label: m.code + ' · ' + m.name, value: m.id }))"
+          :options="(options.merchants ?? []).map(m => ({ label: m.name + ' · ' + m.code + ' · #' + m.id, value: m.id }))"
           placeholder="选择商户"
           filterable
+          clearable
           style="width: 240px"
-          @update:value="changeMerchant"
-        />
-        <n-input-number
-          v-else
-          :value="merchantId"
-          :min="1"
-          :precision="0"
-          placeholder="商户 ID"
           @update:value="changeMerchant"
         />
       </template>
@@ -589,6 +589,9 @@ function clearSecret() {
           tab="通道成员"
           display-directive="show"
         >
+          <n-alert type="info" style="margin-bottom: 16px">
+            分组至少需要一个通道成员，停用状态也需配置。成员必须属于所选支付方式；权重随机按成员权重分配。
+          </n-alert>
           <n-space
             v-for="(m, i) in form.members ?? []"
             :key="i"

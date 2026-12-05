@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { computed, onMounted, ref } from 'vue'
 import {
   NAlert,
@@ -12,6 +13,7 @@ import {
 import { api } from '../api'
 import TradeAudit from './TradeAudit.vue'
 import type { Row } from '../shared/operations'
+const feedback = useOperationMessages()
 const props = defineProps<{ eventKey: string; canManage?: boolean; canQuery?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const item = ref<Row | null>(null),
@@ -74,6 +76,7 @@ async function submit() {
     })
     action.value = ''
     await load()
+    feedback.success('异常处理记录已保存')
     emit('changed')
   } catch (e) {
     error.value = (e as Error).message

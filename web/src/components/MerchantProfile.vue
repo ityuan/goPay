@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationNotice } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -73,12 +74,12 @@ async function save() {
 }
 onMounted(load)
 onUnmounted(() => generation++)
+useOperationNotice(notice)
 </script>
 <template>
   <section class="detail-summary">
     <n-card :title="kind === 'profile' ? '扩展商户资料' : '结算计划参数'" size="small"
       ><n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert
-      ><n-alert v-if="notice" type="success" class="page-notice">{{ notice }}</n-alert
       ><n-alert v-if="kind === 'settlement'" type="warning" class="page-notice"
         >结算计划 Worker
         按周期及最低金额生成应付余额建议快照；快照不冻结、不出款，不替代付款前重新核验。</n-alert

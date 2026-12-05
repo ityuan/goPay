@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationMessages } from './operationMessages'
 import { computed, h, onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -22,13 +23,22 @@ import {
   type View,
   type Row
 } from './operations'
+import OverflowPopover from './OverflowPopover.vue'
+import type { RefundRequest } from '../merchant/hmac'
+import RefundOrderDetail from './RefundOrderDetail.vue'
+import PaymentOrderDetail from './PaymentOrderDetail.vue'
+import EntitySelect from './EntitySelect.vue'
 import SettlementLines from '../components/SettlementLines.vue'
 import TradeAudit from '../components/TradeAudit.vue'
 import ExceptionCase from '../components/ExceptionCase.vue'
+const feedback = useOperationMessages()
 const props = defineProps<{
   view: View
   load: Loader
   canRetry?: boolean
+  canRefund?: boolean
+  portalMode?: boolean
+  submitRefund?: (payload: RefundRequest, reauth?: { password: string; factor: string }) => Promise<unknown>
   canQuery?: boolean
   canManageException?: boolean
 }>()
@@ -54,7 +64,10 @@ const drawer = ref(false),
 let loadId = 0,
   detailId = 0,
   disposed = false
-const width = () => Math.min(760, window.innerWidth)
+const loadOptions: Loader = (action, body) => props.load(action, body)
+const unifiedPayment = computed(() => ['payment-order.list','/open/v1/payment-orders'].includes(props.view.action))
+const refundView = computed(() => ['refund.list','/open/v1/refunds'].includes(props.view.action))
+const width = () => Math.min(unifiedPayment.value || refundView.value ? 1080 : 760, window.innerWidth)
 for (const f of props.view.filters ?? []) values.value[f.key] = f.initial ?? ''
 const requiredMissing = computed(
   () => !!props.view.filters?.some(f => f.required && !String(values.value[f.key] ?? '').trim())
@@ -114,7 +127,7 @@ async function load(reset = false) {
     if (props.view.paged && data.has_more && data.next_created_at && data.next_no)
       next.value = { before_created_at: data.next_created_at, before_no: data.next_no }
   } catch (e) {
-    if (!disposed && id === loadId) error.value = (e as Error).message
+    if (!disposed && id === loadId) { error.value = (e as Error).message; feedback.error(error.value) }
   } finally {
     if (!disposed && id === loadId) loading.value = false
   }
@@ -154,10 +167,14 @@ async function openDetail(r: Row) {
     )
     if (!disposed && id === detailId) detail.value = res
   } catch (e) {
-    if (!disposed && id === detailId) detailError.value = (e as Error).message
+    if (!disposed && id === detailId) { detailError.value = (e as Error).message; feedback.error(detailError.value) }
   } finally {
     if (!disposed && id === detailId) detailBusy.value = false
   }
+}
+async function refreshPaymentDetail() {
+  if (selectedRow.value) await openDetail(selectedRow.value)
+  await load(true)
 }
 function startRetry(r: Row) {
   retry.value = r
@@ -177,6 +194,7 @@ async function submitRetry() {
       request_key: retryKey.value,
       reason: reason.value.trim()
     })
+    feedback.success('通知重试请求已提交')
     retry.value = null
     await load(true)
   } catch (e) {
@@ -185,18 +203,46 @@ async function submitRetry() {
     retryBusy.value = false
   }
 }
+const paymentColumnWidths: Record<string, number> = {
+  amount: 104, fee_amount: 104, merchant_name: 164, order_numbers: 336,
+  payment_channel: 180, status: 100, created_at: 178
+}
+const tableScrollWidth = computed(() => unifiedPayment.value
+  ? props.view.columns.reduce((total, column) => total + (paymentColumnWidths[column.key] ?? 140), 88)
+  : Math.max(700, props.view.columns.length * 150 + 100))
+const clipped = (text: unknown, maxWidth?: string, monospace = false) =>
+  h(OverflowPopover, { text: cell(text), maxWidth, monospace })
+function renderPaymentCell(key: string, r: Row) {
+  if (key === 'amount' || key === 'fee_amount')
+    return clipped(key === 'fee_amount' && r.fee_amount == null ? '待确定' : money(r[key]))
+  if (key === 'merchant_name') return clipped(r.merchant_name || ('商户 #' + r.merchant_id), '10em')
+  if (key === 'created_at') return clipped(new Date(r.created_at).toLocaleString('zh-CN', { hour12: false }))
+  if (key === 'order_numbers') return h('div', { style: 'display:flex;flex-direction:column;gap:4px;line-height:1.8;min-width:0' },
+    [['支付', r.pay_no || '待发起'], ['商户', r.merchant_order_no], ['渠道', r.channel_trade_no || '—']].map(([label, value]) =>
+      h('div', { style: 'display:flex;align-items:center;gap:6px;min-width:0;font-size:12px' }, [
+        h(NTag, {
+          size: 'small', round: true, bordered: false, style: 'flex:none',
+          type: label === '支付' ? 'success' : label === '商户' ? 'info' : 'warning'
+        }, () => label),
+        h('div', { style: 'flex:1;min-width:0' }, [clipped(value, '35ch', true)])
+      ])))
+  if (key === 'payment_channel') return h('div', {}, [
+    clipped(r.channel_name || (r.channel_id ? '#' + r.channel_id : '待路由')),
+    clipped(({ alipay: '支付宝', wechat: '微信支付', cashier: '收银台待选择' } as Record<string,string>)[r.payment_method] ?? r.payment_method)
+  ])
+  if (key === 'status') return h(NTag, { type: statusType(r.status), size: 'small' }, () => statusLabel(r.status))
+  return clipped(r[key])
+}
 const columns = computed<DataTableColumns<Row>>(() => [
   ...props.view.columns.map(c => ({
     title: c.label,
     key: c.key,
-    minWidth: 140,
-    ellipsis: { tooltip: true },
-    render: (r: Row) =>
-      c.status
-        ? h(NTag, { type: statusType(r[c.key]), size: 'small' }, () => statusLabel(r[c.key]))
-        : c.money
-          ? money(r[c.key])
-          : cell(r[c.key])
+    ...(unifiedPayment.value
+      ? { width: paymentColumnWidths[c.key], minWidth: paymentColumnWidths[c.key], maxWidth: paymentColumnWidths[c.key] }
+      : { minWidth: 140, ellipsis: { tooltip: true } }),
+    render: (r: Row) => unifiedPayment.value ? renderPaymentCell(c.key, r)
+      : c.status ? h(NTag, { type: statusType(r[c.key]), size: 'small' }, () => statusLabel(r[c.key]))
+      : c.money ? money(r[c.key]) : cell(r[c.key])
   })),
   {
     title: '操作',
@@ -252,8 +298,17 @@ onUnmounted(() => {
   <section class="surface-card">
     <form class="filterbar" @submit.prevent="load(true)">
       <div v-for="f in view.filters ?? []" :key="f.key" class="filter-field">
-        <label :for="'filter-' + f.key">{{ f.label }}{{ f.required ? ' *' : '' }}</label
-        ><select v-if="f.type === 'status'" :id="'filter-' + f.key" v-model="values[f.key]">
+        <label :for="'filter-' + f.key">{{ f.key === 'merchant_id' ? '商户' : f.key === 'channel_id' ? '通道' : f.label }}{{ f.required ? ' *' : '' }}</label
+        ><EntitySelect
+          v-if="f.key === 'merchant_id' || f.key === 'channel_id'"
+          :id="'filter-' + f.key"
+          :value="values[f.key] ? Number(values[f.key]) : null"
+          :kind="f.key === 'merchant_id' ? 'merchant' : 'channel'"
+          :load="loadOptions"
+          :action="view.action.startsWith('/open/') ? '/open/v1/collection-channels' : undefined"
+          :placeholder="f.required ? '请选择' + (f.key === 'merchant_id' ? '商户' : '通道') : undefined"
+          @update:value="value => values[f.key] = value === null ? '' : String(value)"
+        /><select v-else-if="f.type === 'status'" :id="'filter-' + f.key" v-model="values[f.key]">
           <option value="">全部</option>
           <option v-for="s in f.options" :key="s" :value="s">{{ statusLabel(s) }}</option></select
         ><input
@@ -270,8 +325,7 @@ onUnmounted(() => {
         >查询</n-button
       ><n-button :disabled="loading" @click="reset">重置</n-button>
     </form>
-    <n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert
-    ><n-alert v-else-if="requiredMissing" type="info" class="page-notice"
+    <n-alert v-if="requiredMissing" type="info" class="page-notice"
       >请输入必填条件后查看数据。</n-alert
     ><n-input
       v-if="attempted && !error"
@@ -284,7 +338,8 @@ onUnmounted(() => {
       :columns="columns"
       :data="filtered"
       :loading="loading"
-      :scroll-x="Math.max(700, view.columns.length * 150 + 100)"
+      :scroll-x="tableScrollWidth"
+      :table-layout="unifiedPayment ? 'fixed' : 'auto'"
       :pagination="false"
       size="small"
       ><template #empty
@@ -305,8 +360,11 @@ onUnmounted(() => {
   </section>
   <n-drawer v-model:show="drawer" :width="width()"
     ><n-drawer-content :title="view.title + ' · 详情'" closable
-      ><n-alert v-if="detailError" type="error">{{ detailError }}</n-alert>
+      ><n-empty v-if="detailError" description="详情加载失败，请关闭后重试" />
       <p v-if="detailBusy" class="muted">正在读取详情…</p>
+      <PaymentOrderDetail v-if="unifiedPayment && !detailBusy && !detailError && detail" :value="detail as Row" :admin="view.action === 'payment-order.list'" :can-query="canQuery" :can-refund="canRefund" :submit-refund="submitRefund" :portal-mode="portalMode" @changed="refreshPaymentDetail" />
+      <RefundOrderDetail v-if="refundView && !detailBusy && !detailError && detail" :key="selectedRow?.refund_no" :value="detail as Row" :load="loadOptions" :admin="view.action === 'refund.list'" @close="drawer = false" />
+      <template v-if="!unifiedPayment && !refundView">
       <section v-if="selectedRow" class="detail-summary">
         <h3>记录摘要</h3>
         <dl class="detail-grid">
@@ -387,7 +445,8 @@ onUnmounted(() => {
           !detailError
         "
         :key="selectedRow.batch_no"
-        :batch-no="selectedRow.batch_no" /></n-drawer-content
+        :batch-no="selectedRow.batch_no" />
+      </template></n-drawer-content
   ></n-drawer>
   <n-modal
     :show="!!retry"

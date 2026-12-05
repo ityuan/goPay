@@ -415,6 +415,7 @@ func (s Service) refundList(ctx context.Context, raw []byte) (any, error) {
 	}
 	defer rows.Close()
 	type item struct {
+		MerchantName     string    `json:"merchant_name"`
 		RefundNo         string    `json:"refund_no"`
 		MerchantRefundNo string    `json:"merchant_refund_no"`
 		BizNo            string    `json:"biz_no"`
@@ -436,7 +437,27 @@ func (s Service) refundList(ctx context.Context, raw []byte) (any, error) {
 		}
 		out = append(out, v)
 	}
-	return out, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if s.Runtime != nil && s.Runtime.Merchant.Conn != nil {
+		merchantNames := map[uint64]string{}
+		for i := range out {
+			mid := out[i].MerchantID
+			if _, ok := merchantNames[mid]; !ok {
+				var m struct {
+					Name string `json:"name"`
+				}
+				if err = s.Runtime.Merchant.Call(ctx, "merchant.get", map[string]uint64{"id": mid}, &m); err != nil {
+					return nil, err
+				}
+				merchantNames[mid] = m.Name
+			}
+			out[i].MerchantName = merchantNames[mid]
+		}
+	}
+	return out, nil
 }
 
 func (s Service) notifyList(ctx context.Context, raw []byte) (any, error) {

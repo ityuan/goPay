@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationError } from './operationMessages'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NEmpty } from 'naive-ui'
 import { money, statusLabel, type Loader, type Row } from './operations'
@@ -59,6 +60,7 @@ onMounted(refresh)
 onUnmounted(() => {
   disposed = true
 })
+useOperationError(error)
 </script>
 <template>
   <form class="filterbar" @submit.prevent="refresh">
@@ -80,7 +82,7 @@ onUnmounted(() => {
       >近 30 日</n-button
     >
   </form>
-  <n-alert v-if="error" type="error">{{ error }}</n-alert>
+
   <p v-if="result" class="muted" style="font-size: 12px">
     {{ result.from_date }} 至 {{ result.to_date }}（UTC，创建日期）
   </p>

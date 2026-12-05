@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationError } from '../shared/operationMessages'
 import { onMounted, ref } from 'vue'
 import { NAlert, NButton, NDataTable, NTag, type DataTableColumns } from 'naive-ui'
 import { api } from '../api'
@@ -28,6 +29,7 @@ async function load() {
   }
 }
 onMounted(load)
+useOperationError(error)
 </script>
 <template>
   <section class="surface-card">
@@ -35,7 +37,7 @@ onMounted(load)
       >检查管理 API、五个 RPC
       的数据库就绪情况及对象存储最近监控结果；对象存储未启用不计入故障。未探测交易
       Worker、支付上游、银行或公网入口，不等于生产可用。</n-alert
-    ><n-alert v-if="error" type="error">{{ error }}</n-alert>
+    >
     <div class="section-head">
       <p>检查时间 {{ at || '—' }}</p>
       <n-button :loading="busy" @click="load">立即检查</n-button>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
-import { NConfigProvider } from 'naive-ui'
+import { NConfigProvider, NMessageProvider } from 'naive-ui'
 import { parseLocation, pageHash } from './route'
 import './styles/theme.css'
 const Admin = defineAsyncComponent(() => import('./admin/App.vue'))
@@ -31,8 +31,10 @@ const theme = {
 </script>
 <template>
   <n-config-provider :theme-overrides="theme">
+    <n-message-provider :max="4" placement="top">
     <Admin v-if="route.area === 'admin'" :page-key="route.page" @navigate="navigate" />
     <Merchant v-else-if="route.area === 'merchant'" :page-key="route.page" @navigate="navigate" />
     <Cashier v-else :key="route.token" :token="route.token" />
+    </n-message-provider>
   </n-config-provider>
 </template>

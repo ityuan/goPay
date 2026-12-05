@@ -57,29 +57,24 @@ type executionSnapshot struct {
 	TrustKeys                      map[string]trustKeySnapshot
 }
 
-func (s Service) paymentSettings(ctx context.Context) (bool, string, error) {
+func (s Service) paymentSettings(ctx context.Context) (string, error) {
 	var items []struct {
 		Key   string          `json:"key"`
 		Value json.RawMessage `json:"value"`
 	}
 	if e := s.System.Call(ctx, "config.list", struct{}{}, &items); e != nil {
-		return false, "", e
+		return "", e
 	}
-	var enabled bool
 	var base string
 	for _, v := range items {
 		switch v.Key {
-		case "payment.enabled":
-			if e := json.Unmarshal(v.Value, &enabled); e != nil {
-				return false, "", e
-			}
 		case "payment.callback_base":
 			if e := json.Unmarshal(v.Value, &base); e != nil {
-				return false, "", e
+				return "", e
 			}
 		}
 	}
-	return enabled, strings.TrimRight(base, "/"), nil
+	return strings.TrimRight(base, "/"), nil
 }
 
 func (s Service) reserveExecution(ctx context.Context, r ExecRequest) (any, error) {
@@ -99,12 +94,9 @@ func (s Service) reserveExecution(ctx context.Context, r ExecRequest) (any, erro
 	if !provider.ValidOrder(o) || r.MerchantID == 0 || r.ChannelID == 0 || r.Version == 0 || r.Subject == "" || len(r.Subject) > 128 {
 		return nil, rpcwire.Bad("invalid payment attempt")
 	}
-	enabled, base, e := s.paymentSettings(ctx)
+	base, e := s.paymentSettings(ctx)
 	if e != nil {
 		return nil, e
-	}
-	if !enabled {
-		return nil, status.Error(codes.FailedPrecondition, "payment disabled")
 	}
 	u, e := url.Parse(base)
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(base) > 1800 {
@@ -473,13 +465,9 @@ func (s Service) Execute(ctx context.Context, c rpcwire.Command) (any, error) {
 	}
 	switch c.Action {
 	case "exec.pay":
-		enabled, _, e := s.paymentSettings(ctx)
-		if e != nil {
-			return nil, e
-		}
 		p, ok := pluginByCode(v.Plugin)
-		if !enabled || !ok || !p.Implemented || !v.Order.ExpiresAt.After(time.Now()) {
-			return nil, status.Error(codes.FailedPrecondition, "payment disabled or expired")
+		if !ok || !p.Implemented || !v.Order.ExpiresAt.After(time.Now()) {
+			return nil, status.Error(codes.FailedPrecondition, "payment plugin unavailable or payment expired")
 		}
 		res, e := s.DB.ExecContext(ctx, `UPDATE channel_payment_execution x JOIN channel_quota_reservation q ON q.pay_no=x.pay_no AND q.status='RESERVED' SET x.pay_started=1 WHERE x.pay_no=? AND x.pay_started=0`, r.PayNo)
 		if e != nil {

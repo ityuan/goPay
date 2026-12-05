@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NForm, NFormItem, NInput, NQrCode, NSpace } from 'naive-ui'
 import { api } from '../api'
+const feedback = useOperationMessages()
 const emit = defineEmits<{ reauth: [] }>()
 const state = ref<{ enabled: boolean; recovery_remaining: number } | null>(null),
   secret = ref(''),
@@ -45,6 +47,7 @@ async function run(action: 'begin' | 'confirm' | 'disable') {
       secret.value = ''
       codes.value = r.recovery_codes ?? []
       changed.value = true
+      feedback.success('MFA 设置已更新，请按提示保存恢复码并重新登录')
     }
   } catch (e) {
     if (!disposed) error.value = (e as Error).message

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { onMounted, ref } from 'vue'
 import {
   NAlert,
@@ -11,6 +12,7 @@ import {
 } from 'naive-ui'
 import { api, has, type Identity } from '../api'
 import type { Row } from '../shared/operations'
+const feedback = useOperationMessages()
 const props = defineProps<{ identity: Identity }>()
 const rows = ref<Row[]>([]),
   batch = ref(''),
@@ -59,6 +61,7 @@ async function create() {
     busy.value = true
     error.value = ''
     await api('ledger.settlement-task.create', pending.value)
+    feedback.success('清算任务已创建')
     show.value = false
     pending.value = null
     await load()

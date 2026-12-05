@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   NAlert,
@@ -16,6 +17,7 @@ import {
 } from 'naive-ui'
 import { api, has, type Identity } from '../api'
 import TradeLimitForm from './TradeLimitForm.vue'
+const feedback = useOperationMessages()
 type Method = { id: number; code: string; name: string; status: number }
 type Plugin = {
   code: string
@@ -129,6 +131,7 @@ async function save() {
     if (!disposed) {
       config.value = {}
       confirm.value = false
+      feedback.success('支付通道已保存')
       emit('navigate', 'channels')
     }
   } catch (e) {

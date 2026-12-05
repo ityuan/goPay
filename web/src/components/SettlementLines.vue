@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationError } from '../shared/operationMessages'
 import { h, onMounted, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NDataTable, NTag, NSpace, type DataTableColumns } from 'naive-ui'
 import { api } from '../api'
@@ -62,12 +63,12 @@ onMounted(load)
 onUnmounted(() => {
   generation++
 })
+useOperationError(error)
 </script>
 <template>
   <section class="detail-summary">
     <h3>清算账单匹配明细</h3>
-    <n-alert v-if="error" type="error">{{ error }}</n-alert
-    ><n-data-table
+    <n-data-table
       :columns="columns"
       :data="rows"
       :loading="busy"

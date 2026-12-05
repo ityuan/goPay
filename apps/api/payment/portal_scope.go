@@ -4,7 +4,7 @@ func portalScope(action string) string {
 	switch action {
 	case "overview":
 		return "overview:read"
-	case "orders", "payments", "payment-detail":
+	case "orders", "payments", "payment-detail", "payment-orders", "payment-order":
 		return "orders:read"
 	case "refunds", "refund-detail":
 		return "refunds:read"

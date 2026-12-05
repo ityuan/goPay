@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -12,6 +13,7 @@ import {
 } from 'naive-ui'
 import { api } from '../api'
 import { statusLabel, type Row } from '../shared/operations'
+const feedback = useOperationMessages()
 const props = defineProps<{
   kind: 'payment' | 'notify'
   reference: string
@@ -26,8 +28,7 @@ const queries = ref<Row[]>([]),
   queryOpen = ref(false),
   queryReason = ref(''),
   queryKey = ref(''),
-  queryBusy = ref(false),
-  queryMessage = ref('')
+  queryBusy = ref(false)
 let generation = 0
 const queryColumns: DataTableColumns<Row> = [
   { title: '操作员', key: 'actor_id' },
@@ -38,7 +39,6 @@ const queryColumns: DataTableColumns<Row> = [
 ]
 function requestQuery() {
   queryReason.value = ''
-  queryMessage.value = ''
   queryKey.value = Array.from(crypto.getRandomValues(new Uint8Array(18)), n =>
     n.toString(16).padStart(2, '0')
   ).join('')
@@ -47,7 +47,6 @@ function requestQuery() {
 async function submitQuery() {
   if (queryBusy.value || !queryReason.value.trim()) return
   queryBusy.value = true
-  queryMessage.value = ''
   try {
     const result = await api<Row>('payorder.query-upstream', {
       pay_no: props.reference,
@@ -55,10 +54,10 @@ async function submitQuery() {
       request_key: queryKey.value
     })
     queryOpen.value = false
-    queryMessage.value = '查单结果：' + result.outcome + '；订单最终状态请刷新详情确认。'
+    feedback.info('查单结果：' + result.outcome + '；订单最终状态请刷新详情确认。')
     await load()
   } catch (e) {
-    queryMessage.value = (e as Error).message
+    feedback.error((e as Error).message)
   } finally {
     queryBusy.value = false
   }
@@ -114,7 +113,7 @@ async function load() {
       if (id === generation) events.value = a
     }
   } catch (e) {
-    if (id === generation) error.value = (e as Error).message
+    if (id === generation) feedback.error((e as Error).message)
   } finally {
     if (id === generation) busy.value = false
   }
@@ -144,8 +143,7 @@ onUnmounted(() => {
       ><template #empty><n-empty description="暂无新增审计记录" /></template></n-data-table
     ><template v-if="kind === 'payment'"
       ><h3>可信上游查单</h3>
-      <n-alert v-if="queryMessage" type="info">{{ queryMessage }}</n-alert
-      ><n-button
+      <n-button
         v-if="canQuery && ['DISPATCHING', 'PAYING', 'UNKNOWN'].includes(paymentStatus ?? '')"
         type="primary"
         secondary
@@ -182,8 +180,7 @@ onUnmounted(() => {
       :maxlength="256"
       placeholder="操作原因"
       :disabled="queryBusy"
-    /><n-alert v-if="queryMessage" type="warning">{{ queryMessage }}</n-alert
-    ><template #footer
+    /><template #footer
       ><n-space justify="end"
         ><n-button :disabled="queryBusy" @click="queryOpen = false">取消</n-button
         ><n-button

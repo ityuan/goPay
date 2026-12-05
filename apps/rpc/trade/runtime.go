@@ -267,15 +267,6 @@ func (rt *Runtime) processOrder(ctx context.Context, biz string, mid uint64, exp
 			}
 			return tx.Commit()
 		}
-		cfg, e := rt.configs(ctx)
-		if e != nil {
-			return e
-		}
-		var enabled bool
-		_ = json.Unmarshal(cfg["payment.enabled"], &enabled)
-		if !enabled {
-			return nil
-		}
 		a, e = rt.Executor.Prepare(ctx, mid, biz)
 	}
 	if e != nil {
@@ -304,15 +295,6 @@ func (rt *Runtime) processOrder(ctx context.Context, biz string, mid uint64, exp
 		return rt.record(ctx, a, r)
 	}
 	if a.State == domain.Created || a.State == domain.Reserved {
-		cfg, e := rt.configs(ctx)
-		if e != nil {
-			return e
-		}
-		var enabled bool
-		_ = json.Unmarshal(cfg["payment.enabled"], &enabled)
-		if !enabled {
-			return nil
-		}
 		return rt.Executor.Dispatch(ctx, biz)
 	}
 	r, e := rt.provider(ctx, "exec.query", a.PayNo, nil, nil)

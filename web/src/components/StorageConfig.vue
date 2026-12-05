@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationNotice } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -137,10 +138,11 @@ onUnmounted(() => {
     }
   }
 })
+useOperationNotice(notice)
 </script>
 <template>
   <n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert>
-  <n-alert v-if="notice" type="success" class="page-notice">{{ notice }}</n-alert>
+
   <n-card
     v-if="draft && view"
     :title="

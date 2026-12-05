@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationNotice } from '../shared/operationMessages'
 import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NForm, NFormItem, NInput, NModal, NSpace } from 'naive-ui'
 import { api } from '../api'
@@ -47,13 +48,14 @@ async function save() {
   }
 }
 onMounted(load)
+useOperationNotice(notice)
 </script>
 <template>
   <section class="surface-card">
     <n-alert type="info"
       >仅根管理员可开通或重置商户所有者账号。子账户由商户所有者管理，密码重置撤销旧会话。</n-alert
     ><n-alert v-if="error" type="error">{{ error }}</n-alert
-    ><n-alert v-if="notice" type="success">{{ notice }}</n-alert>
+    >
     <p>已有子账户：{{ rows.filter(r => r.role === 'READER').length }}</p>
     <n-form label-placement="top" style="max-width: 460px"
       ><n-form-item label="所有者账号"

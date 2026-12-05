@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EntitySelect from '../shared/EntitySelect.vue'
 import { computed, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -101,14 +102,8 @@ onUnmounted(() => {
     >
     <div class="filterbar">
       <div class="filter-field">
-        <label>商户 ID</label
-        ><n-input-number
-          v-model:value="merchant"
-          :min="1"
-          :precision="0"
-          :disabled="busy"
-          placeholder="商户 ID"
-        />
+        <label>商户</label
+        ><EntitySelect v-model:value="merchant" kind="merchant" :disabled="busy" placeholder="选择商户" />
       </div>
       <div class="filter-field">
         <label>支付方式</label><n-input :value="methodCode" readonly />

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationError } from '../shared/operationMessages'
 import { computed, h, onMounted, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NDataTable, NTag, type DataTableColumns } from 'naive-ui'
 import { api } from '../api'
@@ -51,6 +52,7 @@ onMounted(load)
 onUnmounted(() => {
   disposed = true
 })
+useOperationError(error)
 </script>
 <template>
   <section class="surface-card">
@@ -64,9 +66,8 @@ onUnmounted(() => {
       </div>
       <n-button :loading="busy" @click="load">刷新矩阵</n-button>
     </div>
-    <n-alert v-if="error" type="error">{{ error }}</n-alert
-    ><n-data-table
-      v-else
+    <n-data-table
+      v-if="!error"
       :columns="columns"
       :data="rows"
       :loading="busy"

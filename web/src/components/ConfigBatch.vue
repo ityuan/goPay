@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationNotice } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NInput, NSpace, NTag } from 'naive-ui'
 import { api, has, type Identity } from '../api'
@@ -27,7 +28,6 @@ const names: Record<string, string> = {
 const labels: Record<string, string> = {
   'site.name': '平台名称',
   'business.timezone': '业务时区',
-  'payment.enabled': '支付开关',
   'transfer.enabled': '转账开关',
   'payment.callback_base': '回调地址',
   'payment.expire_seconds': '支付有效期（秒）',
@@ -43,7 +43,7 @@ async function load() {
   try {
     const data = await api<Config[]>('config.list')
     if (!disposed) {
-      rows.value = data.filter(r => r.group === props.group)
+      rows.value = data.filter(r => r.group === props.group && r.key !== 'payment.enabled')
       draft.value = Object.fromEntries(
         rows.value.map(r => [r.key, JSON.stringify(r.value, null, 2) ?? 'null'])
       )
@@ -86,14 +86,15 @@ onMounted(load)
 onUnmounted(() => {
   disposed = true
 })
+useOperationNotice(notice)
 </script>
 <template>
   <n-card :title="names[group] ?? '系统配置'" class="management-card">
     <n-alert type="info" class="page-notice"
-      >仅可修改服务端允许的配置；交易启用开关、转账开关及业务时区保持只读。直接保存当前分类，无需发布。</n-alert
+      >仅可修改服务端允许的配置；转账开关及业务时区保持只读。直接保存当前分类，无需发布。</n-alert
     >
     <n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert
-    ><n-alert v-if="notice" type="success" class="page-notice">{{ notice }}</n-alert>
+    >
     <div class="config-table">
       <table class="preview-table">
         <thead>

@@ -27,7 +27,7 @@
 - 商家转账产品权限、转账场景 ID、完整场景报备字段、收款 OpenID 与用户确认能力。
 
 ### 应用环境
-- `payment.enabled` 与 `transfer.enabled` 默认 false；
+- 全局 `payment.enabled` 已移除；`transfer.enabled` 默认 false；支付通道、商户授权、路由与额度须配置完成；
 - 支付 API、Trade/Channel/Ledger RPC、Worker 均指向隔离环境；
 - 检查系统时钟/NTP、TLS、回调可达性、可信代理与域名白名单；
 - 验证配置加密密钥与 channel_code AAD 对应关系；

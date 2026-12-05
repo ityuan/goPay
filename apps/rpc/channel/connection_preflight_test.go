@@ -24,12 +24,12 @@ func TestValidCallbackBase(t *testing.T) {
 }
 
 func TestConnectionExecutionReadyRequiresEveryGate(t *testing.T) {
-	if !connectionExecutionReady(true, true, true, true) {
+	if !connectionExecutionReady(true, true, true) {
 		t.Fatal("all gates should allow execution")
 	}
-	cases := [][4]bool{{false, true, true, true}, {true, false, true, true}, {true, true, false, true}, {true, true, true, false}}
+	cases := [][3]bool{{false, true, true}, {true, false, true}, {true, true, false}}
 	for _, v := range cases {
-		if connectionExecutionReady(v[0], v[1], v[2], v[3]) {
+		if connectionExecutionReady(v[0], v[1], v[2]) {
 			t.Errorf("gate set %v must not allow execution", v)
 		}
 	}

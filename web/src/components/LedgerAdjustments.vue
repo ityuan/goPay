@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { computed, h, onMounted, ref } from 'vue'
 import {
   NAlert,
@@ -16,6 +17,7 @@ import {
   type DataTableColumns
 } from 'naive-ui'
 import { api, has, type Identity } from '../api'
+const feedback = useOperationMessages()
 
 type Account = { id: number; account_key: string; account_type: string; currency: string }
 type Line = {
@@ -140,6 +142,7 @@ async function create() {
         }
       ]
     selected.value = await api<Adjustment>('ledger.adjustment.create', body)
+    feedback.success('调账申请已创建')
     source.value = ''
     caseNo.value = ''
     reason.value = ''
@@ -163,6 +166,7 @@ async function act(action: string, extra: Record<string, unknown> = {}) {
       reason: decisionNote.value,
       ...extra
     })
+    feedback.success('处理结果已保存')
     decisionNote.value = ''
     await refresh()
     selected.value =

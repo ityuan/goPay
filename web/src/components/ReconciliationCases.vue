@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { computed, h, onMounted, ref } from 'vue'
 import {
   NAlert,
@@ -21,6 +22,7 @@ import {
   type DataTableColumns
 } from 'naive-ui'
 import { api, has, uploadEvidence, downloadEvidence, type Identity } from '../api'
+const feedback = useOperationMessages()
 
 type CaseRow = {
   case_no: string
@@ -155,6 +157,7 @@ async function createCase() {
       run_no: runNo.value.trim(),
       reconciliation_item_id: itemID.value
     })
+    feedback.success('对账差异案件已创建')
     runNo.value = ''
     itemID.value = null
     await refresh()
@@ -178,7 +181,7 @@ async function openDetail(row: CaseRow) {
     events.value = history
     evidence.value = files
   } catch (e) {
-    error.value = (e as Error).message
+    feedback.error((e as Error).message)
   }
 }
 function key() {
@@ -195,6 +198,7 @@ async function mutate(action: string, extra: Record<string, unknown> = {}) {
       request_key: key(),
       ...extra
     })
+    feedback.success('案件处理结果已保存')
     await refresh()
     const latest = rows.value.find(x => x.case_no === selected.value?.case_no)
     if (latest) {
@@ -217,6 +221,7 @@ async function onFile(event: Event) {
   error.value = ''
   try {
     await uploadEvidence(selected.value.case_no, selected.value.version, file)
+    feedback.success('凭证已上传')
     evidence.value = await api<Evidence[]>('ledger.reconcile.case.evidence', {
       case_no: selected.value.case_no
     })
@@ -232,7 +237,7 @@ async function downloadFile(file: Evidence) {
   try {
     await downloadEvidence(selected.value.case_no, file.id, file.filename)
   } catch (e) {
-    error.value = (e as Error).message
+    feedback.error((e as Error).message)
   }
 }
 const evidenceColumns: DataTableColumns<Evidence> = [

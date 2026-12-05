@@ -31,7 +31,7 @@
 - 通道插件负责平台验签、解密和规范化；trade RecordFact 再核对 pay_no、channel_id、金额、币种、上游流水号和支付时间。
 - 支付事实、订单状态、异常记录和 quota.confirm/release Outbox 在同一 trade 事务中提交。
 - 过期恢复同时核对通道额度预占和执行快照；两者均不存在才可证明未预占/未派发；不一致进入人工处理。
-- payment.enabled 与插件生产启用标志默认关闭。真实支付闭环验收留待后续本地运行时。
+- 全局支付开关已移除，支付按通道、授权、路由及额度校验执行。真实支付闭环验收仍需单独完成。
 
 ## 4. 开放 API 与商户通知
 
@@ -59,7 +59,7 @@
 
 - 业务配置保存在 System Schema；.env 仅承载基础设施连接和启动所需秘密。
 - 支持受控配置更新：站点名称、支付过期时间、通知重试策略和 HTTPS callback base。
-- payment.enabled、transfer.enabled 和业务时区保持只读保护，避免普通管理操作意外开启资金操作或改变额度业务日口径。
+- transfer.enabled 和业务时区保持只读保护；payment.enabled 已移除。
 - 通道平台验签公钥支持 key_id、有效期、启停和每笔支付订单信任快照；商户 API 凭证支持新增和撤销。
 - channel.connection-preflight 只在本地解密和校验已保存插件配置、当前信任公钥及 HTTPS callback base；不发起上游网络请求，不创建支付尝试。既有 connection-test 仍仅对已有派发尝试做签名只读查单。
 - 生产 Secret Manager、KMS、密钥轮换和审计仍属于部署/安全验收任务。

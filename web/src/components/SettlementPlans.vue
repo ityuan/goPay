@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationMessages } from '../shared/operationMessages'
 import { h, onMounted, ref } from 'vue'
 import {
   NAlert,
@@ -14,6 +15,7 @@ import {
 } from 'naive-ui'
 import { api, has, type Identity } from '../api'
 import { money, type Row } from '../shared/operations'
+const feedback = useOperationMessages()
 const props = defineProps<{ identity: Identity }>()
 const merchants = ref<Row[]>([]),
   merchantId = ref<number | null>(null),
@@ -31,7 +33,7 @@ const canReview = has(props.identity, 'ledger:payout:prepare')
 const merchantOptions = () =>
   merchants.value
     .filter(m => m.status === 1)
-    .map(m => ({ label: String(m.code) + ' · ' + String(m.name), value: Number(m.id) }))
+    .map(m => ({ label: String(m.name) + ' · ' + String(m.code) + ' · #' + m.id, value: Number(m.id) }))
 const columns: DataTableColumns<Row> = [
   { title: '策略版本', key: 'policy_version', width: 90 },
   { title: '计划日期', key: 'due_at', minWidth: 170 },
@@ -195,6 +197,7 @@ async function submit() {
   error.value = ''
   try {
     await api('ledger.settlement-plan.review', pending.value)
+    feedback.success('复核结果已保存')
     show.value = false
     pending.value = null
     await load()
@@ -220,19 +223,11 @@ onMounted(init)
     ><n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert
     ><n-space align="center" style="margin: 16px 0"
       ><n-select
-        v-if="merchantOptions().length"
         v-model:value="merchantId"
         :options="merchantOptions()"
         filterable
         placeholder="选择商户"
         style="width: 280px"
-        @update:value="load"
-      /><n-input-number
-        v-else
-        v-model:value="merchantId"
-        :min="1"
-        :precision="0"
-        placeholder="商户 ID"
         @update:value="load"
       /><n-button :loading="loading" :disabled="!merchantId" @click="load"
         >刷新计划</n-button

@@ -25,16 +25,26 @@ type CreateRefundRequest struct {
 	Reason           string `json:"reason"`
 }
 type RefundView struct {
-	RefundNo         string    `json:"refund_no"`
-	MerchantRefundNo string    `json:"merchant_refund_no"`
-	OrderNo          string    `json:"order_no"`
-	PaymentNo        string    `json:"payment_no"`
-	Amount           int64     `json:"amount"`
-	Currency         string    `json:"currency"`
-	Status           string    `json:"status"`
-	ProviderRefundNo string    `json:"provider_refund_no,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	BizNo            string     `json:"biz_no"`
+	Reason           string     `json:"reason"`
+	SuccessAt        *time.Time `json:"success_at,omitempty"`
+	Attempts         uint32     `json:"attempts"`
+	ChannelID        uint64     `json:"channel_id"`
+	MerchantOrderNo  string     `json:"merchant_order_no"`
+	PaymentMethod    string     `json:"payment_method"`
+	PaymentScene     string     `json:"payment_scene"`
+	ChannelTradeNo   string     `json:"channel_trade_no"`
+	OriginalAmount   int64      `json:"original_amount"`
+	RefundNo         string     `json:"refund_no"`
+	MerchantRefundNo string     `json:"merchant_refund_no"`
+	OrderNo          string     `json:"order_no"`
+	PaymentNo        string     `json:"payment_no"`
+	Amount           int64      `json:"amount"`
+	Currency         string     `json:"currency"`
+	Status           string     `json:"status"`
+	ProviderRefundNo string     `json:"provider_refund_no,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 func (s Service) createRefund(ctx context.Context, raw []byte) (any, error) {
@@ -166,7 +176,11 @@ type refundQueryer interface {
 
 func refundView(ctx context.Context, q refundQueryer, mid uint64, no string) (RefundView, error) {
 	var v RefundView
-	e := q.QueryRowContext(ctx, "SELECT refund_no,merchant_refund_no,biz_no,pay_no,amount,currency,status,provider_refund_no,created_at,updated_at FROM refund_order WHERE merchant_id=? AND refund_no=?", mid, no).Scan(&v.RefundNo, &v.MerchantRefundNo, &v.OrderNo, &v.PaymentNo, &v.Amount, &v.Currency, &v.Status, &v.ProviderRefundNo, &v.CreatedAt, &v.UpdatedAt)
+	e := q.QueryRowContext(ctx, `SELECT r.refund_no,r.merchant_refund_no,r.biz_no,r.pay_no,r.amount,r.currency,r.status,r.provider_refund_no,r.created_at,r.updated_at,
+ r.reason,r.success_at,r.attempts,r.channel_id,COALESCE(p.merchant_order_no,''),COALESCE(p.payment_method,''),COALESCE(p.payment_scene,''),COALESCE(o.channel_trade_no,''),COALESCE(o.amount,0)
+ FROM refund_order r LEFT JOIN biz_order_request p ON p.biz_no=r.biz_no LEFT JOIN pay_order o ON o.pay_no=r.pay_no
+ WHERE r.merchant_id=? AND r.refund_no=?`, mid, no).Scan(&v.RefundNo, &v.MerchantRefundNo, &v.OrderNo, &v.PaymentNo, &v.Amount, &v.Currency, &v.Status, &v.ProviderRefundNo, &v.CreatedAt, &v.UpdatedAt, &v.Reason, &v.SuccessAt, &v.Attempts, &v.ChannelID, &v.MerchantOrderNo, &v.PaymentMethod, &v.PaymentScene, &v.ChannelTradeNo, &v.OriginalAmount)
+	v.BizNo = v.OrderNo
 	if errors.Is(e, sql.ErrNoRows) {
 		return v, status.Error(codes.NotFound, "refund not found")
 	}

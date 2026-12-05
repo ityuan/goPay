@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOperationNotice } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
@@ -92,6 +93,7 @@ onMounted(load)
 onUnmounted(() => {
   disposed = true
 })
+useOperationNotice(notice)
 </script>
 <template>
   <n-space justify="space-between" class="page-notice"
@@ -101,7 +103,6 @@ onUnmounted(() => {
     ></n-space
   >
   <n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert
-  ><n-alert v-if="notice" type="success" class="page-notice">{{ notice }}</n-alert
   ><n-card v-if="form" :title="form.code + ' · ' + form.name" class="management-card">
     <n-tabs v-model:value="tab" type="line">
       <n-tab-pane name="base" tab="基本信息"
