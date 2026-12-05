@@ -208,8 +208,8 @@ useOperationNotice(notice)
     ><n-alert v-if="!allowed" type="warning">仅商户所有者可管理凭证及子账户。</n-alert
     ><template v-else-if="kind === 'security'"
       ><dl class="detail-grid">
-        <dt>商户 ID</dt>
-        <dd>{{ identity.merchant_id }}</dd>
+        <dt>商户名</dt>
+        <dd>{{ identity.merchant_name || '商户名称暂不可用' }}</dd>
         <dt>账号</dt>
         <dd>{{ identity.username }}</dd>
         <dt>角色</dt>

@@ -63,7 +63,7 @@ async function save() {
     ><n-drawer-content title="分配通道" :closable="!busy">
       <p class="secondary-hint">为商户分配可使用的支付通道，分配后可独立配置限额与交易时段。</p>
       <div class="secondary-context">
-        <strong>当前商户：{{ merchantName || '#' + merchantId }}</strong
+        <strong>当前商户：{{ merchantName || '商户名称暂不可用' }}</strong
         ><span>已分配 {{ grants.length }} 个 · 可分配 {{ available }} 个</span>
       </div>
       <n-input

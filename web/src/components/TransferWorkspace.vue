@@ -14,13 +14,16 @@ import {
 } from 'naive-ui'
 import { api } from '../api'
 import { portal } from '../merchant/portal'
-import { money, type Row } from '../shared/operations'
+import { money,statusLabel, type Row } from '../shared/operations'
 import {
   buildTransferPayload,
   createTransferSubmissionGate,
   type TransferPayload
 } from './transferForm'
 const feedback = useOperationMessages()
+import { merchantLabel } from '../shared/merchantDisplay'
+import { navigationFilters } from '../shared/dashboardModel'
+const initialState=ref(navigationFilters().state??'')
 const props = defineProps<{
   admin?: boolean
   token?: string
@@ -96,7 +99,7 @@ const beneficiaryOptions = computed(() =>
 )
 const columns: DataTableColumns<Row> = [
   { title: '申请编号', key: 'transfer_no', minWidth: 170 },
-  ...(props.admin ? [{ title: '商户 ID', key: 'merchant_id', width: 90 } as any] : []),
+  ...(props.admin ? [{ title: '商户名', key: 'merchant_id', width: 150, render: (r: Row) => merchantLabel(r) } as any] : []),
   { title: '商户申请号', key: 'merchant_transfer_no', minWidth: 130 },
   {
     title: '收款渠道',
@@ -113,9 +116,9 @@ const columns: DataTableColumns<Row> = [
       String(r.account_name_mask || '') + ' · ' + String(r.account_mask || r.beneficiary_ref)
   },
   { title: '金额', key: 'amount', render: r => money(r.amount) },
-  { title: '账户核验', key: 'verification_status', width: 120 },
-  { title: '执行状态', key: 'provider_state', width: 130 },
-  { title: '申请状态', key: 'state', minWidth: 180 },
+  { title: '账户核验', key: 'verification_status', render:r=>statusLabel(r.verification_status,'verification'), width: 120 },
+  { title: '执行状态', key: 'provider_state', render:r=>statusLabel(r.provider_state,'transfer-provider'), width: 130 },
+  { title: '申请状态', key: 'state', render:r=>statusLabel(r.state), minWidth: 180 },
   {
     title: '操作',
     key: 'op',
@@ -134,8 +137,8 @@ const beneficiaryColumns: DataTableColumns<Row> = [
   { title: '账户类型', key: 'account_type' },
   { title: '账户', key: 'account_mask' },
   { title: '姓名', key: 'account_name_mask' },
-  { title: '核验状态', key: 'verification_status' },
-  { title: '状态', key: 'status' },
+  { title: '核验状态', key: 'verification_status',render:r=>statusLabel(r.verification_status,'verification') },
+  { title: '状态', key: 'status',render:r=>statusLabel(r.status) },
   {
     title: '操作',
     key: 'op',
@@ -157,16 +160,17 @@ onUnmounted(() => {
   account.value = ''
   accountName.value = ''
 })
+function clearState(){initialState.value='';void load()}
 async function load() {
   if (busy.value) return
   busy.value = true
   error.value = ''
   try {
     if (props.admin) {
-      rows.value = await api<Row[]>('transfer.list')
+      rows.value = await api<Row[]>('transfer.list',{state:initialState.value})
     } else {
       const [t, b, c] = await Promise.all([
-        portal<Row[]>('transfers', {}, props.token),
+        portal<Row[]>('transfers', {state:initialState.value}, props.token),
         portal<Row[]>('beneficiaries', {}, props.token),
         portal<Row[]>('collection-channels', {}, props.token)
       ])
@@ -310,6 +314,7 @@ async function submit() {
 }
 </script>
 <template>
+<n-alert v-if="initialState" type="info" style="margin-bottom:12px">看板筛选：{{ initialState==='REQUESTED'?'待复核转账':'处理中转账' }}<n-button text type="primary" :disabled="busy" @click="clearState">清除筛选</n-button></n-alert>
   <section class="surface-card">
     <n-alert type="warning"
       >转账申请须绑定已登记的支付宝账户或微信
@@ -372,7 +377,7 @@ async function submit() {
         :autosize="{ minRows: 2, maxRows: 4 }"
       />
     </n-alert>
-    <RecordDetails v-if="detail" :value="detail" title="转账信息与处理记录" />
+    <RecordDetails v-if="detail" :value="detail" title="转账信息与处理记录" status-context="transfer" />
     <template #footer
       ><n-space justify="end">
         <n-button

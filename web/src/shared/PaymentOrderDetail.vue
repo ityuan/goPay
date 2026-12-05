@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { merchantLabel } from './merchantDisplay'
 import { computed } from 'vue'
 import { NAlert, NButton, NEmpty, NTabPane, NTabs, NTag } from 'naive-ui'
 import { cell, money, statusLabel, statusType, type Row } from './operations'
@@ -24,7 +25,7 @@ const fields = computed(() => [
   ['订单金额', money(order.value.amount)], ['手续费（订单费率）', order.value.fee_amount == null ? '待支付尝试确定' : money(order.value.fee_amount)],
   ['支付渠道', order.value.channel_name || (order.value.channel_id ? '通道名称暂不可用' : '待路由')],
   ['支付方式', method(order.value.payment_method) + ' / ' + (order.value.payment_scene ?? '')],
-  ['商户', order.value.merchant_name || '#' + order.value.merchant_id], ['商品说明', business.value.subject],
+  ['商户', merchantLabel(order.value)], ['商品说明', business.value.subject],
   ['创建时间', formatTime(order.value.created_at)], ['过期时间', formatTime(business.value.expires_at)]
 ])
 const timeline = computed(() => [
@@ -77,7 +78,7 @@ async function copy(value: unknown) {
             <section class="order-panel"><h3>商户通知状态</h3>
               <n-empty v-if="!value.notifications?.length" description="尚无商户通知" />
               <div v-for="record in value.notifications" :key="record.event_id" class="notification">
-                <n-tag :type="statusType(record.state)">{{ statusLabel(record.state) }}</n-tag>
+                <n-tag :type="statusType(record.state)">{{ statusLabel(record.state,'notify') }}</n-tag>
                 <p>投递次数：{{ record.attempts }} · HTTP {{ record.last_http_status || '—' }}</p>
               </div>
             </section>

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ityuan/goPay/pkg/auth"
+	"github.com/ityuan/goPay/pkg/dashboard"
 	"github.com/ityuan/goPay/pkg/rpcwire"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -86,6 +87,8 @@ func proRata(part, total, feeTotal int64) int64 {
 func randomNo(prefix string) (string, error) { v, e := auth.Random(18); return prefix + v, e }
 func (s Service) Handle(ctx context.Context, c rpcwire.Command) (any, error) {
 	switch c.Action {
+	case "ledger.dashboard":
+		return s.dashboard(ctx, c.Body)
 	case "health.ready":
 		if e := s.DB.PingContext(ctx); e != nil {
 			return nil, status.Error(codes.Unavailable, "database unavailable")
@@ -439,6 +442,11 @@ func (s Service) balance(ctx context.Context, raw []byte) (any, error) {
 
 func (s Service) journals(ctx context.Context, raw []byte) (any, error) {
 	var q struct {
+		FromDate   string `json:"from_date"`
+		ToDate     string `json:"to_date"`
+		Timezone   string `json:"timezone"`
+		EventType  string `json:"event_type"`
+		ChannelID  uint64 `json:"channel_id"`
 		BizNo      string `json:"biz_no"`
 		PayNo      string `json:"pay_no"`
 		MerchantID uint64 `json:"merchant_id"`
@@ -446,7 +454,24 @@ func (s Service) journals(ctx context.Context, raw []byte) (any, error) {
 	if e := rpcwire.Decode(raw, &q); e != nil {
 		return nil, e
 	}
-	rows, e := s.DB.QueryContext(ctx, "SELECT journal_no,idempotency_key,event_type,biz_no,pay_no,merchant_id,provider_trade_no,channel_id,currency,amount,fee_amount,state,occurred_at,created_at FROM ledger_journal WHERE (?='' OR biz_no=?) AND (?='' OR pay_no=?) AND (?=0 OR merchant_id=?) ORDER BY id DESC LIMIT 500", q.BizNo, q.BizNo, q.PayNo, q.PayNo, q.MerchantID, q.MerchantID)
+	from, to, e := dashboard.DateBounds(q.FromDate, q.ToDate, q.Timezone)
+	if e != nil {
+		return nil, e
+	}
+	if q.EventType != "" && q.EventType != "payment.success" && q.EventType != "refund.success" {
+		return nil, rpcwire.Bad("invalid event_type")
+	}
+	query := "SELECT journal_no,idempotency_key,event_type,biz_no,pay_no,merchant_id,provider_trade_no,channel_id,currency,amount,fee_amount,state,occurred_at,created_at FROM ledger_journal WHERE (?='' OR biz_no=?) AND (?='' OR pay_no=?) AND (?=0 OR merchant_id=?) AND (?=0 OR channel_id=?) AND (?='' OR event_type=?)"
+	args := []any{q.BizNo, q.BizNo, q.PayNo, q.PayNo, q.MerchantID, q.MerchantID, q.ChannelID, q.ChannelID, q.EventType, q.EventType}
+	if !from.IsZero() {
+		query += " AND occurred_at>=?"
+		args = append(args, from)
+	}
+	if !to.IsZero() {
+		query += " AND occurred_at<?"
+		args = append(args, to)
+	}
+	rows, e := s.DB.QueryContext(ctx, query+" ORDER BY id DESC LIMIT 500", args...)
 	if e != nil {
 		return nil, e
 	}

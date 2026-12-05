@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ityuan/goPay/pkg/dashboard"
 	"github.com/ityuan/goPay/pkg/payment/openauth"
 	"github.com/ityuan/goPay/pkg/presentation"
 )
@@ -21,15 +22,16 @@ type merchantReadRoute struct {
 }
 
 var merchantReadRoutes = map[string]merchantReadRoute{
-	"/open/v1/payment-orders": {action: "payment-order.list", service: "trade", allowed: map[string]bool{"status": true, "channel_id": true, "from_date": true, "to_date": true, "limit": true, "before_created_at": true, "before_no": true}},
+	"/open/v1/dashboard":      {action: "dashboard.overview", service: "dashboard", allowed: map[string]bool{"from_date": true, "to_date": true}},
+	"/open/v1/payment-orders": {action: "payment-order.list", service: "trade", allowed: map[string]bool{"status": true, "channel_id": true, "from_date": true, "to_date": true, "limit": true, "before_created_at": true, "before_no": true, "timezone": true, "time_basis": true}},
 	"/open/v1/payment-order":  {action: "payment-order.get", service: "trade", allowed: map[string]bool{"biz_no": true}},
 	"/open/v1/overview":       {action: "trade.stats.overview", service: "trade", allowed: map[string]bool{"from_date": true, "to_date": true}},
 	"/open/v1/orders":         {action: "bizorder.list", service: "trade", allowed: map[string]bool{"status": true, "from_date": true, "to_date": true, "limit": true, "before_created_at": true, "before_no": true}},
 	"/open/v1/payments":       {action: "payorder.list", service: "trade", allowed: map[string]bool{"status": true, "from_date": true, "to_date": true, "limit": true, "before_created_at": true, "before_no": true, "channel_id": true}},
-	"/open/v1/refunds":        {action: "refund.list", service: "trade", allowed: map[string]bool{"status": true, "biz_no": true, "limit": true}},
+	"/open/v1/refunds":        {action: "refund.list", service: "trade", allowed: map[string]bool{"status": true, "biz_no": true, "limit": true, "channel_id": true, "from_date": true, "to_date": true, "timezone": true, "time_basis": true, "status_group": true}},
 	"/open/v1/notifications":  {action: "notify.list", service: "trade", allowed: map[string]bool{"state": true, "limit": true}},
 	"/open/v1/balance":        {action: "ledger.balance", service: "ledger", allowed: map[string]bool{"currency": true}},
-	"/open/v1/journals":       {action: "ledger.journal.list", service: "ledger", allowed: map[string]bool{"biz_no": true, "pay_no": true}},
+	"/open/v1/journals":       {action: "ledger.journal.list", service: "ledger", allowed: map[string]bool{"biz_no": true, "pay_no": true, "channel_id": true, "from_date": true, "to_date": true, "timezone": true, "event_type": true}},
 	"/open/v1/payouts":        {action: "ledger.merchant-payout.list", service: "ledger", allowed: map[string]bool{}},
 }
 
@@ -98,6 +100,18 @@ func (g Gateway) merchantRead(w http.ResponseWriter, r *http.Request) {
 		write(w, 401, nil, "invalid API authentication")
 		return
 	}
+	if route.service == "dashboard" {
+		raw, _ := json.Marshal(args)
+		var q dashboard.Query
+		_ = json.Unmarshal(raw, &q)
+		result, e := dashboard.Load(ctx, q, dashboard.Access{MerchantID: identity.MerchantID, Orders: true, Refunds: true, Notifications: true, Funds: true}, dashboard.Clients{Trade: g.Trade, Ledger: g.Ledger, Channel: g.Channel, Merchant: g.Merchant})
+		if e != nil {
+			fail(w, e)
+			return
+		}
+		write(w, 200, result, "success")
+		return
+	}
 	args["merchant_id"] = identity.MerchantID
 	var out any
 	var raw json.RawMessage
@@ -116,6 +130,6 @@ func (g Gateway) merchantRead(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	out = presentation.ChannelNames(ctx, raw, g.Channel)
+	out = presentation.MerchantNames(ctx, presentation.ChannelNames(ctx, raw, g.Channel), g.Merchant)
 	write(w, 200, out, "success")
 }

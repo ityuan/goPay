@@ -202,8 +202,8 @@ func (s Service) listReconciliationCases(ctx context.Context, raw []byte) (any, 
 	rows, err := s.DB.QueryContext(ctx, `SELECT case_no,run_no,reconciliation_item_id,channel_id,
 		statement_date,event_type,external_ref,pay_no,expected_amount,actual_amount,currency,
 		source_state,status,assignee_id,resolution_type,resolution_note,version,created_at,updated_at,resolved_at
-		FROM ledger_reconciliation_case WHERE (?='' OR status=?) AND (?='' OR assignee_id=?)
-		ORDER BY updated_at DESC,id DESC LIMIT ?`, q.Status, q.Status, q.AssigneeID, q.AssigneeID, q.Limit)
+		FROM ledger_reconciliation_case WHERE (?='' OR status=? OR (?='UNRESOLVED' AND status<>'RESOLVED')) AND (?='' OR assignee_id=?)
+		ORDER BY updated_at DESC,id DESC LIMIT ?`, q.Status, q.Status, q.Status, q.AssigneeID, q.AssigneeID, q.Limit)
 	if err != nil {
 		return nil, err
 	}

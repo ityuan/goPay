@@ -239,10 +239,10 @@ func (s Service) transferList(ctx context.Context, raw []byte) (any, error) {
 	if e := rpcwire.Decode(raw, &q); e != nil {
 		return nil, e
 	}
-	if q.State != "" && q.State != "REQUESTED" && q.State != "REVIEWED_WAITING_EXECUTOR" && q.State != "EXECUTING" && q.State != "WAIT_USER_CONFIRM" && q.State != "UNKNOWN" && q.State != "SUCCESS" && q.State != "FAILED" && q.State != "REJECTED" && q.State != "CANCELLED" {
+	if q.State != "PENDING" && q.State != "" && q.State != "REQUESTED" && q.State != "REVIEWED_WAITING_EXECUTOR" && q.State != "EXECUTING" && q.State != "WAIT_USER_CONFIRM" && q.State != "UNKNOWN" && q.State != "SUCCESS" && q.State != "FAILED" && q.State != "REJECTED" && q.State != "CANCELLED" {
 		return nil, rpcwire.Bad("invalid transfer state")
 	}
-	rows, e := s.DB.QueryContext(ctx, "SELECT "+transferCols+" FROM trade_transfer_request WHERE (?=0 OR merchant_id=?) AND (?='' OR state=?) ORDER BY created_at DESC,transfer_no DESC LIMIT 200", q.MerchantID, q.MerchantID, q.State, q.State)
+	rows, e := s.DB.QueryContext(ctx, "SELECT "+transferCols+" FROM trade_transfer_request WHERE (?=0 OR merchant_id=?) AND (?='' OR state=? OR (?='PENDING' AND state IN ('REQUESTED','REVIEWED_WAITING_EXECUTOR','EXECUTING','WAIT_USER_CONFIRM','UNKNOWN'))) ORDER BY created_at DESC,transfer_no DESC LIMIT 200", q.MerchantID, q.MerchantID, q.State, q.State, q.State)
 	if e != nil {
 		return nil, e
 	}

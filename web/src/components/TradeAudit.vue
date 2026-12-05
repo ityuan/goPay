@@ -33,8 +33,8 @@ let generation = 0
 const queryColumns: DataTableColumns<Row> = [
   { title: '操作员', key: 'actor_id' },
   { title: '原因', key: 'reason', minWidth: 140 },
-  { title: '结果', key: 'outcome' },
-  { title: '上游状态', key: 'provider_status' },
+  { title: '结果', key: 'outcome',render:r=>statusLabel(r.outcome) },
+  { title: '上游状态', key: 'provider_status',render:r=>statusLabel(r.provider_status) },
   { title: '时间', key: 'created_at', minWidth: 170 }
 ]
 function requestQuery() {

@@ -12,7 +12,7 @@ import {
 } from 'naive-ui'
 import { api } from '../api'
 import TradeAudit from './TradeAudit.vue'
-import type { Row } from '../shared/operations'
+import { statusLabel, type Row } from '../shared/operations'
 const feedback = useOperationMessages()
 const props = defineProps<{ eventKey: string; canManage?: boolean; canQuery?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -46,7 +46,7 @@ const columns: DataTableColumns<Row> = [
   { title: '操作人', key: 'actor_id' },
   { title: '动作', key: 'action' },
   { title: '说明', key: 'reason', minWidth: 160 },
-  { title: '新状态', key: 'to_state' },
+  { title: '新状态', key: 'to_state',render:r=>statusLabel(r.to_state) },
   { title: '时间', key: 'created_at', minWidth: 180 }
 ]
 async function load() {
@@ -94,7 +94,7 @@ onMounted(load)
     ><n-alert v-if="error" type="error">{{ error }}</n-alert
     ><template v-if="item"
       ><p>
-        状态 {{ item.state }} · 处理人 {{ item.assignee || '未认领' }} · 版本 {{ item.version }}
+        状态 {{ statusLabel(item.state) }} · 处理人 {{ item.assignee || '未认领' }} · 版本 {{ item.version }}
       </p>
       <n-space v-if="canManage"
         ><n-button v-for="a in actions" :key="a.code" @click="begin(a.code)">{{ a.name }}</n-button
@@ -118,7 +118,7 @@ onMounted(load)
     style="width: min(480px, 94vw)"
     :closable="false"
     :mask-closable="false"
-    ><div class="secondary-summary"><dl><dt>异常事件</dt><dd>{{ eventKey }}</dd><dt>支付单号</dt><dd>{{ item?.pay_no }}</dd><dt>当前状态</dt><dd>{{ item?.state }}</dd><dt>本次操作</dt><dd>{{ actions.find(a=>a.code===action)?.name }}</dd></dl></div><section class="secondary-section"><h3>实际情况与处理依据</h3><n-input
+    ><div class="secondary-summary"><dl><dt>异常事件</dt><dd>{{ eventKey }}</dd><dt>支付单号</dt><dd>{{ item?.pay_no }}</dd><dt>当前状态</dt><dd>{{ statusLabel(item?.state) }}</dd><dt>本次操作</dt><dd>{{ actions.find(a=>a.code===action)?.name }}</dd></dl></div><section class="secondary-section"><h3>实际情况与处理依据</h3><n-input
       v-model:value="reason"
       type="textarea"
       :maxlength="512"

@@ -15,7 +15,7 @@ import {
   type DataTableColumns
 } from 'naive-ui'
 import { api, has, type Identity } from '../api'
-import type { Row } from '../shared/operations'
+import {statusLabel,type Row} from '../shared/operations'
 const feedback = useOperationMessages()
 const props = defineProps<{ identity: Identity }>()
 const rows = ref<Row[]>([]),
@@ -30,7 +30,7 @@ const rows = ref<Row[]>([]),
 const columns: DataTableColumns<Row> = [
   { title: '批次', key: 'batch_no' },
   { title: '计划时间', key: 'due_at' },
-  { title: '状态', key: 'state' },
+  { title: '状态', key: 'state',render:r=>statusLabel(r.state) },
   { title: '尝试次数', key: 'attempts' },
   { title: '最近结果', key: 'last_result' },
   { title: '操作员', key: 'actor_id' }

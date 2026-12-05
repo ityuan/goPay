@@ -3,7 +3,7 @@ import { useOperationError } from '../shared/operationMessages'
 import { onMounted, ref } from 'vue'
 import { NAlert, NButton, NDataTable, type DataTableColumns } from 'naive-ui'
 import { api } from '../api'
-import { money, type Row } from '../shared/operations'
+import { money,statusLabel, type Row } from '../shared/operations'
 const props = defineProps<{ merchantId: number }>(),
   rows = ref<Row[]>([]),
   busy = ref(false),
@@ -14,7 +14,7 @@ const columns: DataTableColumns<Row> = [
   { title: '应付', key: 'payable_minor', render: r => money(r.payable_minor) },
   { title: '已预占', key: 'reserved_minor', render: r => money(r.reserved_minor) },
   { title: '建议金额', key: 'suggested_minor', render: r => money(r.suggested_minor) },
-  { title: '结果', key: 'state' }
+  { title: '结果', key: 'state',render:r=>statusLabel(r.state) }
 ]
 async function load() {
   busy.value = true

@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NEmpty, NTag } from 'naive-ui'
+import { isStatusField } from './operations'
+import { merchantDisplayRecord } from './merchantDisplay'
 import { money, statusLabel, statusType } from './operations'
 const props = withDefaults(
   defineProps<{
     value: unknown
     title?: string
+    statusContext?:string
     depth?: number
     labels?: Record<string, string>
   }>(),
@@ -13,7 +16,7 @@ const props = withDefaults(
 )
 const names: Record<string, string> = {
   id: '记录 ID',
-  merchant_id: '商户 ID',
+  merchant_id: '商户名称',
   merchant_code: '商户编号',
   merchant_name: '商户名称',
   channel_id: '支付通道',
@@ -23,6 +26,9 @@ const names: Record<string, string> = {
   code: '编码',
   status: '状态',
   state: '处理状态',
+  State:'处理状态',
+  Status:'状态',
+  decision:'审批结果',from_status:'原状态',to_status:'新状态',from_state:'原状态',to_state:'新状态',resulting_state:'处理后状态',case_state:'调查状态',source_state:'来源状态',scan_status:'安全检查状态',
   version: '版本',
   created_at: '创建时间',
   updated_at: '更新时间',
@@ -132,7 +138,7 @@ const names: Record<string, string> = {
 }
 const fields = computed(() => {
   if (!props.value || typeof props.value !== 'object' || Array.isArray(props.value)) return []
-  const row: Record<string,unknown> = { ...(props.value as Record<string,unknown>) }
+  const row: Record<string,unknown> = merchantDisplayRecord(props.value as Record<string,unknown>)
   for (const key of ['channel_id','ChannelID']) {
     if (!(key in row)) continue
     row.channel_name = row.channel_name || (row[key] ? '通道名称暂不可用' : '未指定通道')
@@ -164,7 +170,7 @@ const text = (v: unknown) =>
     <template v-if="list">
       <n-empty v-if="!list.length" description="暂无记录" size="small" />
       <div v-for="(item, index) in list" :key="index" class="record-item">
-        <RecordDetails v-if="nested(item)" :value="item" :depth="depth + 1" :labels="labels" />
+        <RecordDetails v-if="nested(item)" :value="item" :depth="depth + 1" :status-context="statusContext" :labels="labels" />
         <span v-else>{{ text(item) }}</span>
       </div>
     </template>
@@ -174,11 +180,11 @@ const text = (v: unknown) =>
           <dt>{{ label(key) }}</dt>
           <dd>
             <n-tag
-              v-if="['status', 'state'].includes(key) && typeof value === 'string'"
+              v-if="isStatusField(key)"
               :type="statusType(value)"
               size="small"
               round
-              >{{ statusLabel(value) }}</n-tag
+              >{{ statusLabel(value,key === 'scan_status' ? 'scan' : key === 'verification_status' ? 'verification' : key === 'provider_state' && statusContext === 'transfer' ? 'transfer-provider' : statusContext) }}</n-tag
             >
             <span v-else :class="{ 'record-amount': monetary(key) }">{{
               monetary(key) && typeof value === 'number' ? money(value) : text(value)
@@ -191,7 +197,7 @@ const text = (v: unknown) =>
         :key="key"
         :title="label(key)"
         :value="value"
-        :depth="depth + 1"
+        :depth="depth + 1" :status-context="statusContext"
         :labels="labels"
       />
     </template>

@@ -26,12 +26,16 @@ type PaymentWorkspaceItem struct {
 func (s Service) workspaceRows(ctx context.Context, q OrderListQuery, from, to time.Time, biz string) ([]PaymentWorkspaceItem, error) {
 	where := []string{"(?=0 OR b.merchant_id=?)", "(?='' OR b.status=?)", "(?=0 OR p.channel_id=?)", "(?='' OR b.biz_no=?)"}
 	args := []any{q.MerchantID, q.MerchantID, q.Status, q.Status, q.ChannelID, q.ChannelID, biz, biz}
+	column := "b.created_at"
+	if q.TimeBasis == "success" {
+		column = "runtime.paid_at"
+	}
 	if !from.IsZero() {
-		where = append(where, "b.created_at>=?")
+		where = append(where, column+">=?")
 		args = append(args, from)
 	}
 	if !to.IsZero() {
-		where = append(where, "b.created_at<?")
+		where = append(where, column+"<?")
 		args = append(args, to)
 	}
 	if !q.BeforeCreatedAt.IsZero() {
@@ -43,6 +47,7 @@ func (s Service) workspaceRows(ctx context.Context, q OrderListQuery, from, to t
  COALESCE(p.pay_no,''),COALESCE(p.channel_id,0),COALESCE(p.channel_trade_no,''),r.payment_method,r.payment_scene,p.fee_bp,COALESCE(p.attempt_no,0)
  FROM biz_order b JOIN biz_order_request r ON r.biz_no=b.biz_no
  LEFT JOIN pay_order p ON p.biz_no=b.biz_no AND p.pay_no=(SELECT px.pay_no FROM pay_order px WHERE px.biz_no=b.biz_no ORDER BY (px.status='SUCCESS') DESC,px.attempt_no DESC LIMIT 1)
+ LEFT JOIN pay_attempt_runtime runtime ON runtime.pay_no=p.pay_no
  WHERE `+strings.Join(where, " AND ")+` ORDER BY b.created_at DESC,b.biz_no DESC LIMIT ?`, args...)
 	if e != nil {
 		return nil, e

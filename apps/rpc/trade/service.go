@@ -57,6 +57,8 @@ func (s Service) Handle(ctx context.Context, c rpcwire.Command) (any, error) {
 		return s.queryRefund(ctx, c.Body)
 	case "bizorder.list":
 		return s.businessOrderList(ctx, c.Body)
+	case "trade.dashboard":
+		return s.dashboard(ctx, c.Body)
 	case "trade.stats.overview":
 		return s.operationsOverview(ctx, c.Body)
 	case "bizorder.get":

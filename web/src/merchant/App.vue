@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { NAlert, NButton, NForm, NFormItem, NInput, NModal, NSpace, NTag } from 'naive-ui'
-import { merchantViews, type Loader } from '../shared/operations'
+import { merchantViews, type Row, type Loader } from '../shared/operations'
 import {
   importSigningKey,
   signedRead,
@@ -385,7 +385,7 @@ onUnmounted(() => disconnect(true))
         >
       </header>
       <div class="page-body">
-        <div class="page-heading">
+        <div v-if="active !== 'overview'" class="page-heading">
           <h1>{{ title(active) }}</h1>
           <p>{{ view?.description ?? '仅展示当前已认证商户的数据。' }}</p>
         </div>
@@ -399,7 +399,10 @@ onUnmounted(() => disconnect(true))
         ><Overview
           v-else-if="active === 'overview'"
           :load="load"
-          action="/open/v1/overview"
+          action="/open/v1/dashboard"
+          :can-navigate="visiblePage"
+          :load-security="who ? () => portal<Row>('mfa.status',{},portalToken) : undefined"
+          @navigate="navigate"
         /><template v-else-if="active === 'refunds' && view"
           ><n-alert
             v-if="who && !who.scopes.includes('refunds:write')"

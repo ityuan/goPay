@@ -2,6 +2,7 @@
 import { useOperationError } from '../shared/operationMessages'
 import { onMounted, ref } from 'vue'
 import { NAlert, NButton, NDataTable, NTag, type DataTableColumns } from 'naive-ui'
+import {statusLabel} from '../shared/operations'
 import { api } from '../api'
 type Item = { name: string; status: string; duration_ms: number }
 const rows = ref<Item[]>([]),
@@ -10,7 +11,7 @@ const rows = ref<Item[]>([]),
   error = ref('')
 const columns: DataTableColumns<Item> = [
   { title: '服务', key: 'name' },
-  { title: '状态', key: 'status' },
+  { title: '状态', key: 'status',render:r=>statusLabel(r.status) },
   { title: '耗时(ms)', key: 'duration_ms' }
 ]
 async function load() {

@@ -2,7 +2,7 @@ package payment
 
 func portalScope(action string) string {
 	switch action {
-	case "overview":
+	case "overview", "dashboard":
 		return "overview:read"
 	case "orders", "payments", "payment-detail", "payment-orders", "payment-order":
 		return "orders:read"

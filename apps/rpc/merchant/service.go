@@ -36,6 +36,8 @@ type Credential struct {
 
 func (s Service) Handle(ctx context.Context, c rpcwire.Command) (any, error) {
 	switch c.Action {
+	case "merchant.names":
+		return s.merchantNames(ctx, c.Body)
 	case "merchant.create":
 		return s.createMerchant(ctx, c.Body)
 	case "health.ready":

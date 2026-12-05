@@ -13,7 +13,7 @@ import {
 } from 'naive-ui'
 import { api } from '../api'
 import { money, type Row } from '../shared/operations'
-const props = defineProps<{ channelId: number; merchantId: number; channelName?: string }>()
+const props = defineProps<{ channelId: number; merchantId: number; channelName?: string; merchantName?:string }>()
 const emit = defineEmits<{ close: [] }>()
 const quota = ref<Row | null>(null),
   daily = ref<Row[]>([]),
@@ -108,7 +108,7 @@ useOperationError(error)
       <n-alert type="info" class="page-notice"
         >通道：{{ channelName || '通道名称暂不可用' }} ·
         {{
-          merchantId ? '商户 #' + merchantId : '平台范围'
+          merchantId ? merchantName || daily.find(r => Number(r.merchant_id) === merchantId)?.merchant_name || pending.find(r => Number(r.merchant_id) === merchantId)?.merchant_name || '商户名称暂不可用' : '平台范围'
         }}。日额度为当前业务日快照，历史统计与当前预占分别展示。</n-alert
       >
       <n-space class="page-notice"

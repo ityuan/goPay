@@ -16,6 +16,7 @@ import {
   NStatistic,
   type DataTableColumns
 } from 'naive-ui'
+import {statusLabel} from '../shared/operations'
 import { api, has, type Identity } from '../api'
 const feedback = useOperationMessages()
 
@@ -195,7 +196,7 @@ const columns: DataTableColumns<Adjustment> = [
                 ? 'warning'
                 : 'default'
         },
-        () => r.status
+        () => statusLabel(r.status)
       )
   },
   { title: 'Maker', key: 'maker_id' },
@@ -314,7 +315,7 @@ onMounted(refresh)
     /></n-card>
     <n-card v-if="selected" :title="'申请详情 · ' + selected.adjustment_no">
       <p>
-        状态：{{ selected.status }}　版本：{{ selected.version }}　Maker：{{
+        状态：{{ statusLabel(selected.status) }}　版本：{{ selected.version }}　Maker：{{
           selected.maker_id
         }}　Checker：{{ selected.checker_id }}
       </p>
@@ -376,7 +377,7 @@ onMounted(refresh)
       </n-space>
       <n-alert type="warning" style="margin-top: 12px"
         >过账会在单个 MySQL 事务内写入 Journal、Entry、账户累计额、申请状态和审计事件；冲正同时将原
-        Journal 标记为 REVERSED。不可撤销。</n-alert
+        账务凭证标记为“已冲正”。不可撤销。</n-alert
       >
     </n-card>
   </div>

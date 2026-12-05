@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ityuan/goPay/apps/rpc/system"
+	"github.com/ityuan/goPay/pkg/dashboard"
 	"github.com/ityuan/goPay/pkg/presentation"
 	"github.com/ityuan/goPay/pkg/rpcwire"
 	"github.com/ityuan/goPay/pkg/storageconfig"
@@ -60,6 +61,7 @@ var routes = map[string]Route{
 	"plugin.list":                            {"channel", "channel:read", false},
 	"method.list":                            {"channel", "channel:read", false},
 	"method.save":                            {"channel", "channel:write", false},
+	"channel.get":                            {"channel", "channel:read", false},
 	"channel.list":                           {"channel", "channel:read", false},
 	"channel.stats":                          {"channel", "channel:read", false},
 	"channel.save":                           {"channel", "channel:write", false},
@@ -78,6 +80,7 @@ var routes = map[string]Route{
 	"payment-order.get":                      {"trade", "trade:read", false},
 	"bizorder.list":                          {"trade", "trade:read", false},
 	"payorder.list":                          {"trade", "trade:read", false},
+	"dashboard.overview":                     {"trade", "trade:read", false},
 	"trade.stats.overview":                   {"trade", "trade:read", false},
 	"bizorder.get":                           {"trade", "trade:read", false},
 	"payorder.get":                           {"trade", "trade:read", false},
@@ -370,6 +373,22 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if action == "dashboard.overview" {
+		var q dashboard.Query
+		if e = rpcwire.Decode(body, &q); e != nil {
+			fail(w, e)
+			return
+		}
+		allowed := func(permission string) bool { return permitted(identity, Route{Permission: permission}) }
+		access := dashboard.Access{Admin: true, Orders: true, Refunds: true, Notifications: true, Transfers: allowed("trade:transfer:review"), Channels: allowed("channel:read"), Merchants: allowed("merchant:read"), Reconciliation: allowed("ledger:reconcile:read"), Health: allowed("system:health:read")}
+		result, e := dashboard.Load(ctx, q, access, dashboard.Clients{Trade: g.Clients["trade"], Ledger: g.Clients["ledger"], Channel: g.Clients["channel"], Merchant: g.Clients["merchant"], Health: g.healthOverview})
+		if e != nil {
+			fail(w, e)
+			return
+		}
+		respond(w, 200, result, "ok")
+		return
+	}
 	if action == "health.overview" {
 		respond(w, 200, g.healthOverview(ctx), "ok")
 		return
@@ -492,10 +511,18 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		log.Printf("storage configuration saved actor_id=%d", identity.ID)
 	}
 	switch action {
-	case "channel.list", "group.list", "authorization.list", "channel.stats", "quota.get", "quota.reservations", "route.preview", "channel.connection-test", "channel.connection-preflight",
+	case "channel.get", "channel.list", "group.list", "authorization.list", "channel.stats", "quota.get", "quota.reservations", "route.preview", "channel.connection-test", "channel.connection-preflight",
 		"payorder.list", "payorder.get", "payment-order.list", "payment-order.get", "refund.list", "refund.get", "exception.list", "exception.get", "transfer.list", "transfer.get",
 		"ledger.balance", "ledger.account.activity", "ledger.journal.list", "ledger.journal.detail", "ledger.settlement.list", "ledger.settlement.get", "ledger.reconcile.list", "ledger.reconcile.items", "ledger.reconcile.case.list":
 		out = presentation.ChannelNames(ctx, out, g.Clients["channel"])
 	}
+	if action == "channel.stats" {
+		var query struct {
+			MerchantID uint64 `json:"merchant_id"`
+		}
+		_ = json.Unmarshal(body, &query)
+		out = presentation.ChannelStatsNames(ctx, out, query.MerchantID, g.Clients["merchant"])
+	}
+	out = presentation.MerchantNames(ctx, out, g.Clients["merchant"])
 	respond(w, 200, out, "ok")
 }

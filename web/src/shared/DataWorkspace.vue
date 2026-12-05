@@ -23,6 +23,9 @@ import {
   type View,
   type Row
 } from './operations'
+import { isStatusField } from './operations'
+import { merchantLabel } from './merchantDisplay'
+import { channelStatsQuery,channelStatsRecord } from './channelStats'
 import RecordDetails from './RecordDetails.vue'
 import OverflowPopover from './OverflowPopover.vue'
 import type { RefundRequest } from '../merchant/hmac'
@@ -32,6 +35,8 @@ import EntitySelect from './EntitySelect.vue'
 import SettlementLines from '../components/SettlementLines.vue'
 import TradeAudit from '../components/TradeAudit.vue'
 import ExceptionCase from '../components/ExceptionCase.vue'
+import { navigationFilters } from './dashboardModel'
+const nav=ref(navigationFilters())
 const feedback = useOperationMessages()
 const props = defineProps<{
   view: View
@@ -67,9 +72,12 @@ let loadId = 0,
   disposed = false
 const loadOptions: Loader = (action, body) => props.load(action, body)
 const unifiedPayment = computed(() => ['payment-order.list','/open/v1/payment-orders'].includes(props.view.action))
+const statusContext=computed(()=>props.view.action==='quota.reservations'?'quota':['notify.list','/open/v1/notifications'].includes(props.view.action)?'notify':'')
+const stateText=(value:unknown)=>statusLabel(value,statusContext.value)
+const channelStatsView=computed(()=>props.view.action==='channel.stats')
 const refundView = computed(() => ['refund.list','/open/v1/refunds'].includes(props.view.action))
 const width = () => Math.min(unifiedPayment.value || refundView.value ? 1080 : 760, window.innerWidth)
-for (const f of props.view.filters ?? []) values.value[f.key] = f.initial ?? ''
+for (const f of props.view.filters ?? []) values.value[f.key] = nav.value[f.key] ?? f.initial ?? ''
 const requiredMissing = computed(
   () => !!props.view.filters?.some(f => f.required && !String(values.value[f.key] ?? '').trim())
 )
@@ -91,11 +99,12 @@ function payload() {
       out[f.key] = n
     } else out[f.key] = v
   }
+  for(const key of ["timezone","time_basis","status_group","event_type"]) if(nav.value[key]) out[key]=nav.value[key]
   if (props.view.paged) {
     out.limit = 50
     Object.assign(out, cursor.value)
   }
-  return out
+  return channelStatsView.value ? channelStatsQuery(out) : out
 }
 async function load(reset = false) {
   if (reset) {
@@ -124,7 +133,7 @@ async function load(reset = false) {
         ? data?.items
         : data
     if (!Array.isArray(selected)) throw Error('服务端返回的数据格式不符合页面约定')
-    rows.value = selected
+    rows.value = channelStatsView.value ? selected.map(channelStatsRecord) : selected
     if (props.view.paged && data.has_more && data.next_created_at && data.next_no)
       next.value = { before_created_at: data.next_created_at, before_no: data.next_no }
   } catch (e) {
@@ -134,6 +143,7 @@ async function load(reset = false) {
   }
 }
 function reset() {
+  nav.value={}
   for (const f of props.view.filters ?? []) values.value[f.key] = f.initial ?? ''
   search.value = ''
   void load(true)
@@ -216,7 +226,7 @@ const clipped = (text: unknown, maxWidth?: string, monospace = false) =>
 function renderPaymentCell(key: string, r: Row) {
   if (key === 'amount' || key === 'fee_amount')
     return clipped(key === 'fee_amount' && r.fee_amount == null ? '待确定' : money(r[key]))
-  if (key === 'merchant_name') return clipped(r.merchant_name || ('商户 #' + r.merchant_id), '10em')
+  if (key === 'merchant_name') return clipped(merchantLabel(r), '10em')
   if (key === 'created_at') return clipped(new Date(r.created_at).toLocaleString('zh-CN', { hour12: false }))
   if (key === 'order_numbers') return h('div', { style: 'display:flex;flex-direction:column;gap:4px;line-height:1.8;min-width:0' },
     [['支付', r.pay_no || '待发起'], ['商户', r.merchant_order_no], ['渠道', r.channel_trade_no || '—']].map(([label, value]) =>
@@ -231,7 +241,7 @@ function renderPaymentCell(key: string, r: Row) {
     clipped(r.channel_name || (r.channel_id ? '通道名称暂不可用' : '待路由')),
     clipped(({ alipay: '支付宝', wechat: '微信支付', cashier: '收银台待选择' } as Record<string,string>)[r.payment_method] ?? r.payment_method)
   ])
-  if (key === 'status') return h(NTag, { type: statusType(r.status), size: 'small' }, () => statusLabel(r.status))
+  if (key === 'status') return h(NTag, { type: statusType(r.status), size: 'small' }, () => stateText(r.status))
   return clipped(r[key])
 }
 const columns = computed<DataTableColumns<Row>>(() => [
@@ -242,8 +252,8 @@ const columns = computed<DataTableColumns<Row>>(() => [
       ? { width: paymentColumnWidths[c.key], minWidth: paymentColumnWidths[c.key], maxWidth: paymentColumnWidths[c.key] }
       : { minWidth: 140, ellipsis: { tooltip: true } }),
     render: (r: Row) => unifiedPayment.value ? renderPaymentCell(c.key, r)
-      : c.status ? h(NTag, { type: statusType(r[c.key]), size: 'small' }, () => statusLabel(r[c.key]))
-      : c.money ? money(r[c.key]) : c.key === 'channel_id' ? (r.channel_name || '通道名称暂不可用') : cell(r[c.key])
+      : (c.status || isStatusField(c.key)) ? h(NTag, { type: statusType(r[c.key]), size: 'small' }, () => stateText(r[c.key]))
+      : ['merchant_id','MerchantID'].includes(c.key) ? merchantLabel(r) : c.money ? money(r[c.key]) : c.key === 'channel_id' ? (r.channel_name || '通道名称暂不可用') : cell(r[c.key])
   })),
   {
     title: '操作',
@@ -276,7 +286,7 @@ const timeline = computed(() => {
   return [
     { name: '创建记录', at: r.created_at },
     { name: '可信支付成功时间', at: r.paid_at },
-    { name: '最后更新 · ' + statusLabel(r.status), at: r.updated_at }
+    { name: '最后更新 · ' + stateText(r.status), at: r.updated_at }
   ]
     .filter(x => x.at)
     .sort((a, b) => String(a.at).localeCompare(String(b.at)))
@@ -288,7 +298,7 @@ const detailFields = computed<[string, unknown][]>(() =>
       ? Object.entries(detail.value)
       : []
 )
-onMounted(() => void load(true))
+onMounted(() => { void load(true);if(unifiedPayment.value&&nav.value.biz_no)void openDetail({biz_no:nav.value.biz_no}) })
 onUnmounted(() => {
   disposed = true
   loadId++
@@ -297,6 +307,7 @@ onUnmounted(() => {
 </script>
 <template>
   <section class="surface-card">
+<p v-if="nav.timezone" class="dashboard-list-context">看板筛选 · 北京时间 · {{ nav.time_basis==='success'?'按成功时间':nav.event_type?'按记账发生时间':'按创建时间' }}{{ nav.event_type==='payment.success'?' · 支付成功记账':'' }}</p><p v-if="nav.status_group==='processing'">仅展示处理中退款（含待创建、结果待确认和上游已成功待记账）。</p>
     <form class="filterbar" @submit.prevent="load(true)">
       <div v-for="f in view.filters ?? []" :key="f.key" class="filter-field">
         <label :for="'filter-' + f.key">{{ f.key === 'merchant_id' ? '商户' : f.key === 'channel_id' ? '通道' : f.label }}{{ f.required ? ' *' : '' }}</label
@@ -307,11 +318,11 @@ onUnmounted(() => {
           :kind="f.key === 'merchant_id' ? 'merchant' : 'channel'"
           :load="loadOptions"
           :action="view.action.startsWith('/open/') ? '/open/v1/collection-channels' : undefined"
-          :placeholder="f.required ? '请选择' + (f.key === 'merchant_id' ? '商户' : '通道') : undefined"
+          :placeholder="channelStatsView && f.key === 'merchant_id' ? '平台汇总（选择商户查看明细）' : f.required ? '请选择' + (f.key === 'merchant_id' ? '商户' : '通道') : undefined"
           @update:value="value => values[f.key] = value === null ? '' : String(value)"
         /><select v-else-if="f.type === 'status'" :id="'filter-' + f.key" v-model="values[f.key]">
           <option value="">全部</option>
-          <option v-for="s in f.options" :key="s" :value="s">{{ statusLabel(s) }}</option></select
+          <option v-for="s in f.options" :key="s" :value="s">{{ stateText(s) }}</option></select
         ><input
           v-else
           :id="'filter-' + f.key"
@@ -375,8 +386,8 @@ onUnmounted(() => {
               {{
                 c.key === 'channel_id' ? (selectedRow.channel_name || '通道名称暂不可用') : c.money
                   ? money(selectedRow[c.key])
-                  : c.status
-                    ? statusLabel(selectedRow[c.key])
+                  : (c.status || isStatusField(c.key))
+                    ? stateText(selectedRow[c.key])
                     : cell(selectedRow[c.key])
               }}
             </dd></template
@@ -389,7 +400,7 @@ onUnmounted(() => {
       <n-empty
         v-if="Array.isArray(detail) && !detail.length && !detailBusy && !detailError"
         description="暂无明细记录" />
-      <RecordDetails v-else-if="!detailBusy && !detailError && detail" :value="detail" :labels="Object.fromEntries(view.columns.map(c => [c.key,c.label]))" />
+      <RecordDetails v-else-if="!detailBusy && !detailError && detail" :value="detail" :status-context="statusContext" :labels="Object.fromEntries(view.columns.map(c => [c.key,c.label]))" />
       <section v-if="timeline.length && !detailBusy && !detailError" class="detail-summary">
         <h3>已记录的时间线</h3>
         <n-alert type="info" class="page-notice"
@@ -436,7 +447,7 @@ onUnmounted(() => {
     :mask-closable="false"
     :closable="false"
     ><n-alert type="warning">仅重新投递该事件，不重新支付或退款。操作将写入审计记录。</n-alert>
-    <div class="secondary-summary"><dl><dt>事件编号</dt><dd>{{ retry?.event_id }}</dd><dt>最近投递结果</dt><dd>{{ retry?.last_http_code ?? retry?.status ?? '—' }}</dd><dt>已尝试次数</dt><dd>{{ retry?.attempts ?? '—' }}</dd></dl></div>
+    <div class="secondary-summary"><dl><dt>事件编号</dt><dd>{{ retry?.event_id }}</dd><dt>最近投递结果</dt><dd>{{ retry?.last_http_code ?? stateText(retry?.state ?? retry?.status) }}</dd><dt>已尝试次数</dt><dd>{{ retry?.attempts ?? '—' }}</dd></dl></div>
     <n-input
       v-model:value="reason"
       type="textarea"

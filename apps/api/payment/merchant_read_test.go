@@ -51,3 +51,23 @@ func TestUnifiedPaymentOrderRoutesAreMerchantScoped(t *testing.T) {
 		t.Fatal(args, err)
 	}
 }
+
+func TestDashboardRejectsBrowserMerchantAndPrivilegedFlags(t *testing.T) {
+	route := merchantReadRoutes["/open/v1/dashboard"]
+	if route.service != "dashboard" || portalScope("dashboard") != "overview:read" {
+		t.Fatal("dashboard scope missing")
+	}
+	for _, query := range []string{"merchant_id=99", "channel_id=1", "global_todos=true", "include_ranking=true", "include_funds=true", "as_of=2026-12-05"} {
+		if _, e := parseMerchantReadArgs(query, route); e == nil {
+			t.Fatal("accepted privileged argument", query)
+		}
+	}
+	if _, e := parseMerchantReadArgs("from_date=2026-12-05&to_date=2026-12-05", route); e != nil {
+		t.Fatal(e)
+	}
+	for _, path := range []string{"/open/v1/payment-orders", "/open/v1/refunds", "/open/v1/journals"} {
+		if _, e := parseMerchantReadArgs("merchant_id=99", merchantReadRoutes[path]); e == nil {
+			t.Fatal("drilldown merchant override", path)
+		}
+	}
+}

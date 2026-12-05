@@ -1,5 +1,5 @@
 import {APIError} from '../api'
-export type PortalIdentity={id:number;merchant_id:number;username:string;role:'OWNER'|'READER';status:number;scopes:string[]}
+export type PortalIdentity={id:number;merchant_id:number;merchant_name?:string;username:string;role:'OWNER'|'READER';status:number;scopes:string[]}
 export async function portal<T>(action:string,body:Record<string,unknown>={},token=''):Promise<T>{
  const headers:Record<string,string>={'Content-Type':'application/json'};if(token)headers.Authorization='Bearer '+token
  const res=await fetch('/portal/v1/'+encodeURIComponent(action),{method:'POST',headers,body:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error'})

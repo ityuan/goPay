@@ -22,7 +22,7 @@ import {
   NFormItem,
   type DataTableColumns
 } from 'naive-ui'
-import { money } from '../shared/operations'
+import { money,statusLabel } from '../shared/operations'
 import { api, has, uploadEvidence, downloadEvidence, type Identity } from '../api'
 const feedback = useOperationMessages()
 
@@ -86,6 +86,7 @@ type Metrics = {
   overdue_24h: number
   oldest_open_minutes: number
 }
+import { navigationFilters } from '../shared/dashboardModel'
 const props = defineProps<{ identity: Identity }>()
 const rows = ref<CaseRow[]>([]),
   metrics = ref<Metrics | null>(null),
@@ -95,7 +96,7 @@ const rows = ref<CaseRow[]>([]),
   error = ref(''),
   evidence = ref<Evidence[]>([])
 const search = ref(''),
-  status = ref<string | null>(null),
+  status = ref<string | null>(navigationFilters().status??null),
   selected = ref<CaseRow | null>(null),
   events = ref<EventRow[]>([])
 const runNo = ref(''),
@@ -117,7 +118,7 @@ const visible = computed(() =>
       JSON.stringify(x).toLowerCase().includes(search.value.toLowerCase())
   )
 )
-const statusOptions = [
+const statusOptions = [{label:"全部未解决",value:"UNRESOLVED"},
   { label: '全部状态', value: '' },
   { label: '待调查', value: 'OPEN' },
   { label: '调查中', value: 'INVESTIGATING' },
@@ -272,7 +273,7 @@ const reportColumns: DataTableColumns<DailyReport> = [
 const eventColumns: DataTableColumns<EventRow> = [
   { title: '动作', key: 'action' },
   { title: '操作者', key: 'actor_id' },
-  { title: '状态变化', key: 'state', render: r => r.from_status + ' → ' + r.to_status },
+  { title: '状态变化', key: 'state', render: r => statusLabel(r.from_status) + ' → ' + statusLabel(r.to_status) },
   { title: '原因', key: 'reason' },
   { title: '时间', key: 'created_at' }
 ]
@@ -289,7 +290,7 @@ const columns: DataTableColumns<CaseRow> = [
   {
     title: '状态',
     key: 'status',
-    render: r => h(NTag, { type: tagType(r.status) }, () => r.status)
+    render: r => h(NTag, { type: tagType(r.status) }, () => statusLabel(r.status))
   },
   { title: '经办人', key: 'assignee_id', render: r => r.assignee_id || '未认领' },
   { title: '更新时间', key: 'updated_at', width: 180 },
@@ -375,7 +376,7 @@ onMounted(refresh)
         <section class="secondary-section"><h3>差异信息</h3><n-descriptions :column="2" size="small" label-placement="left">
           <n-descriptions-item label="状态"
             ><n-tag :type="tagType(selected.status)">{{
-              selected.status
+              statusLabel(selected.status)
             }}</n-tag></n-descriptions-item
           >
           <n-descriptions-item label="版本">{{ selected.version }}</n-descriptions-item>

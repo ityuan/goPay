@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ityuan/goPay/pkg/dashboard"
 	"github.com/ityuan/goPay/pkg/rpcwire"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -124,6 +125,8 @@ func (s Service) operationsOverview(ctx context.Context, raw []byte) (any, error
 }
 
 type OrderListQuery struct {
+	Timezone        string    `json:"timezone"`
+	TimeBasis       string    `json:"time_basis"`
 	MerchantID      uint64    `json:"merchant_id"`
 	ChannelID       uint64    `json:"channel_id"`
 	Status          string    `json:"status"`
@@ -178,24 +181,12 @@ func normalizeOrderListQuery(raw []byte, allowed map[string]bool) (OrderListQuer
 	if q.BeforeNo != "" && !orderCode.MatchString(q.BeforeNo) {
 		return q, time.Time{}, time.Time{}, rpcwire.Bad("invalid cursor")
 	}
-	from := time.Time{}
-	to := time.Time{}
-	var err error
-	if q.FromDate != "" {
-		from, err = time.ParseInLocation("2006-01-02", q.FromDate, time.UTC)
-		if err != nil {
-			return q, from, to, rpcwire.Bad("invalid from_date")
-		}
+	if q.TimeBasis != "" && q.TimeBasis != "created" && q.TimeBasis != "success" {
+		return q, time.Time{}, time.Time{}, rpcwire.Bad("invalid time_basis")
 	}
-	if q.ToDate != "" {
-		d, e := time.ParseInLocation("2006-01-02", q.ToDate, time.UTC)
-		if e != nil {
-			return q, from, to, rpcwire.Bad("invalid to_date")
-		}
-		to = d.AddDate(0, 0, 1)
-	}
-	if !from.IsZero() && !to.IsZero() && (!to.After(from) || to.Sub(from) > 366*24*time.Hour) {
-		return q, from, to, rpcwire.Bad("date range must be 1 to 366 days")
+	from, to, err := dashboard.DateBounds(q.FromDate, q.ToDate, q.Timezone)
+	if err != nil {
+		return q, from, to, err
 	}
 	if q.BeforeCreatedAt.IsZero() != (q.BeforeNo == "") {
 		return q, from, to, rpcwire.Bad("both cursor fields are required")
@@ -384,10 +375,16 @@ func (s Service) paymentOrderDetail(ctx context.Context, raw []byte) (any, error
 
 func (s Service) refundList(ctx context.Context, raw []byte) (any, error) {
 	var q struct {
-		MerchantID uint64 `json:"merchant_id"`
-		BizNo      string `json:"biz_no"`
-		Status     string `json:"status"`
-		Limit      int    `json:"limit"`
+		ChannelID   uint64 `json:"channel_id"`
+		FromDate    string `json:"from_date"`
+		ToDate      string `json:"to_date"`
+		Timezone    string `json:"timezone"`
+		TimeBasis   string `json:"time_basis"`
+		StatusGroup string `json:"status_group"`
+		MerchantID  uint64 `json:"merchant_id"`
+		BizNo       string `json:"biz_no"`
+		Status      string `json:"status"`
+		Limit       int    `json:"limit"`
 	}
 	if err := rpcwire.Decode(raw, &q); err != nil {
 		return nil, err
@@ -408,8 +405,35 @@ func (s Service) refundList(ctx context.Context, raw []byte) (any, error) {
 	if q.Limit < 1 || q.Limit > 500 {
 		return nil, rpcwire.Bad("limit must be between 1 and 500")
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT refund_no,merchant_refund_no,biz_no,pay_no,merchant_id,channel_id,amount,currency,status,COALESCE(provider_refund_no,''),created_at,updated_at
- FROM refund_order WHERE (?=0 OR merchant_id=?) AND (?='' OR biz_no=?) AND (?='' OR status=?) ORDER BY created_at DESC,refund_no DESC LIMIT ?`, q.MerchantID, q.MerchantID, q.BizNo, q.BizNo, q.Status, q.Status, q.Limit)
+	if q.TimeBasis != "" && q.TimeBasis != "created" && q.TimeBasis != "success" {
+		return nil, rpcwire.Bad("invalid time_basis")
+	}
+	if q.StatusGroup != "" && q.StatusGroup != "processing" {
+		return nil, rpcwire.Bad("invalid status_group")
+	}
+	from, to, err := dashboard.DateBounds(q.FromDate, q.ToDate, q.Timezone)
+	if err != nil {
+		return nil, err
+	}
+	column := "created_at"
+	if q.TimeBasis == "success" {
+		column = "success_at"
+	}
+	where := []string{"(?=0 OR merchant_id=?)", "(?=0 OR channel_id=?)", "(?='' OR biz_no=?)", "(?='' OR status=?)"}
+	args := []any{q.MerchantID, q.MerchantID, q.ChannelID, q.ChannelID, q.BizNo, q.BizNo, q.Status, q.Status}
+	if q.StatusGroup == "processing" {
+		where = append(where, "status IN ('CREATED','PROCESSING','UNKNOWN','PROVIDER_SUCCESS')")
+	}
+	if !from.IsZero() {
+		where = append(where, column+">=?")
+		args = append(args, from)
+	}
+	if !to.IsZero() {
+		where = append(where, column+"<?")
+		args = append(args, to)
+	}
+	args = append(args, q.Limit)
+	rows, err := s.DB.QueryContext(ctx, `SELECT refund_no,merchant_refund_no,biz_no,pay_no,merchant_id,channel_id,amount,currency,status,COALESCE(provider_refund_no,''),created_at,updated_at FROM refund_order WHERE `+strings.Join(where, " AND ")+` ORDER BY created_at DESC,refund_no DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

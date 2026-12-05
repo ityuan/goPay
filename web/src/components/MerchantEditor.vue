@@ -154,7 +154,7 @@ useOperationNotice(notice)
         /><n-alert v-else type="warning">没有通道读取权限</n-alert></n-tab-pane
       >
       <n-tab-pane v-if="identity.root" name="portal" tab="商户账号"
-        ><PortalOwner :merchant-id="merchantId" /></n-tab-pane
+        ><PortalOwner :merchant-id="merchantId" :merchant-name="original?.name" /></n-tab-pane
       ><n-tab-pane name="credentials" tab="API 凭证"
         ><AdminPage
           v-if="credentialRead"

@@ -74,7 +74,7 @@ async function run() {
     Math.abs(n * 100 - Math.round(n * 100)) > 1e-6 ||
     !props.methodCode
   ) {
-    error.value = '请输入商户 ID、有效交易金额，且通道组须有关联支付方式'
+    error.value = '请选择商户、填写有效交易金额，且通道组须有关联支付方式'
     return
   }
   const id = ++generation

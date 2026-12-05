@@ -191,3 +191,20 @@ func TestNewFileAndMerchantOwnerPermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestDashboardReadPermission(t *testing.T) {
+	if !permitted(system.Identity{Permissions: []string{"trade:read"}}, routes["dashboard.overview"]) {
+		t.Fatal("trade reader dashboard denied")
+	}
+	if permitted(system.Identity{Permissions: []string{"merchant:read"}}, routes["dashboard.overview"]) {
+		t.Fatal("unrelated reader dashboard allowed")
+	}
+	if !permitted(system.Identity{Permissions: []string{"channel:read"}}, routes["channel.get"]) {
+		t.Fatal("channel detail reader denied")
+	}
+	for _, action := range []string{"trade.dashboard", "ledger.dashboard", "channel.dashboard"} {
+		if _, ok := routes[action]; ok {
+			t.Fatal("raw trusted dashboard RPC exposed", action)
+		}
+	}
+}

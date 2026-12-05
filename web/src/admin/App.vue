@@ -127,7 +127,7 @@ const special: Record<string, { title: string; permission: string; desc: string 
   },
   'account-security': { title: '账户资料与安全', permission: '', desc: '当前登录身份及会话保护。' },
   dashboard: {
-    title: '运营概览',
+    title: '运营概述',
     permission: 'trade:read',
     desc: '订单、支付与退款的真实运营数据。'
   },
@@ -343,7 +343,7 @@ watch(active, () => {
         >
       </header>
       <div class="page-body">
-        <div class="page-heading">
+        <div v-if="active !== 'dashboard'" class="page-heading">
           <h1>{{ title(active) }}</h1>
           <p>{{ desc }}</p>
         </div>
@@ -362,7 +362,10 @@ watch(active, () => {
             v-else-if="active === 'funds-overview'" /><Overview
             v-else-if="active === 'dashboard'"
             :load="load"
-            action="trade.stats.overview" /><ReconciliationCases
+            action="dashboard.overview"
+            :admin="true"
+            :can-navigate="allowed"
+            @navigate="navigate" /><ReconciliationCases
             v-else-if="active === 'reconciliation-cases'"
             :identity="identity" /><LedgerAdjustments
             v-else-if="active === 'ledger-adjustments'"

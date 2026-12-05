@@ -64,6 +64,8 @@ func notFound(e error, what string) error {
 
 func (s Service) Handle(ctx context.Context, c rpcwire.Command) (any, error) {
 	switch c.Action {
+	case "channel.dashboard":
+		return s.dashboard(ctx, c.Body)
 	case "health.ready":
 		if e := s.DB.PingContext(ctx); e != nil {
 			return nil, status.Error(codes.Unavailable, "database unavailable")
@@ -91,6 +93,24 @@ func (s Service) Handle(ctx context.Context, c rpcwire.Command) (any, error) {
 		return s.methodSave(ctx, c.Body)
 	case "channel.names":
 		return s.channelNames(ctx, c.Body)
+	case "channel.get":
+		var q struct {
+			ID uint64 `json:"id"`
+		}
+		if e := rpcwire.Decode(c.Body, &q); e != nil {
+			return nil, e
+		}
+		if q.ID == 0 {
+			return nil, rpcwire.Bad("channel required")
+		}
+		items, e := s.channelRows(ctx, q.ID)
+		if e != nil {
+			return nil, e
+		}
+		if len(items) == 0 {
+			return nil, status.Error(codes.NotFound, "channel not found")
+		}
+		return items[0], nil
 	case "channel.list":
 		return s.channels(ctx)
 	case "channel.save":
@@ -183,8 +203,9 @@ func (s Service) methodSave(ctx context.Context, raw []byte) (any, error) {
 	return map[string]uint64{"id": v.ID}, tx.Commit()
 }
 
-func (s Service) channels(ctx context.Context) (any, error) {
-	rows, e := s.DB.QueryContext(ctx, "SELECT c.id,c.channel_code,c.channel_name,c.payment_method_id,c.plugin_code,c.status,c.trade_limit,c.config_version,JSON_CONTAINS_PATH(c.plugin_config,'one','$.cipher'),COALESCE(m.name,'') FROM payment_channel c LEFT JOIN payment_method m ON m.id=c.payment_method_id ORDER BY c.id DESC LIMIT 500")
+func (s Service) channels(ctx context.Context) (any, error) { return s.channelRows(ctx, 0) }
+func (s Service) channelRows(ctx context.Context, id uint64) ([]Channel, error) {
+	rows, e := s.DB.QueryContext(ctx, "SELECT c.id,c.channel_code,c.channel_name,c.payment_method_id,c.plugin_code,c.status,c.trade_limit,c.config_version,JSON_CONTAINS_PATH(c.plugin_config,'one','$.cipher'),COALESCE(m.name,'') FROM payment_channel c LEFT JOIN payment_method m ON m.id=c.payment_method_id WHERE (?=0 OR c.id=?) ORDER BY c.id DESC LIMIT 500", id, id)
 	if e != nil {
 		return nil, e
 	}

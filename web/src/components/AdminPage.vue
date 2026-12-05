@@ -37,6 +37,9 @@ import RoutePreview from './RoutePreview.vue'
 import PluginConnection from './PluginConnection.vue'
 import { validateGroup, type GroupDraft } from './groupForm'
 const feedback = useOperationMessages()
+import { isStatusField,statusLabel } from '../shared/operations'
+import { merchantLabel,merchantWriteRecord } from '../shared/merchantDisplay'
+import { navigationFilters } from '../shared/dashboardModel'
 const props = defineProps<{ pageKey: string; identity: Identity; initialMerchantId?: number }>()
 const emit = defineEmits<{ navigate: [page: string] }>()
 const page = computed(() => pages[props.pageKey])
@@ -142,7 +145,7 @@ async function refresh() {
   await load()
   await loadOptions()
 }
-onMounted(refresh)
+onMounted(async()=>{await refresh();const id=navigationFilters().id;if(props.pageKey==='channels'&&/^\d+$/.test(id??'')){const row=rows.value.find(r=>String(r.id)===id);if(row)showDetail(row);else try{showDetail(await api<Row>('channel.get',{id:Number(id)}))}catch(e){feedback.error((e as Error).message)}}})
 function opts(f: Field) {
   if (f.options) return f.options
   if (f.source === 'permissions') return permissions.map(p => ({ label: p, value: p }))
@@ -175,7 +178,7 @@ async function removeAuthorization(row: Row) {
   if (busy.value) return
   busy.value=true
   try {
-    await api('authorization.save', { ...row, merchant_id:merchantId.value, status:0 })
+    await api('authorization.save', { ...merchantWriteRecord(row), merchant_id:merchantId.value, status:0 })
     feedback.success('通道授权已停用')
     confirmation.value=false
     await refresh()
@@ -363,6 +366,8 @@ const readableDetail = computed(() => {
   return row
 })
 function cell(r: Row, k: string) {
+if(isStatusField(k)&&typeof r[k]==='string')return statusLabel(r[k])
+if(['merchant_id','MerchantID'].includes(k))return merchantLabel(r)
   if (k === 'method_id' || k === 'group_id' || k === 'channel_id') return referenceName(r, k)
   if (k === 'api_key') return maskKey(r[k])
   if (k === 'status')
@@ -489,7 +494,7 @@ useOperationError(error)
       <template v-if="page.scoped && !initialMerchantId">
         <n-select
           :value="merchantId"
-          :options="(options.merchants ?? []).map(m => ({ label: m.name + ' · ' + m.code + ' · #' + m.id, value: m.id }))"
+          :options="(options.merchants ?? []).map(m => ({ label: m.name + ' · ' + m.code, value: m.id }))"
           placeholder="选择商户"
           filterable
           clearable
@@ -589,7 +594,7 @@ useOperationError(error)
     <n-drawer-content :title="(isEdit ? '编辑' : '新增') + ' · ' + page.title" closable>
       <n-alert v-if="formError" type="error">{{ formError }}</n-alert>
       <div class="secondary-context" v-if="pageKey === 'authorizations'">
-        <strong>当前商户：{{ options.merchants?.find(m => m.id === merchantId)?.name || '#' + merchantId }}</strong>
+        <strong>当前商户：{{ options.merchants?.find(m => m.id === merchantId)?.name || rows[0]?.merchant_name || '商户名称暂不可用' }}</strong>
         <span>仅修改当前商户的通道授权与交易限制</span>
       </div>
       <n-tabs type="line" animated>
@@ -703,7 +708,7 @@ useOperationError(error)
               {{
                 ['method_id','group_id','channel_id'].includes(col.key)
                   ? referenceName(detailRow, col.key)
-                  : col.key === 'status'
+                  : ['merchant_id','MerchantID'].includes(col.key) ? merchantLabel(detailRow) : isStatusField(col.key) && typeof detailRow[col.key] === 'string' ? statusLabel(detailRow[col.key]) : col.key === 'status'
                   ? detailRow[col.key] === 1
                     ? '启用'
                     : '停用'
@@ -856,6 +861,7 @@ useOperationError(error)
     v-if="statsSelection"
     :channel-id="statsSelection.channelId"
     :channel-name="statsSelection.channelName"
+:merchant-name="options.merchants?.find(m => m.id === statsSelection?.merchantId)?.name || rows[0]?.merchant_name"
     :merchant-id="statsSelection.merchantId"
     @close="statsSelection = null"
   />

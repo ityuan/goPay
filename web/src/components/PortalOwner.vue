@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NForm, NFormItem, NInput, NModal, NSpace } from 'naive-ui'
 import { api } from '../api'
 import type { Row } from '../shared/operations'
-const props = defineProps<{ merchantId: number }>()
+const props = defineProps<{ merchantId: number;merchantName?:string }>()
 const rows = ref<Row[]>([]),
   username = ref(''),
   password = ref(''),
@@ -76,7 +76,7 @@ useOperationNotice(notice)
       style="width: min(460px, 94vw)"
       :closable="false"
       :mask-closable="false"
-      ><n-alert type="warning">重置后，旧密码和现有登录会话立即失效。请通过安全渠道交付新密码。</n-alert><div class="secondary-summary"><dl><dt>商户 ID</dt><dd>{{ merchantId }}</dd><dt>所有者账号</dt><dd>{{ username }}</dd></dl></div>
+      ><n-alert type="warning">重置后，旧密码和现有登录会话立即失效。请通过安全渠道交付新密码。</n-alert><div class="secondary-summary"><dl><dt>商户名</dt><dd>{{ merchantName || owner?.merchant_name || '商户名称暂不可用' }}</dd><dt>所有者账号</dt><dd>{{ username }}</dd></dl></div>
       <template #footer
         ><n-space justify="end"
           ><n-button :disabled="busy" @click="confirm = false">取消</n-button

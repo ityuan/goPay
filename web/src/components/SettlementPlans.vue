@@ -33,7 +33,7 @@ const canReview = has(props.identity, 'ledger:payout:prepare')
 const merchantOptions = () =>
   merchants.value
     .filter(m => m.status === 1)
-    .map(m => ({ label: String(m.name) + ' · ' + String(m.code) + ' · #' + m.id, value: Number(m.id) }))
+    .map(m => ({ label: String(m.name) + ' · ' + String(m.code), value: Number(m.id) }))
 const columns: DataTableColumns<Row> = [
   { title: '策略版本', key: 'policy_version', width: 90 },
   { title: '计划日期', key: 'due_at', minWidth: 170 },
@@ -251,10 +251,10 @@ onMounted(init)
     :closable="false"
     :mask-closable="false"
     ><n-alert type="warning"
-      >操作对象：商户 {{ merchantId }} · 策略版本 {{ selected?.policy_version }} · 建议金额
+      >操作对象：{{ selected?.merchant_name || merchants.find(m=>Number(m.id)===merchantId)?.name || '商户名称暂不可用' }} · 策略版本 {{ selected?.policy_version }} · 建议金额
       {{ money(selected?.suggested_minor) }}。金额来自已保存快照，不允许在此修改。</n-alert
     >
-<div class="secondary-summary"><dl><dt>商户</dt><dd>{{ merchants.find(m=>Number(m.id)===merchantId)?.name || merchantId }}</dd><dt>计划日期</dt><dd>{{ selected?.due_at }}</dd><dt>建议金额</dt><dd>{{ money(selected?.suggested_minor) }}</dd><dt>策略版本</dt><dd>{{ selected?.policy_version }}</dd></dl></div><p>复核依据 / 驳回原因</p>
+<div class="secondary-summary"><dl><dt>商户</dt><dd>{{ selected?.merchant_name || merchants.find(m=>Number(m.id)===merchantId)?.name || '商户名称暂不可用' }}</dd><dt>计划日期</dt><dd>{{ selected?.due_at }}</dd><dt>建议金额</dt><dd>{{ money(selected?.suggested_minor) }}</dd><dt>策略版本</dt><dd>{{ selected?.policy_version }}</dd></dl></div><p>复核依据 / 驳回原因</p>
     <n-input
       v-model:value="reason"
       type="textarea"

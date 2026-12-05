@@ -81,7 +81,7 @@ onUnmounted(() => { disposed = true; generation++ })
           </section>
           <section class="refund-panel"><h3>上游退款结果</h3>
             <div class="provider-result" :class="{ success: ['SUCCESS','PROVIDER_SUCCESS'].includes(refund.status) }">
-              <strong>{{ ['SUCCESS','PROVIDER_SUCCESS'].includes(refund.status) ? 'SUCCESS' : refund.status === 'FAILED' ? 'FAILED' : '待确认' }}</strong>
+              <strong>{{ ['SUCCESS','PROVIDER_SUCCESS'].includes(refund.status) ? '上游退款成功' : refund.status === 'FAILED' ? '退款失败' : '待确认' }}</strong>
               <p>{{ ['SUCCESS','PROVIDER_SUCCESS'].includes(refund.status) ? '已记录上游退款成功事实' : '以服务端查单及最终退款状态为准' }}</p>
             </div>
           </section></aside>

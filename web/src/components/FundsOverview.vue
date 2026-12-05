@@ -37,7 +37,7 @@ async function load() {
   error.value = ''
   const mid = props.merchantId ?? merchant.value ?? 0
   if (!Number.isSafeInteger(mid) || mid < 0) {
-    error.value = '商户 ID 无效'
+    error.value = '请选择有效商户'
     return
   }
   loading.value = true

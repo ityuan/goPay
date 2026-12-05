@@ -14,6 +14,7 @@ import (
 
 	"github.com/ityuan/goPay/apps/rpc/merchant"
 	"github.com/ityuan/goPay/apps/rpc/trade"
+	"github.com/ityuan/goPay/pkg/dashboard"
 	"github.com/ityuan/goPay/pkg/presentation"
 	"github.com/ityuan/goPay/pkg/rpcwire"
 )
@@ -47,7 +48,7 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 			fail(w, e)
 			return
 		}
-		write(w, 200, out, "success")
+		write(w, 200, presentation.MerchantNames(ctx, out, g.Merchant), "success")
 		return
 	}
 	token, ok := strings.CutPrefix(header(r, "Authorization"), "Bearer ")
@@ -63,7 +64,7 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 			fail(w, e)
 			return
 		}
-		write(w, 200, out, "success")
+		write(w, 200, presentation.MerchantNames(ctx, out, g.Merchant), "success")
 		return
 	}
 	var who merchant.PortalIdentity
@@ -88,7 +89,7 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 			fail(w, e)
 			return
 		}
-		write(w, 200, out, "success")
+		write(w, 200, presentation.MerchantNames(ctx, out, g.Merchant), "success")
 		return
 	}
 	if action == "beneficiary.create" {
@@ -183,7 +184,7 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 			fail(w, e)
 			return
 		}
-		write(w, 200, out, "success")
+		write(w, 200, presentation.MerchantNames(ctx, out, g.Merchant), "success")
 		return
 	}
 	if action == "transfer.create" {
@@ -247,7 +248,7 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out = presentation.ChannelNames(ctx, out, g.Channel)
-		write(w, 200, out, "success")
+		write(w, 200, presentation.MerchantNames(ctx, out, g.Merchant), "success")
 		return
 	}
 	if action == "refund.create" {
@@ -283,7 +284,7 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 			fail(w, e)
 			return
 		}
-		write(w, 200, out, "success")
+		write(w, 200, presentation.MerchantNames(ctx, out, g.Merchant), "success")
 		return
 	}
 	if !who.Allows(portalScope(action)) {
@@ -309,7 +310,7 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 			fail(w, e)
 			return
 		}
-		write(w, 200, out, "success")
+		write(w, 200, presentation.MerchantNames(ctx, out, g.Merchant), "success")
 		return
 	}
 	if action == "collection-channels" {
@@ -329,7 +330,7 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 			fail(w, e)
 			return
 		}
-		write(w, 200, out, "success")
+		write(w, 200, presentation.MerchantNames(ctx, out, g.Merchant), "success")
 		return
 	}
 	// Only the fixed read-only allowlist can reach trade and ledger services.
@@ -344,6 +345,19 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 			write(w, 400, nil, "unsupported query field")
 			return
 		}
+	}
+	if route.service == "dashboard" {
+		raw, _ := json.Marshal(args)
+		var q dashboard.Query
+		_ = json.Unmarshal(raw, &q)
+		a := dashboard.Access{MerchantID: who.MerchantID, Orders: who.Allows("orders:read"), Refunds: who.Allows("refunds:read"), Notifications: who.Allows("notifications:read"), Transfers: who.Allows("transfers:read"), Funds: who.Allows("funds:read")}
+		result, e := dashboard.Load(ctx, q, a, dashboard.Clients{Trade: g.Trade, Ledger: g.Ledger, Channel: g.Channel, Merchant: g.Merchant})
+		if e != nil {
+			fail(w, e)
+			return
+		}
+		write(w, 200, result, "success")
+		return
 	}
 	mid, _ := json.Marshal(who.MerchantID)
 	args["merchant_id"] = mid
@@ -360,5 +374,5 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out = presentation.ChannelNames(ctx, out, g.Channel)
-	write(w, 200, out, "success")
+	write(w, 200, presentation.MerchantNames(ctx, out, g.Merchant), "success")
 }

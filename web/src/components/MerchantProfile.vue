@@ -14,6 +14,7 @@ import {
 } from 'naive-ui'
 import { api, has, type Identity } from '../api'
 import type { Row } from '../shared/operations'
+import { merchantWriteRecord } from '../shared/merchantDisplay'
 import MerchantPlanHistory from './MerchantPlanHistory.vue'
 const props = defineProps<{
   merchantId: number
@@ -55,7 +56,7 @@ async function save() {
   notice.value = ''
   try {
     const data = await api<Row>(prefix.value + 'save', {
-      ...form.value,
+      ...merchantWriteRecord(form.value),
       merchant_id: props.merchantId
     })
     if (id === generation) {
