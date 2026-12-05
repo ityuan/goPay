@@ -69,6 +69,7 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/030_transfer_execution_and_payment_scenes.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/031_system_config_storage.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/032_remove_payment_enabled.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/033_secondary_page_metadata.sql
           # Verify resumable migrations are safe to re-run.
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/008_ledger_identity_and_payout_reference.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/009_refund_idempotency.sql
@@ -95,6 +96,7 @@ jobs:
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/030_transfer_execution_and_payment_scenes.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/031_system_config_storage.sql
           docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/032_remove_payment_enabled.sql
+          docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pci-test-only < migrations/033_secondary_page_metadata.sql
       - name: Validate development launchers
         run: |
           bash -n dev.sh
@@ -161,7 +163,7 @@ jobs:
           compose gopay-clean up -d --wait mysql
           run_migrator gopay-clean
           run_migrator gopay-clean
-          test "$(query gopay-clean "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "31"
+          test "$(query gopay-clean "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "32"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_reconciliation_case','ledger_reconciliation_case_event','ledger_reconciliation_case_approval','ledger_reconciliation_case_evidence')")" = "4"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='mpay_ledger' AND table_name='ledger_reconciliation_case' AND index_name='uk_recon_case_source'")" = "2"
           test "$(query gopay-clean "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mpay_ledger' AND table_name IN ('ledger_adjustment_request','ledger_adjustment_line','ledger_adjustment_approval','ledger_adjustment_event')")" = "4"
@@ -187,7 +189,7 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$legacy_output"
-          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "31"
+          test "$(query gopay-legacy "SELECT COUNT(*) FROM mpay_system.schema_migrations")" = "32"
 
           # A partially applied legacy schema must fail closed rather than
           # replaying non-idempotent DDL.

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RecordDetails from '../shared/RecordDetails.vue'
 import { useOperationMessages } from '../shared/operationMessages'
 import { computed, h, onMounted, onUnmounted, ref } from 'vue'
 import {
@@ -68,7 +69,7 @@ const channelOptions = computed(() =>
         c.plugin_code === (providerCode.value === 'alipay' ? 'alipay_api' : 'wechat_api')
     )
     .map(c => ({
-      label: String(c.channel_name) + ' · #' + String(c.channel_id),
+      label: String(c.channel_name),
       value: Number(c.channel_id)
     }))
 )
@@ -343,7 +344,7 @@ async function submit() {
       />
     </template>
   </section>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="!!detail && !action"
     preset="card"
     title="转账申请详情"
@@ -371,7 +372,7 @@ async function submit() {
         :autosize="{ minRows: 2, maxRows: 4 }"
       />
     </n-alert>
-    <pre v-if="detail" class="response-pre">{{ JSON.stringify(detail, null, 2) }}</pre>
+    <RecordDetails v-if="detail" :value="detail" title="转账信息与处理记录" />
     <template #footer
       ><n-space justify="end">
         <n-button
@@ -393,7 +394,7 @@ async function submit() {
       </n-space></template
     >
   </n-modal>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="!!action"
     preset="card"
     :title="
@@ -444,7 +445,7 @@ async function submit() {
       <n-input v-model:value="accountName" :disabled="busy" />
     </template>
     <template v-else-if="action === 'create'">
-      <p>商户唯一申请号</p>
+      <section class="secondary-section"><h3>转账信息</h3><p>商户唯一申请号</p>
       <n-input v-model:value="reference" :disabled="busy || !!submitted" />
       <p>收款账户</p>
       <n-select
@@ -454,7 +455,7 @@ async function submit() {
         placeholder="选择已登记账户"
       />
       <p>金额（元）</p>
-      <n-input v-model:value="amount" :disabled="busy || !!submitted" />
+      <n-input v-model:value="amount" :disabled="busy || !!submitted" placeholder="0.00"><template #suffix>元</template></n-input></section>
     </template>
     <p v-if="action !== 'beneficiary-create'">申请或审核原因</p>
     <n-input
@@ -464,10 +465,10 @@ async function submit() {
       :maxlength="256"
       :disabled="busy || !!submitted"
     />
-    <p>当前密码</p>
+    <section v-if="!admin" class="secondary-section"><h3>身份验证</h3><p>当前密码</p>
     <n-input v-model:value="password" type="password" :disabled="busy" />
     <p>MFA 验证码 / 恢复码（未启用可留空）</p>
-    <n-input v-model:value="factor" :disabled="busy" />
+    <n-input v-model:value="factor" :disabled="busy" /></section>
     <n-alert v-if="error" type="error">{{ error }}</n-alert>
     <template #footer
       ><n-space justify="end"

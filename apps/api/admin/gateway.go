@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ityuan/goPay/apps/rpc/system"
+	"github.com/ityuan/goPay/pkg/presentation"
 	"github.com/ityuan/goPay/pkg/rpcwire"
 	"github.com/ityuan/goPay/pkg/storageconfig"
 	"google.golang.org/grpc/codes"
@@ -51,6 +52,7 @@ var routes = map[string]Route{
 	"merchant.profile.save":                  {"merchant", "merchant:write", false},
 	"merchant.settlement-policy.get":         {"merchant", "ledger:account:read", false},
 	"merchant.settlement-policy.save":        {"merchant", "ledger:payout:prepare", true},
+	"merchant.create":                        {"merchant", "merchant:write", false},
 	"merchant.save":                          {"merchant", "merchant:write", false},
 	"credential.list":                        {"merchant", "merchant:credential:write", false},
 	"credential.create":                      {"merchant", "merchant:credential:write", false},
@@ -65,6 +67,7 @@ var routes = map[string]Route{
 	"route.preview":                          {"channel", "channel:read", false},
 	"group.save":                             {"channel", "channel:write", false},
 	"authorization.list":                     {"channel", "channel:read", false},
+	"authorization.allocate":                 {"channel", "channel:write", false},
 	"authorization.save":                     {"channel", "channel:write", false},
 	"paymentconfig.list":                     {"channel", "channel:read", false},
 	"paymentconfig.save":                     {"channel", "channel:write", false},
@@ -353,6 +356,20 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, 403, nil, "permission denied")
 		return
 	}
+	// Creating a merchant must not bypass the root-only settlement-policy editor.
+	if action == "merchant.create" && !identity.Root {
+		var q struct {
+			Cycle int `json:"settlement_cycle_days"`
+		}
+		if e = json.Unmarshal(body, &q); e != nil {
+			respond(w, 400, nil, "invalid request")
+			return
+		}
+		if q.Cycle != 0 {
+			respond(w, 403, nil, "settlement policy requires root administrator")
+			return
+		}
+	}
 	if action == "health.overview" {
 		respond(w, 200, g.healthOverview(ctx), "ok")
 		return
@@ -473,6 +490,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "config.storage.save" {
 		log.Printf("storage configuration saved actor_id=%d", identity.ID)
+	}
+	switch action {
+	case "channel.list", "group.list", "authorization.list", "channel.stats", "quota.get", "quota.reservations", "route.preview", "channel.connection-test", "channel.connection-preflight",
+		"payorder.list", "payorder.get", "payment-order.list", "payment-order.get", "refund.list", "refund.get", "exception.list", "exception.get", "transfer.list", "transfer.get",
+		"ledger.balance", "ledger.account.activity", "ledger.journal.list", "ledger.journal.detail", "ledger.settlement.list", "ledger.settlement.get", "ledger.reconcile.list", "ledger.reconcile.items", "ledger.reconcile.case.list":
+		out = presentation.ChannelNames(ctx, out, g.Clients["channel"])
 	}
 	respond(w, 200, out, "ok")
 }

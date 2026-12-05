@@ -22,7 +22,7 @@ const fields = computed(() => [
   ['支付单号', order.value.pay_no], ['商户订单号', order.value.merchant_order_no],
   ['业务单号', order.value.biz_no], ['渠道交易号', order.value.channel_trade_no],
   ['订单金额', money(order.value.amount)], ['手续费（订单费率）', order.value.fee_amount == null ? '待支付尝试确定' : money(order.value.fee_amount)],
-  ['支付渠道', order.value.channel_name || (order.value.channel_id ? '#' + order.value.channel_id : '待路由')],
+  ['支付渠道', order.value.channel_name || (order.value.channel_id ? '通道名称暂不可用' : '待路由')],
   ['支付方式', method(order.value.payment_method) + ' / ' + (order.value.payment_scene ?? '')],
   ['商户', order.value.merchant_name || '#' + order.value.merchant_id], ['商品说明', business.value.subject],
   ['创建时间', formatTime(order.value.created_at)], ['过期时间', formatTime(business.value.expires_at)]

@@ -7,6 +7,10 @@ import {
   NDataTable,
   NInput,
   NModal,
+  NSelect,
+  NDatePicker,
+  NForm,
+  NFormItem,
   NSpace,
   type DataTableColumns
 } from 'naive-ui'
@@ -15,8 +19,9 @@ import type { Row } from '../shared/operations'
 const feedback = useOperationMessages()
 const props = defineProps<{ identity: Identity }>()
 const rows = ref<Row[]>([]),
-  batch = ref(''),
-  due = ref(''),
+  batch = ref<string | null>(null),
+  candidates = ref<Row[]>([]),
+  due = ref<number | null>(null),
   reason = ref(''),
   show = ref(false),
   busy = ref(false),
@@ -37,23 +42,25 @@ async function load() {
     error.value = (e as Error).message
   }
 }
-function open() {
-  batch.value = ''
-  due.value = ''
+async function open() {
+  batch.value = null
+  due.value = Date.now()
   reason.value = ''
   pending.value = null
   error.value = ''
   show.value = true
+  candidates.value=[]
+  try {candidates.value=(await api<Row[]>('ledger.settlement.list',{state:'MATCHED'})).filter(r=>r.state==='MATCHED'&&r.total_lines>0&&r.total_lines===r.matched_lines)}catch(e){error.value=(e as Error).message}
 }
 async function create() {
   if (busy.value) return
   try {
     if (!pending.value) {
-      const d = new Date(due.value)
-      if (!batch.value.trim() || !reason.value.trim() || !Number.isFinite(d.getTime()))
+      const d = due.value === null ? new Date(NaN) : new Date(due.value)
+      if (!batch.value?.trim() || !reason.value.trim() || !Number.isFinite(d.getTime()))
         throw Error('请选择计划时间并输入批次及原因')
       pending.value = {
-        batch_no: batch.value.trim(),
+        batch_no: batch.value!.trim(),
         due_at: d.toISOString(),
         reason: reason.value.trim()
       }
@@ -86,24 +93,19 @@ onMounted(load)
       ></n-space
     ><n-data-table :columns="columns" :data="rows" :pagination="{ pageSize: 20 }" size="small" />
   </section>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="show"
     preset="card"
     title="确认清算任务"
     style="width: min(520px, 94vw)"
     :closable="false"
     :mask-closable="false"
-    ><p>已匹配的标准账单批次号</p>
-    <n-input v-model:value="batch" :disabled="busy || !!pending" />
-    <p>计划执行时间（本地时间）</p>
-    <input type="datetime-local" v-model="due" :disabled="busy || !!pending" />
-    <p>审批/确认依据及操作原因</p>
-    <n-input
-      v-model:value="reason"
-      type="textarea"
-      :maxlength="256"
-      :disabled="busy || !!pending"
-    /><n-alert v-if="error" type="error">{{ error }}</n-alert
+    ><n-form label-placement="top" :disabled="busy || !!pending">
+    <n-form-item label="已完整匹配的账单批次" required><n-select v-model:value="batch" :options="candidates.map(r=>({label:r.batch_no+' · '+String(r.statement_date).slice(0,10),value:r.batch_no}))" filterable placeholder="选择已匹配账单" /></n-form-item>
+    <n-form-item label="计划执行时间（本地时间）" required><n-date-picker v-model:value="due" type="datetime" clearable style="width:100%" /></n-form-item>
+    <n-form-item label="审批依据及操作原因" required><n-input v-model:value="reason" type="textarea" :maxlength="256" show-count /></n-form-item></n-form>
+    <div v-if="batch" class="secondary-context"><strong>{{ batch }}</strong><span>仅安排账单清算过账</span></div>
+    <n-alert v-if="error" type="error">{{ error }}</n-alert
     ><template #footer
       ><n-space justify="end"
         ><n-button :disabled="busy" @click="show = false">关闭</n-button

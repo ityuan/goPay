@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useOperationNotice } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { NAlert, NButton, NCard, NInput, NSpace, NTag } from 'naive-ui'
+import { NAlert, NButton, NCard, NInput, NModal, NSpace, NTag } from 'naive-ui'
 import { api, has, type Identity } from '../api'
 import { mutableConfigs } from '../pages'
 type Config = { key: string; group: string; value: unknown; version: number }
@@ -11,7 +11,9 @@ const rows = ref<Config[]>([]),
   loading = ref(false),
   busy = ref(false),
   error = ref(''),
-  notice = ref('')
+  notice = ref(''),
+  review = ref(false),
+  prepared = ref<{ key: string; value: unknown; version: number }[]>([])
 const writable = computed(() => has(props.identity, 'system:config:write'))
 const isEditable = (key: string) => mutableConfigs.includes(key)
 const changed = computed(() =>
@@ -54,25 +56,32 @@ async function load() {
     if (!disposed) loading.value = false
   }
 }
-async function save() {
+function requestSave() {
   if (busy.value || loading.value || !writable.value || !changed.value.length) return
   error.value = ''
-  notice.value = ''
-  let changes
   try {
-    changes = changed.value.map(r => ({
+    prepared.value = changed.value.map(r => ({
       key: r.key,
       value: JSON.parse(draft.value[r.key]),
       version: r.version
     }))
+    review.value = true
   } catch {
     error.value = '存在无效 JSON，请修正后保存'
-    return
   }
+}
+async function save() {
+  if (busy.value || loading.value || !writable.value || !changed.value.length) return
+  error.value = ''
+  notice.value = ''
+  if (!review.value || !prepared.value.length) return
+  const changes = prepared.value
   busy.value = true
   try {
     const result = await api<{ updated: number }>('config.update-batch', { changes })
     if (disposed) return
+    review.value = false
+    prepared.value = []
     busy.value = false
     await load()
     if (!disposed && !error.value) notice.value = '已保存 ' + result.updated + ' 项配置'
@@ -93,8 +102,7 @@ useOperationNotice(notice)
     <n-alert type="info" class="page-notice"
       >仅可修改服务端允许的配置；转账开关及业务时区保持只读。直接保存当前分类，无需发布。</n-alert
     >
-    <n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert
-    >
+    <n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert>
     <div class="config-table">
       <table class="preview-table">
         <thead>
@@ -115,7 +123,7 @@ useOperationNotice(notice)
                 v-model:value="draft[r.key]"
                 type="textarea"
                 :autosize="{ minRows: 1, maxRows: 5 }"
-                :disabled="busy || loading"
+                :disabled="busy || loading || review"
               />
               <pre v-else class="response-pre">{{ JSON.stringify(r.value, null, 2) }}</pre>
             </td>
@@ -137,11 +145,59 @@ useOperationNotice(notice)
         type="primary"
         :disabled="!changed.length || loading"
         :loading="busy"
-        @click="save"
+        @click="requestSave"
         >保存配置</n-button
       ></n-space
     >
   </n-card>
+  <n-modal
+    class="secondary-dialog"
+    :show="review"
+    preset="card"
+    title="系统配置保存确认"
+    style="width: min(720px, 94vw)"
+    :mask-closable="false"
+    :closable="false"
+  >
+    <n-alert type="warning"
+      >即将保存 {{ prepared.length }} 项配置。保存后按各服务读取时机生效，请核对变更内容。</n-alert
+    >
+    <section class="secondary-section">
+      <h3>变更配置清单</h3>
+      <div style="overflow: auto">
+        <table class="preview-table">
+          <thead>
+            <tr>
+              <th>配置项</th>
+              <th>当前值</th>
+              <th>变更后值</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in prepared" :key="r.key">
+              <td>{{ labels[r.key] ?? r.key }}</td>
+              <td>
+                <pre class="response-pre">{{
+                  JSON.stringify(rows.find(x => x.key === r.key)?.value, null, 2)
+                }}</pre>
+              </td>
+              <td>
+                <pre class="response-pre">{{ JSON.stringify(r.value, null, 2) }}</pre>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <p class="secondary-hint">版本冲突时请重新读取。</p>
+    <n-alert v-if="error" type="error">{{ error }}</n-alert>
+    <template #footer
+      ><n-space justify="end"
+        ><n-button :disabled="busy" @click="review = false">取消</n-button
+        ><n-button type="primary" :loading="busy" @click="save">确认保存</n-button></n-space
+      ></template
+    >
+  </n-modal>
 </template>
 <style scoped>
 .config-table {

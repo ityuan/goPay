@@ -216,7 +216,7 @@ useOperationNotice(notice)
         <dd>{{ identity.role }}</dd>
       </dl>
       <n-alert type="info"
-        >会话仅保存在内存中，2 小时到期；修改密码撤销旧会话。启用 MFA
+        >会话保存在当前浏览器标签页中，刷新后继续使用，2 小时到期；修改密码撤销旧会话。启用 MFA
         后，登录与敏感操作均要求新验证码或恢复码。</n-alert
       ><n-button type="primary" @click="start('password')">修改密码</n-button
       ><MerchantMFA :token="token" @reauth="emit('logout')" /></template
@@ -244,10 +244,10 @@ useOperationNotice(notice)
         size="small"
     /></template>
   </section>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="!!action"
     preset="card"
-    title="确认账户操作"
+    :title="action === 'credential.create' ? '新建 API Key' : action === 'credential.revoke' ? '停用 API Key' : action === 'user.save' ? '编辑子账户' : '账户安全验证'"
     style="width: min(520px, 94vw)"
     :closable="false"
     :mask-closable="false"
@@ -276,7 +276,7 @@ useOperationNotice(notice)
         label="新密码（至少 12 字节；编辑子账户可留空）"
         ><n-input v-model:value="newPassword" type="password" :disabled="busy" /></n-form-item
       ><template v-if="action === 'credential.create'"
-        ><n-form-item label="凭证名称"
+        ><div class="secondary-context"><strong>HMAC-SHA256</strong><span>商户 API 签名凭证</span></div><n-form-item label="Key 名称"
           ><n-input v-model:value="name" :maxlength="64" :disabled="busy" /></n-form-item
         ><n-form-item label="到期时间（本地时间，可选）"
           ><input v-model="expires" type="datetime-local" :disabled="busy" /></n-form-item
@@ -311,7 +311,7 @@ useOperationNotice(notice)
       ></template
     ></n-modal
   >
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="!!issued"
     preset="card"
     title="一次性 API 凭证"

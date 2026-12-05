@@ -10,7 +10,8 @@ import {
   NDescriptionsItem,
   NInput,
   NInputNumber,
-  NModal,
+  NDrawer,
+  NDrawerContent,
   NSelect,
   NStatistic,
   NGrid,
@@ -21,6 +22,7 @@ import {
   NFormItem,
   type DataTableColumns
 } from 'naive-ui'
+import { money } from '../shared/operations'
 import { api, has, uploadEvidence, downloadEvidence, type Identity } from '../api'
 const feedback = useOperationMessages()
 
@@ -29,6 +31,7 @@ type CaseRow = {
   run_no: string
   reconciliation_item_id: number
   channel_id: number
+  channel_name?: string
   statement_date: string
   event_type: string
   external_ref: string
@@ -102,6 +105,7 @@ const runNo = ref(''),
   resolutionType = ref('PROVIDER_CONFIRMED'),
   resolutionNote = ref('')
 const detailOpen = ref(false)
+const viewportWidth=()=>window.innerWidth
 const canCreate = computed(() => has(props.identity, 'ledger:reconcile:create'))
 const canManage = computed(() => has(props.identity, 'ledger:reconcile:manage'))
 const canApprove = computed(() => has(props.identity, 'ledger:reconcile:approve'))
@@ -364,15 +368,11 @@ onMounted(refresh)
         HMAC 签名的 Webhook 投递。
       </div></n-card
     >
-    <n-modal
-      v-model:show="detailOpen"
-      preset="card"
-      style="width: min(900px, 96vw)"
-      :title="selected ? '案件 · ' + selected.case_no : '案件详情'"
-      :mask-closable="false"
-    >
+    <n-drawer class="secondary-drawer" v-model:show="detailOpen" :width="Math.min(800,viewportWidth())" :mask-closable="!busy" :close-on-esc="!busy">
+      <n-drawer-content title="对账差异处理" :closable="!busy">
+      <n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert>
       <template v-if="selected">
-        <n-descriptions bordered :column="2" size="small">
+        <section class="secondary-section"><h3>差异信息</h3><n-descriptions :column="2" size="small" label-placement="left">
           <n-descriptions-item label="状态"
             ><n-tag :type="tagType(selected.status)">{{
               selected.status
@@ -383,7 +383,7 @@ onMounted(refresh)
           <n-descriptions-item label="来源明细">{{
             selected.reconciliation_item_id
           }}</n-descriptions-item>
-          <n-descriptions-item label="渠道">{{ selected.channel_id }}</n-descriptions-item>
+          <n-descriptions-item label="渠道">{{ selected.channel_name || '通道名称暂不可用' }}</n-descriptions-item>
           <n-descriptions-item label="账单日期">{{ selected.statement_date }}</n-descriptions-item>
           <n-descriptions-item label="支付单号">{{ selected.pay_no || '—' }}</n-descriptions-item>
           <n-descriptions-item label="外部引用">{{ selected.external_ref }}</n-descriptions-item>
@@ -393,7 +393,7 @@ onMounted(refresh)
           <n-descriptions-item label="实际金额（分）">{{
             selected.actual_amount
           }}</n-descriptions-item>
-        </n-descriptions>
+        </n-descriptions><div class="secondary-context" style="margin-top:16px"><span>平台 {{ money(selected.expected_amount) }}</span><span>上游 {{ money(selected.actual_amount) }}</span><strong>差额 {{ money(selected.expected_amount-selected.actual_amount) }}</strong></div></section><section class="secondary-section"><h3>处理操作</h3><p class="secondary-hint">核对原始账单及交易事实后提交独立审批，案件状态不直接改写资金账务。</p>
         <n-space
           v-if="canManage && ['OPEN', 'INVESTIGATING', 'REOPENED'].includes(selected.status)"
           style="margin-top: 16px"
@@ -474,9 +474,9 @@ onMounted(refresh)
             >重新打开</n-button
           >
         </n-space>
-        <h3>审计事件</h3>
+        </section><section class="secondary-section"><h3>审计事件</h3>
         <n-data-table :columns="eventColumns" :data="events" :pagination="{ pageSize: 6 }" />
-        <h3>案件凭证</h3>
+        </section><section class="secondary-section"><h3>案件凭证</h3>
         <input
           v-if="canEvidence && selected.status !== 'RESOLVED'"
           type="file"
@@ -488,9 +488,10 @@ onMounted(refresh)
         <div class="muted">
           文件存入受控私有目录；下载前重新计算 SHA-256 并与 Ledger 元数据比对。
         </div>
+        </section>
       </template>
-      <template #footer><n-button @click="detailOpen = false">关闭</n-button></template>
-    </n-modal>
+      <template #footer><n-button :disabled="busy" @click="detailOpen = false">关闭</n-button></template>
+    </n-drawer-content></n-drawer>
   </div>
 </template>
 <style scoped>

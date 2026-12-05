@@ -3,6 +3,7 @@ import { useOperationMessages, useOperationError } from '../shared/operationMess
 import { computed, h, onMounted, ref } from 'vue'
 import {
   NAlert,
+  NCheckbox,
   NButton,
   NCard,
   NDataTable,
@@ -25,6 +26,11 @@ import {
 } from 'naive-ui'
 import { api, has, type Identity } from '../api'
 import { pages, permissions, mutableConfigs, type Row, type Field } from '../pages'
+import PaymentMethodIcon from '../shared/PaymentMethodIcon.vue'
+import RecordDetails from '../shared/RecordDetails.vue'
+import ChannelAllocation from './ChannelAllocation.vue'
+import MerchantCreate from './MerchantCreate.vue'
+import PermissionEditor from '../shared/PermissionEditor.vue'
 import TradeLimitForm from './TradeLimitForm.vue'
 import ChannelStatsDrawer from './ChannelStatsDrawer.vue'
 import RoutePreview from './RoutePreview.vue'
@@ -45,7 +51,7 @@ const groupPreview = computed<Row[]>(() => {
   return sorted.map(m => ({
     ...m,
     channelName:
-      options.value.channels?.find(x => x.id === m.channel_id)?.name ?? '通道 ' + m.channel_id,
+      m.channel_name || options.value.channels?.find(x => x.id === m.channel_id)?.name || '通道名称暂不可用',
     share: total > 0 ? ((100 * Number(m.weight)) / total).toFixed(2) + '%' : '—'
   }))
 })
@@ -57,6 +63,7 @@ const merchantId = ref<number | null>(props.initialMerchantId ?? null),
   busy = ref(false),
   error = ref(''),
   formError = ref('')
+const newMerchant = ref(false), allocating = ref(false)
 const editing = ref(false),
   drawer = ref(false),
   detail = ref(false),
@@ -67,7 +74,7 @@ const editing = ref(false),
   issued = ref<Row>({}),
   quotaModal = ref(false),
   quota = ref<Row>({})
-const statsSelection = ref<{ channelId: number; merchantId: number } | null>(null)
+const statsSelection = ref<{ channelId: number; merchantId: number; channelName?: string } | null>(null)
 const form = ref<Row>({}),
   original = ref<Row>({}),
   formKey = ref(0),
@@ -156,6 +163,26 @@ const channelOpts = computed(() =>
     .filter(c => c.method_id === form.value.method_id)
     .map(c => ({ label: c.name, value: c.id }))
 )
+const memberSearch = ref('')
+const memberPool = computed(() => (options.value.channels ?? []).filter(c => c.method_id === form.value.method_id && (c.name + ' ' + c.code).toLowerCase().includes(memberSearch.value.toLowerCase())))
+function member(id: number) { return form.value.members?.find((m: Row) => m.channel_id === id) }
+function selectMember(id: number, selected: boolean) {
+  form.value.members ??= []
+  if (selected && !member(id)) form.value.members.push({ channel_id:id, weight:1, sort_order:form.value.members.length+1 })
+  if (!selected) { form.value.members=form.value.members.filter((m:Row)=>m.channel_id!==id); if(form.value.fixed_channel_id===id)form.value.fixed_channel_id=null }
+}
+async function removeAuthorization(row: Row) {
+  if (busy.value) return
+  busy.value=true
+  try {
+    await api('authorization.save', { ...row, merchant_id:merchantId.value, status:0 })
+    feedback.success('通道授权已停用')
+    confirmation.value=false
+    await refresh()
+  } catch (e) { feedback.error((e as Error).message) }
+  finally { busy.value=false }
+}
+
 const clone = (r: Row): Row => JSON.parse(JSON.stringify(r))
 function maskKey(value: unknown) {
   const s = String(value ?? '')
@@ -172,6 +199,8 @@ function showDetail(row: Row) {
 }
 function edit(row?: Row) {
   if (busy.value) return
+  if (props.pageKey === 'authorizations' && !row) { allocating.value = true; return }
+  if (props.pageKey === 'merchants' && !row) { newMerchant.value = true; return }
   if (props.pageKey === 'merchants' && row?.id) {
     emit('navigate', 'merchant-edit-' + row.id)
     return
@@ -183,9 +212,16 @@ function edit(row?: Row) {
   original.value = clone(row ?? {})
   form.value = clone(row ?? page.value.defaults)
   if (page.value.scoped) form.value.merchant_id = merchantId.value
+  if (props.pageKey === 'paymentconfigs' && !row && merchantId.value) {
+    const selectedMerchant = merchantId.value
+    api<Row>('merchant.profile.get',{merchant_id:selectedMerchant}).then(profile => {
+      if(form.value.merchant_id===selectedMerchant && !form.value.method_id)form.value.fee_bp=profile.default_fee_bp ?? 60
+    }).catch(()=>{})
+  }
   if (props.pageKey === 'admins') form.value.password = ''
   if (props.pageKey === 'configs') configText.value = JSON.stringify(row?.value, null, 2)
   formError.value = ''
+  memberSearch.value = ''
   replaceConfig.value = false
   pluginConfig.value = {}
   limitValue.value = null
@@ -199,14 +235,6 @@ function closeEdit() {
   pluginConfig.value = {}
   form.value = {}
   original.value = {}
-}
-function addMember() {
-  form.value.members ??= []
-  form.value.members.push({
-    channel_id: null,
-    weight: 1,
-    sort_order: form.value.members.length + 1
-  })
 }
 function payload(): Row {
   if (props.pageKey === 'configs') {
@@ -317,7 +345,25 @@ const canEditRow = (r: Row) =>
   !!page.value.save &&
   !r.root &&
   (props.pageKey !== 'configs' || mutableConfigs.includes(r.key))
+function referenceName(row: Row, key: string): string {
+  if (key === 'channel_id') return row.channel_name || options.value.channels?.find(c=>String(c.id)===String(row.channel_id))?.name || '通道名称暂不可用'
+  const method = key === 'method_id'
+  const supplied = row[method ? 'method_name' : 'group_name']
+  if (typeof supplied === 'string' && supplied.trim()) return supplied
+  const value = row[key]
+  if (value == null || value === '') return '—'
+  const match = options.value[method ? 'methods' : 'groups']?.find(item => String(item.id) === String(value))
+  return match?.name || (method ? '支付方式名称暂不可用' : '通道组名称暂不可用')
+}
+const readableDetail = computed(() => {
+  const row = { ...detailRow.value }
+  if ('method_id' in row) { row.method_name = referenceName(row, 'method_id'); delete row.method_id }
+  if ('channel_id' in row) { row.channel_name = referenceName(row, 'channel_id'); delete row.channel_id }
+  if ('group_id' in row) { row.group_name = referenceName(row, 'group_id'); delete row.group_id }
+  return row
+})
 function cell(r: Row, k: string) {
+  if (k === 'method_id' || k === 'group_id' || k === 'channel_id') return referenceName(r, k)
   if (k === 'api_key') return maskKey(r[k])
   if (k === 'status')
     return typeof r[k] === 'string'
@@ -339,6 +385,7 @@ function cell(r: Row, k: string) {
       : h(NTag, { type: r[k] === 1 ? 'success' : 'default', size: 'small' }, () =>
           r[k] === 1 ? '启用' : '停用'
         )
+  if(props.pageKey==='methods' && k==='name')return h(NSpace,{align:'center',size:8},()=>[h(PaymentMethodIcon,{code:r.icon_code}),String(r.name)])
   if (k === 'implemented')
     return h(NTag, { type: r[k] ? 'success' : 'warning', size: 'small' }, () =>
       r[k] ? '可用' : '待开发'
@@ -394,13 +441,15 @@ const columns = computed<DataTableColumns<Row>>(() => [
                     const id = Number(r.channel_id ?? r.id),
                       mid = props.pageKey === 'authorizations' ? Number(merchantId.value) : 0
                     if (id > 0 && (props.pageKey !== 'authorizations' || mid > 0))
-                      statsSelection.value = { channelId: id, merchantId: mid }
+                      statsSelection.value = { channelId: id, merchantId: mid, channelName:r.channel_name || r.name }
                   }
                 },
                 () => '统计'
               )
             ]
           : []),
+        ...(props.pageKey === 'authorizations' && r.status === 1 && canWrite.value
+          ? [h(NButton, {text:true,type:'error',size:'small',onClick:()=>confirm('确认移除当前商户的通道授权？新支付将不再使用此通道，历史订单继续处理。',()=>removeAuthorization(r))},()=> '移除授权')] : []),
         ...(props.pageKey === 'credentials' && r.status === 1 && canWrite.value
           ? [
               h(
@@ -455,7 +504,7 @@ useOperationError(error)
         type="primary"
         :disabled="page.scoped && !merchantId"
         @click="edit()"
-        >新增</n-button
+        >{{ pageKey === 'authorizations' ? '分配通道' : '新增' }}</n-button
       >
       <n-button
         v-if="pageKey === 'credentials' && canWrite"
@@ -477,8 +526,10 @@ useOperationError(error)
       >当前列表最多加载 500 条；搜索和分页为本地操作。</n-text
     >
   </n-card>
+  <ChannelAllocation v-if="allocating && merchantId" :merchant-id="merchantId" :channels="options.channels ?? []" :grants="rows" :merchant-name="options.merchants?.find(m=>m.id===merchantId)?.name" @close="allocating=false" @changed="refresh" />
+  <MerchantCreate :can-settle="identity.root" v-if="newMerchant" v-model:show="newMerchant" @created="refresh" />
   <!-- Reuse one editor body through the dedicated drawer/modal below. -->
-  <n-modal
+  <n-modal class="secondary-dialog"
     v-model:show="editing"
     preset="card"
     :title="isEdit ? '编辑 · ' + page.title : '新增 · ' + page.title"
@@ -487,7 +538,7 @@ useOperationError(error)
     @after-leave="closeEdit"
   >
     <n-alert v-if="formError" type="error">{{ formError }}</n-alert>
-    <n-form label-placement="top">
+    <n-form label-placement="top" :disabled="busy" :class="{ 'secondary-grid': pageKey === 'admins' }">
       <n-form-item v-if="pageKey === 'configs'" label="配置值（JSON）"
         ><n-input v-model:value="configText" type="textarea"
       /></n-form-item>
@@ -497,6 +548,7 @@ useOperationError(error)
           :value="form[f.key] === 1"
           @update:value="v => (form[f.key] = v ? 1 : 0)"
         />
+        <n-space v-else-if="f.key === 'icon_code'"><n-button v-for="opt in f.options" :key="opt.value" :type="form.icon_code===opt.value?'primary':'default'" :secondary="form.icon_code===opt.value" :aria-pressed="form.icon_code===opt.value" :title="opt.label" @click="form.icon_code=opt.value"><PaymentMethodIcon :code="String(opt.value)" /></n-button></n-space>
         <n-select
           v-else-if="f.type === 'select' || f.type === 'multi'"
           v-model:value="form[f.key]"
@@ -516,11 +568,11 @@ useOperationError(error)
         <n-input
           v-else
           v-model:value="form[f.key]"
-          :type="f.type === 'password' ? 'password' : 'text'"
+          :type="f.type === 'password' ? 'password' : f.type === 'textarea' ? 'textarea' : 'text'"
           :disabled="fieldDisabled(f)"
         />
       </n-form-item>
-    </n-form>
+    </n-form><p v-if="pageKey==='admins'" class="secondary-hint">MFA 由管理员登录后自主绑定；创建账号不会自动生成认证器密钥。</p>
     <template #footer
       ><n-space justify="end"
         ><n-button :disabled="busy" @click="closeEdit">取消</n-button
@@ -528,7 +580,7 @@ useOperationError(error)
       ></template
     >
   </n-modal>
-  <n-drawer
+  <n-drawer class="secondary-drawer"
     v-model:show="drawer"
     :width="Math.min(780, viewportWidth())"
     :mask-closable="false"
@@ -536,15 +588,22 @@ useOperationError(error)
   >
     <n-drawer-content :title="(isEdit ? '编辑' : '新增') + ' · ' + page.title" closable>
       <n-alert v-if="formError" type="error">{{ formError }}</n-alert>
+      <div class="secondary-context" v-if="pageKey === 'authorizations'">
+        <strong>当前商户：{{ options.merchants?.find(m => m.id === merchantId)?.name || '#' + merchantId }}</strong>
+        <span>仅修改当前商户的通道授权与交易限制</span>
+      </div>
       <n-tabs type="line" animated>
         <n-tab-pane name="base" tab="基本信息" display-directive="show">
-          <n-form label-placement="top">
+          <n-form label-placement="top" :disabled="busy">
             <n-form-item v-for="f in page.fields" :key="f.key" :label="f.label">
               <n-switch
                 v-if="f.type === 'status'"
                 :value="form[f.key] === 1"
                 @update:value="v => (form[f.key] = v ? 1 : 0)"
               />
+              <PermissionEditor v-else-if="f.key === 'permissions'" :value="form.permissions" :permissions="permissions" :disabled="busy" @update:value="v => form.permissions = v" />
+              <n-input-number v-else-if="f.type === 'number'" v-model:value="form[f.key]" :min="f.min" :max="f.max" :precision="0" style="width:100%" />
+              <div v-else-if="f.key==='strategy'" class="routing-options"><button v-for="opt in f.options" :key="opt.value" type="button" :class="{selected:form.strategy===opt.value}" :aria-pressed="form.strategy===opt.value" :disabled="busy" @click="form.strategy=opt.value"><strong>{{ opt.label }}</strong><span>{{ opt.value==='FIXED'?'始终使用指定通道':opt.value==='ROUND_ROBIN'?'按成员顺序循环选择':'按成员相对权重分配' }}</span></button></div>
               <n-select
                 v-else-if="f.type === 'select'"
                 v-model:value="form[f.key]"
@@ -552,7 +611,7 @@ useOperationError(error)
                 :disabled="fieldDisabled(f)"
                 filterable
               />
-              <n-input v-else v-model:value="form[f.key]" :disabled="fieldDisabled(f)" />
+              <n-input v-else v-model:value="form[f.key]" :type="f.type === 'textarea' ? 'textarea' : f.type === 'password' ? 'password' : 'text'" :disabled="fieldDisabled(f)" />
             </n-form-item>
           </n-form>
         </n-tab-pane>
@@ -592,35 +651,19 @@ useOperationError(error)
           <n-alert type="info" style="margin-bottom: 16px">
             分组至少需要一个通道成员，停用状态也需配置。成员必须属于所选支付方式；权重随机按成员权重分配。
           </n-alert>
-          <n-space
-            v-for="(m, i) in form.members ?? []"
-            :key="i"
-            align="center"
-            style="margin-bottom: 12px"
-          >
-            <n-select
-              v-model:value="m.channel_id"
-              :options="channelOpts"
-              placeholder="选择通道"
-              style="width: 220px"
-            />
-            <n-input-number
-              v-model:value="m.weight"
-              :min="1"
-              :max="1000000"
-              :precision="0"
-              placeholder="权重"
-              style="width: 105px"
-            />
-            <n-input-number
-              v-model:value="m.sort_order"
-              :precision="0"
-              placeholder="排序"
-              style="width: 105px"
-            />
-            <n-button quaternary type="error" @click="form.members.splice(i, 1)">移除</n-button>
-          </n-space>
-          <n-button dashed @click="addMember">添加通道</n-button>
+          <div class="secondary-context"><strong>{{ form.name || '新建通道组' }}</strong><span>已选择 {{ form.members?.length ?? 0 }} 个通道</span></div>
+          <n-input v-model:value="memberSearch" clearable placeholder="搜索通道编号 / 名称" style="margin-bottom:14px" />
+          <div class="preview-table-wrap"><table class="preview-table"><thead><tr><th>选择</th><th>通道</th><th>状态</th><th>权重</th><th>排序</th></tr></thead><tbody>
+            <tr v-for="channel in memberPool" :key="channel.id">
+              <td><n-checkbox :checked="!!member(channel.id)" @update:checked="v => selectMember(channel.id,v)" :aria-label="'选择' + channel.name" /></td>
+              <td>{{ channel.name }}<br><small class="muted">{{ channel.code }}</small></td>
+              <td><n-tag :type="channel.status === 1 ? 'success' : 'default'" size="small">{{ channel.status === 1 ? '启用' : '停用' }}</n-tag></td>
+              <td><n-input-number v-if="member(channel.id)" v-model:value="member(channel.id).weight" :min="1" :max="1000000" :precision="0" style="width:100px" /></td>
+              <td><n-input-number v-if="member(channel.id)" v-model:value="member(channel.id).sort_order" :precision="0" style="width:90px" /></td>
+            </tr>
+          </tbody></table></div>
+          <n-empty v-if="!memberPool.length" description="当前支付方式下没有匹配的通道" />
+          <p class="secondary-hint">停用通道可保留在组中，运行时会被路由过滤。权重为相对值，不要求合计 100。</p>
           <n-form-item
             v-if="form.strategy === 'FIXED'"
             label="指定固定通道"
@@ -647,7 +690,7 @@ useOperationError(error)
       >
     </n-drawer-content>
   </n-drawer>
-  <n-drawer v-model:show="detail" :width="Math.min(600, viewportWidth())"
+  <n-drawer class="secondary-drawer" v-model:show="detail" :width="Math.min(pageKey === 'plugins' ? 1040 : 800, viewportWidth())"
     ><n-drawer-content
       :title="pageKey === 'groups' ? '通道组配置预览' : page.title + ' · 详情'"
       closable
@@ -658,7 +701,9 @@ useOperationError(error)
             ><dt>{{ col.label }}</dt>
             <dd>
               {{
-                col.key === 'status'
+                ['method_id','group_id','channel_id'].includes(col.key)
+                  ? referenceName(detailRow, col.key)
+                  : col.key === 'status'
                   ? detailRow[col.key] === 1
                     ? '启用'
                     : '停用'
@@ -711,7 +756,7 @@ useOperationError(error)
           " /></template
       ><template v-else
         ><template v-if="pageKey === 'plugins'"
-          ><section class="detail-summary">
+          ><div class="secondary-grid"><section class="detail-summary">
             <h3>编译内置 Schema</h3>
             <div class="preview-table-wrap">
               <table class="preview-table">
@@ -749,18 +794,15 @@ useOperationError(error)
                   disabled /></n-form-item
             ></n-form>
           </section>
-          <PluginConnection
+          </div><PluginConnection
             v-if="detail && has(identity, 'channel:write')"
             :plugin-code="detailRow.code"
         /></template>
-        <h3 v-else>服务端返回字段</h3>
-        <pre v-if="pageKey !== 'plugins'" class="detail">{{
-          JSON.stringify(detailRow, null, 2)
-        }}</pre>
+<RecordDetails v-if="pageKey !== 'plugins'" :value="readableDetail" title="详细资料" />
       </template></n-drawer-content
     ></n-drawer
   >
-  <n-modal
+  <n-modal class="secondary-dialog"
     v-model:show="confirmation"
     preset="card"
     title="操作确认"
@@ -793,7 +835,7 @@ useOperationError(error)
       ></template
     >
   </n-modal>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="secretModal"
     preset="card"
     title="API 凭证已生成"
@@ -813,10 +855,11 @@ useOperationError(error)
   <ChannelStatsDrawer
     v-if="statsSelection"
     :channel-id="statsSelection.channelId"
+    :channel-name="statsSelection.channelName"
     :merchant-id="statsSelection.merchantId"
     @close="statsSelection = null"
   />
-  <n-modal
+  <n-modal class="secondary-dialog"
     v-model:show="quotaModal"
     preset="card"
     title="实时双层日额度"
@@ -841,6 +884,8 @@ useOperationError(error)
   </n-modal>
 </template>
 <style scoped>
+.routing-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%}.routing-options button{border:1px solid #dce5df;border-radius:6px;padding:14px;text-align:left;background:white;cursor:pointer;color:#243d2e;font:inherit}.routing-options button.selected{border-color:#079447;background:#eff9f3}.routing-options button span{display:block;font-size:12px;color:#6c7a70;margin-top:8px;line-height:1.5}.routing-options button:focus-visible{outline:2px solid #079447;outline-offset:2px}@media(max-width:600px){.routing-options{grid-template-columns:1fr}}
+
 .muted {
   color: #71817a;
 }

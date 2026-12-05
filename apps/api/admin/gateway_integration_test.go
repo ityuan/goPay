@@ -145,10 +145,19 @@ func TestAdminRPCMySQL(t *testing.T) {
 	}
 	call("", "merchant.list", struct{}{}, 401)
 	token := login("ci_root", "ci-only-password-123")
-	roleID := getID(call(token, "role.save", map[string]any{"name": "CI read-only", "permissions": []string{"merchant:read"}}, 200))
-	call(token, "admin.save", map[string]any{"id": 0, "username": "ci_reader", "password": "reader-test-password", "role_id": roleID, "status": 1}, 200)
+	roleID := getID(call(token, "role.save", map[string]any{"name": "CI read-only", "description": "Operational read-only role", "permissions": []string{"merchant:read"}}, 200))
+	call(token, "admin.save", map[string]any{"id": 0, "username": "ci_reader", "password": "reader-test-password", "role_id": roleID, "status": 1, "display_name": "CI operator", "phone": "+86 13800000000", "email": "reader@example.com"}, 200)
+	var displayName, adminEmail, roleDescription string
+	if e = sysDB.QueryRow("SELECT display_name,email FROM sys_admin WHERE username='ci_reader'").Scan(&displayName, &adminEmail); e != nil || displayName != "CI operator" || adminEmail != "reader@example.com" {
+		t.Fatal("admin metadata not persisted", e)
+	}
+	if e = sysDB.QueryRow("SELECT description FROM sys_role WHERE id=?", roleID).Scan(&roleDescription); e != nil || roleDescription != "Operational read-only role" {
+		t.Fatal("role description not persisted", e)
+	}
+	call(token, "admin.save", map[string]any{"username": "ci_invalid_email", "password": "reader-test-password", "role_id": roleID, "status": 1, "email": "invalid"}, 400)
 	reader := login("ci_reader", "reader-test-password")
 	call(reader, "merchant.list", struct{}{}, 200)
+	call(token, "channel.names", map[string]any{"ids": []uint64{1}}, 404)
 	call(reader, "merchant.save", map[string]any{}, 403)
 	call(reader, "role.save", map[string]any{}, 403)
 	mid := getID(call(token, "merchant.save", map[string]any{"id": 0, "code": "CI_MERCHANT", "name": "CI merchant", "status": 1}, 200))
@@ -160,6 +169,38 @@ func TestAdminRPCMySQL(t *testing.T) {
 	call(token, "merchant.settlement-policy.save", map[string]any{"merchant_id": mid, "settlement_cycle_days": 7, "minimum_payout_minor": 100, "version": 0}, 200)
 	call(token, "merchant.settlement-policy.save", map[string]any{"merchant_id": mid, "settlement_cycle_days": 7, "minimum_payout_minor": 100, "version": 0}, 409)
 	call(reader, "merchant.settlement-policy.get", map[string]any{"merchant_id": mid}, 403)
+	// New secondary editors must persist metadata and keep atomic creation / permission checks.
+	newMerchant := map[string]any{"code": "CI_SECONDARY", "name": "Secondary merchant", "contact_name": "Operations", "contact_phone": "+86 13800000000", "contact_email": "ops@example.com", "settlement_cycle_days": 3, "default_fee_bp": 75, "status": 0}
+	call(reader, "merchant.create", newMerchant, 403)
+	writerRole := getID(call(token, "role.save", map[string]any{"name": "CI merchant writer", "permissions": []string{"merchant:write"}}, 200))
+	call(token, "admin.save", map[string]any{"username": "ci_writer", "password": "writer-test-password", "role_id": writerRole, "status": 1}, 200)
+	writer := login("ci_writer", "writer-test-password")
+	call(writer, "merchant.create", newMerchant, 403)
+	writerMerchant := map[string]any{"code": "CI_BASIC_WRITER", "name": "Basic merchant", "default_fee_bp": 60, "status": 0}
+	writerMid := getID(call(writer, "merchant.create", writerMerchant, 200))
+	var writerPolicyCount int
+	if e = merDB.QueryRow("SELECT COUNT(*) FROM merchant_settlement_policy WHERE merchant_id=?", writerMid).Scan(&writerPolicyCount); e != nil || writerPolicyCount != 0 {
+		t.Fatal("merchant writer created financial policy without root", e)
+	}
+	created := getID(call(token, "merchant.create", newMerchant, 200))
+	call(token, "merchant.create", newMerchant, 409)
+	var fee, cycle int
+	if e = merDB.QueryRow("SELECT p.default_fee_bp,s.settlement_cycle_days FROM merchant_profile p JOIN merchant_settlement_policy s USING(merchant_id) WHERE p.merchant_id=?", created).Scan(&fee, &cycle); e != nil || fee != 75 || cycle != 3 {
+		t.Fatal("merchant metadata / policy not created atomically", e)
+	}
+	newMerchant["code"] = "CI_INVALID_SECONDARY"
+	newMerchant["contact_email"] = "invalid"
+	call(token, "merchant.create", newMerchant, 400)
+	var invalidCount int
+	if e = merDB.QueryRow("SELECT COUNT(*) FROM merchant WHERE merchant_code='CI_INVALID_SECONDARY'").Scan(&invalidCount); e != nil || invalidCount != 0 {
+		t.Fatal("invalid create left merchant behind", e)
+	}
+	call(token, "merchant.profile.save", map[string]any{"merchant_id": created, "version": 1, "industry": "Software", "merchant_type": "Platform", "default_fee_bp": 80}, 200)
+	var industry string
+	if e = merDB.QueryRow("SELECT industry,default_fee_bp FROM merchant_profile WHERE merchant_id=?", created).Scan(&industry, &fee); e != nil || industry != "Software" || fee != 80 {
+		t.Fatal("profile metadata not persisted", e)
+	}
+	call(token, "merchant.profile.save", map[string]any{"merchant_id": created, "version": 1, "default_fee_bp": 80}, 409)
 	raw := call(token, "credential.create", map[string]any{"merchant_id": mid}, 200)
 	var credential struct {
 		ID     uint64 `json:"id"`
@@ -178,13 +219,97 @@ func TestAdminRPCMySQL(t *testing.T) {
 		t.Fatal("secret leaked on list")
 	}
 	call(token, "credential.revoke", map[string]any{"merchant_id": mid, "id": credential.ID}, 200)
-	methodID := getID(call(token, "method.save", map[string]any{"id": 0, "code": "alipay", "name": "支付宝", "status": 1}, 200))
+	methodID := getID(call(token, "method.save", map[string]any{"id": 0, "code": "alipay", "name": "支付宝", "status": 1, "icon_code": "alipay", "sort_order": 10}, 200))
+	call(token, "method.save", map[string]any{"code": "invalid_icon", "name": "Invalid", "status": 1, "icon_code": "<script>", "sort_order": 10}, 400)
+	var icon string
+	var order int
+	if e = chDB.QueryRow("SELECT icon_code,sort_order FROM payment_method WHERE id=?", methodID).Scan(&icon, &order); e != nil || icon != "alipay" || order != 10 {
+		t.Fatal("method metadata not saved", e)
+	}
 	limit := map[string]any{"daily_limit": map[string]any{"enabled": true, "max_amount": 10000}}
 	chID := getID(call(token, "channel.save", map[string]any{"id": 0, "code": "CI_CH", "name": "CI channel", "method_id": methodID, "plugin_code": "alipay_api", "status": 0, "trade_limit": limit, "version": 0}, 200))
 	call(token, "channel.save", map[string]any{"id": chID, "code": "CI_CH", "name": "CI channel", "method_id": methodID, "plugin_code": "alipay_api", "status": 1, "trade_limit": limit, "version": 999}, 409)
 	call(token, "authorization.save", map[string]any{"merchant_id": mid, "channel_id": chID, "status": 1, "version": 0, "trade_limit": map[string]any{"daily_limit": map[string]any{"enabled": true, "max_amount": 3000}}}, 200)
-	groupID := getID(call(token, "group.save", map[string]any{"id": 0, "name": "CI group", "method_id": methodID, "strategy": "FIXED", "fixed_channel_id": chID, "status": 1, "members": []map[string]any{{"channel_id": chID, "weight": 1, "sort_order": 1}}}, 200))
+	groupID := getID(call(token, "group.save", map[string]any{"id": 0, "name": "CI group", "remark": "Relative weight routing", "method_id": methodID, "strategy": "FIXED", "fixed_channel_id": chID, "status": 1, "members": []map[string]any{{"channel_id": chID, "weight": 1, "sort_order": 1}}}, 200))
+	var groupRemark string
+	if e = chDB.QueryRow("SELECT remark FROM channel_group WHERE id=?", groupID).Scan(&groupRemark); e != nil || groupRemark != "Relative weight routing" {
+		t.Fatal("group remark not persisted", e)
+	}
+	// Allocation is all-or-nothing and never resets an existing grant's custom limits.
+	allocationChannel := getID(call(token, "channel.save", map[string]any{"code": "CI_ALLOCATE", "name": "Allocation channel", "method_id": methodID, "plugin_code": "alipay_api", "status": 1, "trade_limit": map[string]any{}}, 200))
+	allocation := map[string]any{"merchant_id": created, "channel_ids": []uint64{allocationChannel, chID}}
+	call(reader, "authorization.allocate", allocation, 403)
+	call(token, "authorization.allocate", allocation, 400) // chID is disabled.
+	allocation["channel_ids"] = []uint64{allocationChannel, 999999999}
+	call(token, "authorization.allocate", allocation, 404) // insertion before a later invalid channel must roll back.
+	var grantCount int
+	if e = chDB.QueryRow("SELECT COUNT(*) FROM merchant_payment_channel WHERE merchant_id=?", created).Scan(&grantCount); e != nil || grantCount != 0 {
+		t.Fatalf("allocation partially committed: merchant=%d original=%d channel=%d count=%d error=%v", created, mid, allocationChannel, grantCount, e)
+	}
+	allocation["channel_ids"] = []uint64{allocationChannel}
+	call(token, "authorization.allocate", allocation, 200)
+	call(token, "authorization.save", map[string]any{"merchant_id": created, "channel_id": allocationChannel, "status": 0, "version": 1, "trade_limit": map[string]any{"daily_limit": map[string]any{"enabled": true, "max_amount": 1234}}}, 200)
+	call(token, "authorization.allocate", allocation, 200) // retries don't re-enable or replace existing grants.
+	var grantStatus, grantVersion, grantLimit int
+	if e = chDB.QueryRow("SELECT status,config_version,JSON_EXTRACT(trade_limit,'$.daily_limit.max_amount') FROM merchant_payment_channel WHERE merchant_id=? AND channel_id=?", created, allocationChannel).Scan(&grantStatus, &grantVersion, &grantLimit); e != nil || grantStatus != 0 || grantVersion != 2 || grantLimit != 1234 {
+		t.Fatal("allocation overwrote existing grant", e)
+	}
 	call(token, "paymentconfig.save", map[string]any{"merchant_id": mid, "method_id": methodID, "group_id": groupID, "fee_bp": 60, "status": 1}, 200)
+	for _, check := range []struct {
+		action    string
+		id        uint64
+		groupName string
+	}{
+		{"channel.list", chID, ""}, {"group.list", groupID, ""}, {"paymentconfig.list", methodID, "CI group"},
+	} {
+		var records []struct {
+			ID         uint64 `json:"id"`
+			MethodID   uint64 `json:"method_id"`
+			MethodName string `json:"method_name"`
+			GroupName  string `json:"group_name"`
+		}
+		if e = json.Unmarshal(call(token, check.action, map[string]any{"merchant_id": mid}, 200), &records); e != nil {
+			t.Fatal(e)
+		}
+		found := false
+		for _, record := range records {
+			id := record.ID
+			if check.action == "paymentconfig.list" {
+				id = record.MethodID
+			}
+			if id != check.id {
+				continue
+			}
+			found = true
+			if record.MethodName != "支付宝" || record.GroupName != check.groupName {
+				t.Fatalf("%s: association names missing or incorrect: %+v", check.action, record)
+			}
+		}
+		if !found {
+			t.Fatalf("%s: expected record not found", check.action)
+		}
+	}
+
+	var channelGrants []struct {
+		ChannelName string `json:"channel_name"`
+	}
+	if e = json.Unmarshal(call(token, "authorization.list", map[string]any{"merchant_id": mid}, 200), &channelGrants); e != nil || len(channelGrants) != 1 || channelGrants[0].ChannelName != "CI channel" {
+		t.Fatalf("authorized channel names unavailable: %+v, %v", channelGrants, e)
+	}
+	var namedGroups []struct {
+		ID      uint64 `json:"id"`
+		Members []struct {
+			ChannelName string `json:"channel_name"`
+		} `json:"members"`
+	}
+	if e = json.Unmarshal(call(token, "group.list", struct{}{}, 200), &namedGroups); e != nil {
+		t.Fatal(e)
+	}
+	for _, group := range namedGroups {
+		if group.ID == groupID && (len(group.Members) != 1 || group.Members[0].ChannelName != "CI channel") {
+			t.Fatal("group member names missing")
+		}
+	}
 	var quota struct {
 		Platform struct {
 			Remaining *int64 `json:"remaining"`

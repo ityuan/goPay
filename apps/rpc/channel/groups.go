@@ -14,22 +14,25 @@ import (
 )
 
 type Member struct {
-	ChannelID uint64 `json:"channel_id"`
-	Weight    int    `json:"weight"`
-	SortOrder int    `json:"sort_order"`
+	ChannelName string `json:"channel_name,omitempty"`
+	ChannelID   uint64 `json:"channel_id"`
+	Weight      int    `json:"weight"`
+	SortOrder   int    `json:"sort_order"`
 }
 type Group struct {
-	ID       uint64   `json:"id"`
-	Name     string   `json:"name"`
-	MethodID uint64   `json:"method_id"`
-	Strategy string   `json:"strategy"`
-	FixedID  *uint64  `json:"fixed_channel_id"`
-	Status   int      `json:"status"`
-	Members  []Member `json:"members"`
+	MethodName string   `json:"method_name"`
+	Remark     string   `json:"remark"`
+	ID         uint64   `json:"id"`
+	Name       string   `json:"name"`
+	MethodID   uint64   `json:"method_id"`
+	Strategy   string   `json:"strategy"`
+	FixedID    *uint64  `json:"fixed_channel_id"`
+	Status     int      `json:"status"`
+	Members    []Member `json:"members"`
 }
 
 func (s Service) groups(ctx context.Context) (any, error) {
-	rows, e := s.DB.QueryContext(ctx, "SELECT id,name,payment_method_id,strategy,fixed_channel_id,status FROM channel_group ORDER BY id LIMIT 500")
+	rows, e := s.DB.QueryContext(ctx, "SELECT g.id,g.name,g.payment_method_id,g.strategy,g.fixed_channel_id,g.status,g.remark,COALESCE(m.name,'') FROM channel_group g LEFT JOIN payment_method m ON m.id=g.payment_method_id ORDER BY g.id LIMIT 500")
 	if e != nil {
 		return nil, e
 	}
@@ -37,7 +40,7 @@ func (s Service) groups(ctx context.Context) (any, error) {
 	out := []Group{}
 	for rows.Next() {
 		var v Group
-		if e = rows.Scan(&v.ID, &v.Name, &v.MethodID, &v.Strategy, &v.FixedID, &v.Status); e != nil {
+		if e = rows.Scan(&v.ID, &v.Name, &v.MethodID, &v.Strategy, &v.FixedID, &v.Status, &v.Remark, &v.MethodName); e != nil {
 			return nil, e
 		}
 		v.Members = []Member{}
@@ -75,7 +78,8 @@ func (s Service) groupSave(ctx context.Context, raw []byte) (any, error) {
 		return nil, e
 	}
 	v.Name = strings.TrimSpace(v.Name)
-	if v.Name == "" || len(v.Name) > 128 || v.MethodID == 0 || !validStatus(v.Status) || len(v.Members) < 1 || len(v.Members) > 100 {
+	v.Remark = strings.TrimSpace(v.Remark)
+	if len(v.Remark) > 512 || v.Name == "" || len(v.Name) > 128 || v.MethodID == 0 || !validStatus(v.Status) || len(v.Members) < 1 || len(v.Members) > 100 {
 		return nil, rpcwire.Bad("invalid group")
 	}
 	if v.Strategy != "FIXED" && v.Strategy != "ROUND_ROBIN" && v.Strategy != "WEIGHTED_RANDOM" {
@@ -116,7 +120,7 @@ func (s Service) groupSave(ctx context.Context, raw []byte) (any, error) {
 		}
 	}
 	if v.ID == 0 {
-		res, e := tx.ExecContext(ctx, "INSERT INTO channel_group(name,payment_method_id,strategy,fixed_channel_id,status) VALUES(?,?,?,?,?)", v.Name, v.MethodID, v.Strategy, v.FixedID, v.Status)
+		res, e := tx.ExecContext(ctx, "INSERT INTO channel_group(name,payment_method_id,strategy,fixed_channel_id,status,remark) VALUES(?,?,?,?,?,?)", v.Name, v.MethodID, v.Strategy, v.FixedID, v.Status, v.Remark)
 		if e != nil {
 			return nil, e
 		}
@@ -133,7 +137,7 @@ func (s Service) groupSave(ctx context.Context, raw []byte) (any, error) {
 		if mid != v.MethodID {
 			return nil, rpcwire.Bad("group payment method is immutable")
 		}
-		if _, e = tx.ExecContext(ctx, "UPDATE channel_group SET name=?,strategy=?,fixed_channel_id=?,status=? WHERE id=?", v.Name, v.Strategy, v.FixedID, v.Status, v.ID); e != nil {
+		if _, e = tx.ExecContext(ctx, "UPDATE channel_group SET name=?,strategy=?,fixed_channel_id=?,status=?,remark=? WHERE id=?", v.Name, v.Strategy, v.FixedID, v.Status, v.Remark, v.ID); e != nil {
 			return nil, e
 		}
 		if _, e = tx.ExecContext(ctx, "DELETE FROM channel_group_item WHERE group_id=?", v.ID); e != nil {
@@ -149,11 +153,12 @@ func (s Service) groupSave(ctx context.Context, raw []byte) (any, error) {
 }
 
 type Authorization struct {
-	MerchantID uint64            `json:"merchant_id"`
-	ChannelID  uint64            `json:"channel_id"`
-	Status     int               `json:"status"`
-	Limit      tradelimit.Config `json:"trade_limit"`
-	Version    uint64            `json:"version"`
+	ChannelName string            `json:"channel_name,omitempty"`
+	MerchantID  uint64            `json:"merchant_id"`
+	ChannelID   uint64            `json:"channel_id"`
+	Status      int               `json:"status"`
+	Limit       tradelimit.Config `json:"trade_limit"`
+	Version     uint64            `json:"version"`
 }
 
 func (s Service) merchantExists(ctx context.Context, id uint64) error {
@@ -241,6 +246,8 @@ func (s Service) authorizationSave(ctx context.Context, raw []byte) (any, error)
 }
 
 type PaymentConfig struct {
+	MethodName string `json:"method_name"`
+	GroupName  string `json:"group_name"`
 	MerchantID uint64 `json:"merchant_id"`
 	MethodID   uint64 `json:"method_id"`
 	GroupID    uint64 `json:"group_id"`
@@ -258,7 +265,7 @@ func (s Service) paymentConfigs(ctx context.Context, raw []byte) (any, error) {
 	if q.MerchantID == 0 {
 		return nil, rpcwire.Bad("merchant required")
 	}
-	rows, e := s.DB.QueryContext(ctx, "SELECT merchant_id,payment_method_id,channel_group_id,fee_bp,status FROM merchant_payment_config WHERE merchant_id=? ORDER BY payment_method_id LIMIT 500", q.MerchantID)
+	rows, e := s.DB.QueryContext(ctx, "SELECT c.merchant_id,c.payment_method_id,c.channel_group_id,c.fee_bp,c.status,COALESCE(m.name,''),COALESCE(g.name,'') FROM merchant_payment_config c LEFT JOIN payment_method m ON m.id=c.payment_method_id LEFT JOIN channel_group g ON g.id=c.channel_group_id WHERE c.merchant_id=? ORDER BY c.payment_method_id LIMIT 500", q.MerchantID)
 	if e != nil {
 		return nil, e
 	}
@@ -266,7 +273,7 @@ func (s Service) paymentConfigs(ctx context.Context, raw []byte) (any, error) {
 	out := []PaymentConfig{}
 	for rows.Next() {
 		var v PaymentConfig
-		if e = rows.Scan(&v.MerchantID, &v.MethodID, &v.GroupID, &v.FeeBP, &v.Status); e != nil {
+		if e = rows.Scan(&v.MerchantID, &v.MethodID, &v.GroupID, &v.FeeBP, &v.Status, &v.MethodName, &v.GroupName); e != nil {
 			return nil, e
 		}
 		out = append(out, v)

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import EntitySelect from '../shared/EntitySelect.vue'
+import RecordDetails from '../shared/RecordDetails.vue'
 import { computed, onUnmounted, ref } from 'vue'
 import { NAlert, NButton, NInput, NModal, NSpace } from 'naive-ui'
 import { api, has, type Identity } from '../api'
@@ -8,7 +10,7 @@ type Mode = 'import' | 'reconcile'
 const mode = ref<Mode>('import'),
   batch = ref(''),
   source = ref(''),
-  channel = ref(''),
+  channel = ref<number | null>(null),
   date = ref(''),
   content = ref(''),
   error = ref(''),
@@ -33,7 +35,7 @@ function open(value: Mode) {
   prepared.value = null
   batch.value = ''
   source.value = ''
-  channel.value = ''
+  channel.value = null
   date.value = ''
   confirm.value = false
   show.value = true
@@ -63,11 +65,11 @@ function prepare() {
   try {
     if (!code.test(batch.value.trim())) throw Error('请输入有效批次编号')
     if (
-      !/^\d+$/.test(channel.value) ||
-      !Number.isSafeInteger(Number(channel.value)) ||
-      Number(channel.value) < (mode.value === 'import' ? 1 : 0)
+      channel.value === null ||
+      !Number.isSafeInteger(channel.value) ||
+      channel.value < 1
     )
-      throw Error('请输入有效通道 ID')
+      throw Error('请选择有效的支付通道')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || !Number.isFinite(Date.parse(date.value)))
       throw Error('请选择账单日期')
     const statement_date = date.value + 'T00:00:00Z'
@@ -160,10 +162,10 @@ onUnmounted(() => {
     </div>
     <template v-if="result !== null"
       ><h4>服务端处理结果</h4>
-      <pre class="response-pre">{{ JSON.stringify(result, null, 2) }}</pre>
+      <RecordDetails :value="result" />
     </template>
   </section>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="show"
     preset="card"
     :title="mode === 'import' ? '导入标准 CSV 账单' : '运行标准化账单对账'"
@@ -177,15 +179,7 @@ onUnmounted(() => {
           ><input id="statement-batch" v-model="batch" required :disabled="busy || confirm" />
         </div>
         <div class="filter-field">
-          <label for="statement-channel">通道 ID *</label
-          ><input
-            id="statement-channel"
-            v-model="channel"
-            type="number"
-            :min="mode === 'import' ? 1 : 0"
-            required
-            :disabled="busy || confirm"
-          />
+          <label>对账通道 *</label><EntitySelect v-model:value="channel" kind="channel" :disabled="busy || confirm" placeholder="选择通道" />
         </div>
         <div class="filter-field">
           <label for="statement-date">账单日期（UTC） *</label
@@ -210,7 +204,7 @@ onUnmounted(() => {
           >JSON 数组字段：event_type、external_ref、pay_no、amount、currency。</template
         >
         金额单位为分，币种 CNY。服务端最终校验。</n-alert
-      ><label class="upload-zone"
+      ><label class="secondary-upload"
         ><strong>点击选择标准账单文件</strong><span>也可以在下方粘贴内容</span
         ><input
           type="file"
@@ -227,7 +221,7 @@ onUnmounted(() => {
       /><n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert
       ><n-alert v-if="confirm" type="warning" class="page-notice"
         >请核对批次编号、来源及账单金额。重复提交须使用原批次编号及完全相同内容。</n-alert
-      ><n-space justify="end"
+      ><n-space justify="end" class="secondary-actions"
         ><n-button :disabled="busy" @click="confirm ? (confirm = false) : (show = false)"
           >取消</n-button
         ><n-button v-if="confirm" type="primary" :loading="busy" @click="submit">确认提交</n-button

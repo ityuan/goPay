@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ityuan/goPay/pkg/payment/openauth"
+	"github.com/ityuan/goPay/pkg/presentation"
 )
 
 type merchantReadRoute struct {
@@ -115,6 +116,6 @@ func (g Gateway) merchantRead(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	out = raw
+	out = presentation.ChannelNames(ctx, raw, g.Channel)
 	write(w, 200, out, "success")
 }

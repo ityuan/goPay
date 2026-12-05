@@ -8,6 +8,7 @@ import {
   NDataTable,
   NInput,
   NModal,
+  NSpin,
   NSpace,
   type DataTableColumns
 } from 'naive-ui'
@@ -66,6 +67,12 @@ function page(forward: boolean) {
 }
 function choose(e: Event) {
   const selected = (e.target as HTMLInputElement).files?.[0]
+  selectFile(selected)
+}
+function dropFile(e: DragEvent) {
+  if (!busy.value) selectFile(e.dataTransfer?.files?.[0])
+}
+function selectFile(selected?: File) {
   file.value = selected ?? null
   error.value = ''
   if (selected && (selected.size < 1 || selected.size > 10 * 1024 * 1024)) {
@@ -169,15 +176,19 @@ useOperationNotice(notice)
       ><n-button :disabled="loading || !next" @click="page(true)">下一页</n-button></n-space
     >
   </section>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="show"
     preset="card"
     title="安全上传文件"
     style="width: min(480px, 94vw)"
     :mask-closable="false"
     :closable="false"
-    ><input type="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.csv" :disabled="busy" @change="choose" />
-    <p v-if="file">{{ file.name }} · {{ file.size }} 字节</p>
+    ><label class="secondary-upload" @dragover.prevent @drop.prevent="dropFile">
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 18H6a4 4 0 0 1-.5-8A6.5 6.5 0 0 1 18 8a5 5 0 0 1 0 10h-1M12 21V9m-4 4 4-4 4 4" /></svg>
+      <strong>将文件拖到此处，或点击选择文件</strong><small>PDF、PNG、JPEG、TXT、CSV · 最大 10 MiB</small>
+      <input type="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.csv" :disabled="busy" @change="choose" />
+    </label>
+    <div v-if="file" class="secondary-summary"><n-spin :show="busy"><strong>{{ file.name }}</strong><p class="secondary-hint">{{ (file.size / 1024).toFixed(1) }} KiB · {{ busy ? '正在上传并校验主备存储…' : '待上传' }}</p></n-spin></div>
     <n-alert v-if="error" type="error">{{ error }}</n-alert
     ><template #footer
       ><n-space justify="end"

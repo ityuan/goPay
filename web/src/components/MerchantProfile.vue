@@ -91,6 +91,8 @@ useOperationNotice(notice)
               { key: 'contact_name', label: '联系人', max: 64 },
               { key: 'contact_email', label: '联系邮箱', max: 254 },
               { key: 'contact_phone', label: '联系电话', max: 32 },
+              { key: 'industry', label: '所属行业', max: 128 },
+              { key: 'merchant_type', label: '商户类型', max: 64 },
               { key: 'remark', label: '备注', max: 512 }
             ]"
             :key="f.key"
@@ -98,7 +100,8 @@ useOperationNotice(notice)
             ><n-input
               v-model:value="form[f.key]"
               :maxlength="f.max"
-              :disabled="busy || !writable" /></n-form-item></template
+              :disabled="busy || !writable" :type="f.key==='remark'?'textarea':'text'" /></n-form-item>
+          <n-form-item label="默认费率"><n-input-number :value="form.default_fee_bp / 100" :min="0" :max="100" :precision="2" :disabled="busy || !writable" @update:value="v=>{if(form && v!=null)form.default_fee_bp=Math.round(v*100)}"><template #suffix>%</template></n-input-number></n-form-item></template
         ><template v-else
           ><n-form-item label="结算周期（日）"
             ><n-input-number
@@ -128,7 +131,7 @@ useOperationNotice(notice)
     ><MerchantPlanHistory
       v-if="kind === 'settlement' && has(identity, 'ledger:payout:read')"
       :merchant-id="merchantId"
-    /><n-modal
+    /><n-modal class="secondary-dialog"
       :show="confirm"
       preset="card"
       title="确认保存结算计划参数"

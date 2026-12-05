@@ -154,7 +154,7 @@ onUnmounted(() => {
     ><n-button :disabled="busy" @click="emit('navigate', 'channels')">返回支付通道</n-button
     ><n-button :loading="loading" :disabled="busy" @click="load">刷新字典</n-button></n-space
   ><n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert>
-  <n-card title="新增支付通道" class="management-card"
+  <n-card title="新增支付通道" class="management-card secondary-surface"
     ><n-tabs v-model:value="tab" type="line"
       ><n-tab-pane name="base" tab="基本信息" display-directive="show"
         ><n-form label-placement="top" class="long-form-grid"
@@ -203,13 +203,13 @@ onUnmounted(() => {
           >尚未实现适配器的通道只能停用保存。没有独立发布审批。</n-alert
         ></n-tab-pane
       ></n-tabs
-    ><n-space justify="end"
+    ><n-space justify="end" class="secondary-actions"
       ><n-button :disabled="busy" @click="emit('navigate', 'channels')">取消</n-button
       ><n-button type="primary" :loading="busy" :disabled="loading || !limit" @click="requestSave"
         >保存通道</n-button
       ></n-space
     ></n-card
-  ><n-modal
+  ><n-modal class="secondary-dialog"
     :show="confirm"
     preset="card"
     title="确认启用通道"
@@ -217,7 +217,7 @@ onUnmounted(() => {
     :mask-closable="false"
     :closable="false"
     ><n-alert type="warning">启用通道将影响后续真实交易的准入判断，请核对配置。</n-alert
-    ><template #footer
+    ><div class="secondary-summary"><dl><dt>通道名称</dt><dd>{{ name }}</dd><dt>通道编码</dt><dd>{{ code }}</dd><dt>支付插件</dt><dd>{{ plugin?.name }}</dd><dt>状态变更</dt><dd>新建 → 启用</dd></dl></div><template #footer
       ><n-space justify="end"
         ><n-button :disabled="busy" @click="confirm = false">取消</n-button
         ><n-button type="primary" :loading="busy" @click="save">确认保存</n-button></n-space

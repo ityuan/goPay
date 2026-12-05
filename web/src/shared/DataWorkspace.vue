@@ -23,6 +23,7 @@ import {
   type View,
   type Row
 } from './operations'
+import RecordDetails from './RecordDetails.vue'
 import OverflowPopover from './OverflowPopover.vue'
 import type { RefundRequest } from '../merchant/hmac'
 import RefundOrderDetail from './RefundOrderDetail.vue'
@@ -227,7 +228,7 @@ function renderPaymentCell(key: string, r: Row) {
         h('div', { style: 'flex:1;min-width:0' }, [clipped(value, '35ch', true)])
       ])))
   if (key === 'payment_channel') return h('div', {}, [
-    clipped(r.channel_name || (r.channel_id ? '#' + r.channel_id : '待路由')),
+    clipped(r.channel_name || (r.channel_id ? '通道名称暂不可用' : '待路由')),
     clipped(({ alipay: '支付宝', wechat: '微信支付', cashier: '收银台待选择' } as Record<string,string>)[r.payment_method] ?? r.payment_method)
   ])
   if (key === 'status') return h(NTag, { type: statusType(r.status), size: 'small' }, () => statusLabel(r.status))
@@ -242,7 +243,7 @@ const columns = computed<DataTableColumns<Row>>(() => [
       : { minWidth: 140, ellipsis: { tooltip: true } }),
     render: (r: Row) => unifiedPayment.value ? renderPaymentCell(c.key, r)
       : c.status ? h(NTag, { type: statusType(r[c.key]), size: 'small' }, () => statusLabel(r[c.key]))
-      : c.money ? money(r[c.key]) : cell(r[c.key])
+      : c.money ? money(r[c.key]) : c.key === 'channel_id' ? (r.channel_name || '通道名称暂不可用') : cell(r[c.key])
   })),
   {
     title: '操作',
@@ -358,7 +359,7 @@ onUnmounted(() => {
       >
     </div>
   </section>
-  <n-drawer v-model:show="drawer" :width="width()"
+  <n-drawer :class="{ 'secondary-drawer': !unifiedPayment && !refundView }" v-model:show="drawer" :width="width()"
     ><n-drawer-content :title="view.title + ' · 详情'" closable
       ><n-empty v-if="detailError" description="详情加载失败，请关闭后重试" />
       <p v-if="detailBusy" class="muted">正在读取详情…</p>
@@ -372,7 +373,7 @@ onUnmounted(() => {
             ><dt>{{ c.label }}</dt>
             <dd>
               {{
-                c.money
+                c.key === 'channel_id' ? (selectedRow.channel_name || '通道名称暂不可用') : c.money
                   ? money(selectedRow[c.key])
                   : c.status
                     ? statusLabel(selectedRow[c.key])
@@ -388,28 +389,7 @@ onUnmounted(() => {
       <n-empty
         v-if="Array.isArray(detail) && !detail.length && !detailBusy && !detailError"
         description="暂无明细记录" />
-      <dl v-else-if="!detailBusy && !detailError" class="detail-grid">
-        <template v-for="[k, v] in detailFields" :key="k"
-          ><dt>{{ view.columns.find(c => c.key === k)?.label ?? k }}</dt>
-          <dd>
-            {{
-              [
-                'amount',
-                'payment_amount',
-                'refund_amount',
-                'matched_amount',
-                'total_amount',
-                'fee_amount',
-                'balance_minor'
-              ].includes(k)
-                ? money(v)
-                : ['status', 'state'].includes(k)
-                  ? statusLabel(v)
-                  : cell(v)
-            }}
-          </dd></template
-        >
-      </dl>
+      <RecordDetails v-else-if="!detailBusy && !detailError && detail" :value="detail" :labels="Object.fromEntries(view.columns.map(c => [c.key,c.label]))" />
       <section v-if="timeline.length && !detailBusy && !detailError" class="detail-summary">
         <h3>已记录的时间线</h3>
         <n-alert type="info" class="page-notice"
@@ -448,7 +428,7 @@ onUnmounted(() => {
         :batch-no="selectedRow.batch_no" />
       </template></n-drawer-content
   ></n-drawer>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="!!retry"
     preset="card"
     title="确认重新投递商户通知"
@@ -456,7 +436,7 @@ onUnmounted(() => {
     :mask-closable="false"
     :closable="false"
     ><n-alert type="warning">仅重新投递该事件，不重新支付或退款。操作将写入审计记录。</n-alert>
-    <p>事件编号：{{ retry?.event_id }}</p>
+    <div class="secondary-summary"><dl><dt>事件编号</dt><dd>{{ retry?.event_id }}</dd><dt>最近投递结果</dt><dd>{{ retry?.last_http_code ?? retry?.status ?? '—' }}</dd><dt>已尝试次数</dt><dd>{{ retry?.attempts ?? '—' }}</dd></dl></div>
     <n-input
       v-model:value="reason"
       type="textarea"

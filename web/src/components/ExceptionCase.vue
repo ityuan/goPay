@@ -111,20 +111,20 @@ onMounted(load)
         :can-query="canQuery"
     /></template>
   </section>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="!!action"
     preset="card"
     title="确认异常处置"
     style="width: min(480px, 94vw)"
     :closable="false"
     :mask-closable="false"
-    ><n-input
+    ><div class="secondary-summary"><dl><dt>异常事件</dt><dd>{{ eventKey }}</dd><dt>支付单号</dt><dd>{{ item?.pay_no }}</dd><dt>当前状态</dt><dd>{{ item?.state }}</dd><dt>本次操作</dt><dd>{{ actions.find(a=>a.code===action)?.name }}</dd></dl></div><section class="secondary-section"><h3>实际情况与处理依据</h3><n-input
       v-model:value="reason"
       type="textarea"
       :maxlength="512"
       placeholder="调查依据、处理记录或后续责任"
       :disabled="busy"
-    /><n-alert v-if="error" type="error">{{ error }}</n-alert
+    /></section><n-alert v-if="error" type="error">{{ error }}</n-alert
     ><template #footer
       ><n-space justify="end"
         ><n-button :disabled="busy" @click="action = ''">取消</n-button

@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import PaymentLinkQr from './PaymentLinkQr.vue'
+import { cashierPaymentLinks } from './cashierPresentation'
+import CopyButton from '../shared/CopyButton.vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { NAlert, NButton, NCard, NQrCode, NSpin, NTag, NText } from 'naive-ui'
+import { NAlert, NButton, NCard, NSpin, NTag, NText } from 'naive-ui'
 type Payment = {
   order_no: string
   merchant_order_no: string
@@ -42,19 +45,13 @@ const expired = computed(
 const timeLeft = computed(
   () => Math.floor(remaining.value / 60) + ':' + String(remaining.value % 60).padStart(2, '0')
 )
-const qr = computed(() =>
-  order.value?.status === 'PAYING' &&
-  !expired.value &&
-  !error.value &&
-  order.value.presentation_type === 'qr'
-    ? (order.value.presentation ?? '')
-    : ''
-)
-const redirectUrl = computed(() =>
-  order.value?.status === 'PAYING' && !expired.value && order.value.presentation_type === 'redirect'
-    ? (order.value.presentation ?? '')
-    : ''
-)
+const links = computed(() => cashierPaymentLinks(order.value, !expired.value && !error.value && !denied.value))
+const qr = computed(() => links.value.qr)
+const redirectUrl = computed(() => links.value.redirect)
+const invalidRedirect = computed(() => order.value?.status === 'PAYING' && order.value.presentation_type === 'redirect' && !redirectUrl.value && !expired.value && !error.value)
+const viewportWidth = ref(window.innerWidth)
+const qrSize = computed(() => Math.max(160, Math.min(320, viewportWidth.value - 100)))
+const updateViewport = () => { viewportWidth.value = window.innerWidth }
 const jsapiParams = computed(() => {
   if (
     order.value?.status !== 'PAYING' ||
@@ -183,13 +180,7 @@ async function selectMethod() {
 async function launchProviderPage() {
   if (!redirectUrl.value) return
   try {
-    const u = new URL(redirectUrl.value)
-    if (
-      u.protocol !== 'https:' ||
-      !['wx.tenpay.com', 'openapi.alipay.com', 'openapi.alipaydev.com'].includes(u.hostname)
-    )
-      throw Error('支付跳转地址不在可信服务商域名内')
-    window.location.assign(u.toString())
+    window.location.assign(redirectUrl.value)
   } catch (e) {
     methodError.value = (e as Error).message
   }
@@ -262,11 +253,13 @@ async function refresh() {
 }
 onMounted(() => {
   document.title = 'GoPay 收银台'
+  window.addEventListener('resize', updateViewport)
   clock = setInterval(() => (now.value = Date.now()), 1000)
   void refresh()
 })
 onUnmounted(() => {
   stopped = true
+  window.removeEventListener('resize', updateViewport)
   if (timer) clearTimeout(timer)
   if (clock) clearInterval(clock)
   controller?.abort()
@@ -280,7 +273,16 @@ onUnmounted(() => {
     <n-card class="cashier-card" :bordered="false">
       <n-spin :show="loading && !order && !denied">
         <n-alert v-if="error" type="warning" style="margin-bottom: 16px">{{ error }}</n-alert>
-        <div v-if="order" class="cashier-grid" :class="{ 'cashier-result': terminal || expired }">
+        <section v-if="order && (terminal || expired)" class="cashier-outcome">
+          <div class="outcome-symbol" :class="order.status==='SUCCESS'?'success':order.status==='FAILED'?'failure':'warning'" aria-hidden="true">{{ order.status==='SUCCESS'?'✓':order.status==='FAILED'?'×':'!' }}</div>
+          <h1>{{ order.status==='SUCCESS'?'支付成功':order.status==='FAILED'?'支付失败':order.status==='CLOSED'?'订单已关闭':'支付时间已结束' }}</h1>
+          <p class="outcome-description">{{ order.status==='SUCCESS'?'您的订单已支付成功。':order.status==='FAILED'?'服务端已确认本次支付失败，请联系商户处理。':order.status==='CLOSED'?'当前订单已关闭，无法继续支付。':'正在等待服务端确认最终状态，请勿重复付款。' }}</p>
+          <n-alert v-if="expired && !terminal" type="warning" style="text-align:left;margin-bottom:20px">倒计时结束不能排除上游已付款，最终结果以可信查单或关单状态为准。</n-alert>
+          <section class="outcome-order"><h3>订单信息</h3><dl><dt>商品说明</dt><dd>{{ order.subject }}</dd><dt>商户订单号</dt><dd>{{ order.merchant_order_no }} <CopyButton :value="order.merchant_order_no" /></dd><dt>平台订单号</dt><dd>{{ order.order_no }} <CopyButton :value="order.order_no" /></dd><dt>订单金额</dt><dd class="outcome-amount">{{ order.currency==='CNY'?'¥':order.currency }}{{ (order.amount/100).toFixed(2) }}</dd><dt>有效期至</dt><dd>{{ new Date(order.expires_at).toLocaleString() }}</dd></dl></section>
+          <n-button v-if="!terminal && !denied" type="primary" :loading="loading" @click="refresh">刷新支付状态</n-button>
+          <p v-else class="secondary-hint">请返回商户页面查看订单或联系客服。</p>
+        </section>
+        <div v-else-if="order" class="cashier-grid" :class="{ 'cashier-result': terminal || expired }">
           <section class="summary">
             <n-text depth="3">订单金额</n-text>
             <div class="amount">
@@ -313,8 +315,8 @@ onUnmounted(() => {
               "
               >{{ statusText }}</n-tag
             >
+            <n-alert v-if="methodError" type="warning">{{ methodError }}</n-alert>
             <div v-if="selectable" class="method-picker">
-              <n-alert v-if="methodError" type="warning">{{ methodError }}</n-alert>
               <p v-if="methodsLoading">查询可用支付方式…</p>
               <n-button
                 v-for="m in methods"
@@ -351,16 +353,11 @@ onUnmounted(() => {
               >
             </div>
             <div v-else-if="qr" class="qr">
-              <n-qr-code :value="qr" :size="220" :padding="12" />
-              <p>请使用对应支付客户端扫码</p>
+              <PaymentLinkQr :value="qr" :size="qrSize" />
+              <p>{{ order.payment_method === 'alipay' ? '请使用支付宝扫码' : order.payment_method === 'wechat' ? '请使用微信扫码' : '请使用对应支付客户端扫码' }}{{ redirectUrl ? '，进入手机网页继续支付' : '完成支付' }}</p>
+              <n-button v-if="redirectUrl" type="primary" block @click="launchProviderPage">前往安全支付页面</n-button>
             </div>
-            <div v-else-if="redirectUrl" class="method-picker">
-              <n-alert type="info"
-                >将跳转至官方支付服务商完成 H5 支付，支付结果仍以服务端查单为准。</n-alert
-              ><n-button type="primary" block @click="launchProviderPage"
-                >前往安全支付页面</n-button
-              >
-            </div>
+            <n-alert v-else-if="invalidRedirect" type="warning">支付链接无效，无法展示二维码。请刷新状态或联系商户。</n-alert>
             <div v-else-if="jsapiParams" class="method-picker">
               <n-alert type="info"
                 >请在微信内置浏览器使用 JSAPI 支付；客户端回调不作为最终成功凭证。</n-alert
@@ -417,6 +414,9 @@ onUnmounted(() => {
   </main>
 </template>
 <style scoped>
+.cashier-outcome{max-width:560px;margin:0 auto;padding:32px 24px;text-align:center}.outcome-symbol{width:64px;height:64px;border-radius:50%;margin:0 auto 20px;font-size:40px;display:grid;place-items:center;background:#fff6df;color:#b77a16}.outcome-symbol.success{background:#e9f8ee;color:#079447}.outcome-symbol.failure{background:#fff0ef;color:#c34545}.cashier-outcome h1{font-size:24px;margin:0 0 12px}.outcome-description{font-size:14px;color:#68796f;margin:0 0 28px}.outcome-order{text-align:left;border:1px solid #e3eae6;border-radius:6px;padding:20px;margin-bottom:24px}.outcome-order h3{font-size:15px;margin:0 0 16px}.outcome-order dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;font-size:13px;margin:0}.outcome-order dt{color:#68796f}.outcome-order dd{margin:0;overflow-wrap:anywhere}.outcome-amount{font-size:21px;color:#079447;font-weight:650}.cashier-outcome>.n-button{min-width:220px}
+@media(max-width:600px){.cashier-outcome{padding:20px 0}.outcome-order{padding:16px}.outcome-order dl{grid-template-columns:90px minmax(0,1fr)}}
+
 .method-picker {
   display: grid;
   gap: 12px;
@@ -504,6 +504,7 @@ onUnmounted(() => {
   padding-left: 28px;
 }
 .qr {
+  max-width: 100%;
   text-align: center;
 }
 .qr p,

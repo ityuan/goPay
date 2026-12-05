@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import EntitySelect from '../shared/EntitySelect.vue'
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   NAlert,
   NButton,
@@ -20,6 +20,8 @@ const merchant = ref<number | null>(null),
   result = ref<Row | null>(null),
   error = ref(''),
   busy = ref(false)
+const channels = ref<Row[]>([])
+onMounted(async()=>{try{const rows=await api<Row[]>('channel.list');if(generation===0)channels.value=rows}catch{/* Names are supplementary; server eligibility remains authoritative. */}})
 let generation = 0
 const records = computed<Row[]>(() => {
   if (!result.value) return []
@@ -30,6 +32,7 @@ const records = computed<Row[]>(() => {
       r = rejected.find((r: Row) => r.channel_id === m.channel_id)
     return {
       ...m,
+      channel_name:e?.channel_name || r?.channel_name || m.channel_name || channels.value.find(c=>c.id===m.channel_id)?.name || '通道名称暂不可用',
       eligible: !!e,
       probability: e?.probability,
       reason: e ? '通过当前双层限制' : (r?.reason ?? '基础条件不满足（通道、授权、插件或配置）')
@@ -37,7 +40,7 @@ const records = computed<Row[]>(() => {
   })
 })
 const columns: DataTableColumns<Row> = [
-  { title: '通道 ID', key: 'channel_id' },
+  { title: '候选通道', key: 'channel_name', minWidth:160 },
   {
     title: '当前资格',
     key: 'eligible',
@@ -116,7 +119,7 @@ onUnmounted(() => {
     </div>
     <n-alert v-if="error" type="error">{{ error }}</n-alert
     ><template v-if="result"
-      ><p class="muted">评估时间 {{ result.evaluated_at }} · {{ result.strategy }}</p>
+      ><div class="secondary-context"><strong>评估通过 {{ result.eligible?.length ?? 0 }} 个通道</strong><span>{{ result.strategy === 'WEIGHTED_RANDOM' ? '按相对权重分配概率' : result.strategy === 'FIXED' ? '固定通道' : '轮询路由' }}</span></div><p class="muted">评估时间 {{ result.evaluated_at }} · {{ result.strategy }}</p>
       <n-alert v-if="!result.eligible?.length" type="warning">当前没有符合条件的通道。</n-alert
       ><n-data-table
         :columns="columns"

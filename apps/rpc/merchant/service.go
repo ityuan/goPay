@@ -36,6 +36,8 @@ type Credential struct {
 
 func (s Service) Handle(ctx context.Context, c rpcwire.Command) (any, error) {
 	switch c.Action {
+	case "merchant.create":
+		return s.createMerchant(ctx, c.Body)
 	case "health.ready":
 		if e := s.DB.PingContext(ctx); e != nil {
 			return nil, status.Error(codes.Unavailable, "database unavailable")

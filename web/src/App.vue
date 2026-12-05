@@ -3,6 +3,7 @@ import { defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import { NConfigProvider, NMessageProvider } from 'naive-ui'
 import { parseLocation, pageHash } from './route'
 import './styles/theme.css'
+import './styles/secondary.css'
 const Admin = defineAsyncComponent(() => import('./admin/App.vue'))
 const Merchant = defineAsyncComponent(() => import('./merchant/App.vue'))
 const Cashier = defineAsyncComponent(() => import('./cashier/App.vue'))

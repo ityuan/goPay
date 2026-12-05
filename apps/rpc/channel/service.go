@@ -30,12 +30,15 @@ type Service struct {
 var codePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{2,64}$`)
 
 type Method struct {
-	ID     uint64 `json:"id"`
-	Code   string `json:"code"`
-	Name   string `json:"name"`
-	Status int    `json:"status"`
+	IconCode  string `json:"icon_code"`
+	SortOrder int    `json:"sort_order"`
+	ID        uint64 `json:"id"`
+	Code      string `json:"code"`
+	Name      string `json:"name"`
+	Status    int    `json:"status"`
 }
 type Channel struct {
+	MethodName string            `json:"method_name"`
 	ID         uint64            `json:"id"`
 	Code       string            `json:"code"`
 	Name       string            `json:"name"`
@@ -86,6 +89,8 @@ func (s Service) Handle(ctx context.Context, c rpcwire.Command) (any, error) {
 		return s.methods(ctx)
 	case "method.save":
 		return s.methodSave(ctx, c.Body)
+	case "channel.names":
+		return s.channelNames(ctx, c.Body)
 	case "channel.list":
 		return s.channels(ctx)
 	case "channel.save":
@@ -96,6 +101,8 @@ func (s Service) Handle(ctx context.Context, c rpcwire.Command) (any, error) {
 		return s.groupSave(ctx, c.Body)
 	case "authorization.list":
 		return s.authorizations(ctx, c.Body)
+	case "authorization.allocate":
+		return s.allocateChannels(ctx, c.Body)
 	case "authorization.save":
 		return s.authorizationSave(ctx, c.Body)
 	case "paymentconfig.list":
@@ -119,7 +126,7 @@ func (s Service) Handle(ctx context.Context, c rpcwire.Command) (any, error) {
 }
 
 func (s Service) methods(ctx context.Context) (any, error) {
-	rows, e := s.DB.QueryContext(ctx, "SELECT id,code,name,status FROM payment_method ORDER BY id LIMIT 500")
+	rows, e := s.DB.QueryContext(ctx, "SELECT id,code,name,status,icon_code,sort_order FROM payment_method ORDER BY sort_order,id LIMIT 500")
 	if e != nil {
 		return nil, e
 	}
@@ -127,7 +134,7 @@ func (s Service) methods(ctx context.Context) (any, error) {
 	out := []Method{}
 	for rows.Next() {
 		var v Method
-		if e = rows.Scan(&v.ID, &v.Code, &v.Name, &v.Status); e != nil {
+		if e = rows.Scan(&v.ID, &v.Code, &v.Name, &v.Status, &v.IconCode, &v.SortOrder); e != nil {
 			return nil, e
 		}
 		out = append(out, v)
@@ -140,12 +147,18 @@ func (s Service) methodSave(ctx context.Context, raw []byte) (any, error) {
 	if e := rpcwire.Decode(raw, &v); e != nil {
 		return nil, e
 	}
+	if v.IconCode == "" {
+		v.IconCode = "payment"
+	}
+	if !validMethodMetadata(v.IconCode, v.SortOrder) {
+		return nil, rpcwire.Bad("invalid payment method icon or sort order")
+	}
 	v.Name = strings.TrimSpace(v.Name)
 	if v.Code == "cashier" || !codePattern.MatchString(v.Code) || v.Name == "" || len(v.Name) > 128 || !validStatus(v.Status) {
 		return nil, rpcwire.Bad("invalid method")
 	}
 	if v.ID == 0 {
-		r, e := s.DB.ExecContext(ctx, "INSERT INTO payment_method(code,name,status) VALUES(?,?,?)", v.Code, v.Name, v.Status)
+		r, e := s.DB.ExecContext(ctx, "INSERT INTO payment_method(code,name,status,icon_code,sort_order) VALUES(?,?,?,?,?)", v.Code, v.Name, v.Status, v.IconCode, v.SortOrder)
 		if e != nil {
 			return nil, e
 		}
@@ -164,14 +177,14 @@ func (s Service) methodSave(ctx context.Context, raw []byte) (any, error) {
 	if code != v.Code {
 		return nil, rpcwire.Bad("method code is immutable")
 	}
-	if _, e = tx.ExecContext(ctx, "UPDATE payment_method SET name=?,status=? WHERE id=?", v.Name, v.Status, v.ID); e != nil {
+	if _, e = tx.ExecContext(ctx, "UPDATE payment_method SET name=?,status=?,icon_code=?,sort_order=? WHERE id=?", v.Name, v.Status, v.IconCode, v.SortOrder, v.ID); e != nil {
 		return nil, e
 	}
 	return map[string]uint64{"id": v.ID}, tx.Commit()
 }
 
 func (s Service) channels(ctx context.Context) (any, error) {
-	rows, e := s.DB.QueryContext(ctx, "SELECT id,channel_code,channel_name,payment_method_id,plugin_code,status,trade_limit,config_version,JSON_CONTAINS_PATH(plugin_config,'one','$.cipher') FROM payment_channel ORDER BY id DESC LIMIT 500")
+	rows, e := s.DB.QueryContext(ctx, "SELECT c.id,c.channel_code,c.channel_name,c.payment_method_id,c.plugin_code,c.status,c.trade_limit,c.config_version,JSON_CONTAINS_PATH(c.plugin_config,'one','$.cipher'),COALESCE(m.name,'') FROM payment_channel c LEFT JOIN payment_method m ON m.id=c.payment_method_id ORDER BY c.id DESC LIMIT 500")
 	if e != nil {
 		return nil, e
 	}
@@ -180,7 +193,7 @@ func (s Service) channels(ctx context.Context) (any, error) {
 	for rows.Next() {
 		var v Channel
 		var raw []byte
-		if e = rows.Scan(&v.ID, &v.Code, &v.Name, &v.MethodID, &v.PluginCode, &v.Status, &raw, &v.Version, &v.Configured); e != nil {
+		if e = rows.Scan(&v.ID, &v.Code, &v.Name, &v.MethodID, &v.PluginCode, &v.Status, &raw, &v.Version, &v.Configured, &v.MethodName); e != nil {
 			return nil, e
 		}
 		if e = json.Unmarshal(raw, &v.Limit); e != nil {
@@ -407,4 +420,15 @@ func (s Service) providerKeys(ctx context.Context, raw []byte) (any, error) {
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+func validMethodMetadata(icon string, sort int) bool {
+	if sort < 0 || sort > 999 {
+		return false
+	}
+	switch icon {
+	case "payment", "alipay", "wechat", "bank":
+		return true
+	}
+	return false
 }

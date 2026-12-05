@@ -13,6 +13,9 @@ import (
 )
 
 type profile struct {
+	DefaultFeeBP int    `json:"default_fee_bp"`
+	Industry     string `json:"industry"`
+	MerchantType string `json:"merchant_type"`
 	MerchantID   uint64 `json:"merchant_id"`
 	LegalName    string `json:"legal_name"`
 	ContactName  string `json:"contact_name"`
@@ -25,7 +28,7 @@ type profile struct {
 var phonePattern = regexp.MustCompile(`^[+0-9() .-]{3,32}$`)
 
 func validProfile(p profile) bool {
-	if p.MerchantID == 0 || len(p.LegalName) > 128 || len(p.ContactName) > 64 || len(p.ContactEmail) > 254 || len(p.ContactPhone) > 32 || len(p.Remark) > 512 {
+	if p.DefaultFeeBP < 0 || p.DefaultFeeBP > 10000 || len(p.Industry) > 128 || len(p.MerchantType) > 64 || p.MerchantID == 0 || len(p.LegalName) > 128 || len(p.ContactName) > 64 || len(p.ContactEmail) > 254 || len(p.ContactPhone) > 32 || len(p.Remark) > 512 {
 		return false
 	}
 	if p.ContactEmail != "" {
@@ -59,13 +62,16 @@ func (s Service) merchantProfile(ctx context.Context, raw []byte, save bool) (an
 	}
 	var current profile
 	current.MerchantID = mid
-	e = tx.QueryRowContext(ctx, "SELECT legal_name,contact_name,contact_email,contact_phone,remark,version FROM merchant_profile WHERE merchant_id=?", mid).Scan(&current.LegalName, &current.ContactName, &current.ContactEmail, &current.ContactPhone, &current.Remark, &current.Version)
+	current.DefaultFeeBP = 60
+	e = tx.QueryRowContext(ctx, "SELECT legal_name,contact_name,contact_email,contact_phone,remark,version,industry,merchant_type,default_fee_bp FROM merchant_profile WHERE merchant_id=?", mid).Scan(&current.LegalName, &current.ContactName, &current.ContactEmail, &current.ContactPhone, &current.Remark, &current.Version, &current.Industry, &current.MerchantType, &current.DefaultFeeBP)
 	if e != nil && e != sql.ErrNoRows {
 		return nil, e
 	}
 	if !save {
 		return current, tx.Commit()
 	}
+	p.Industry = strings.TrimSpace(p.Industry)
+	p.MerchantType = strings.TrimSpace(p.MerchantType)
 	p.LegalName = strings.TrimSpace(p.LegalName)
 	p.ContactName = strings.TrimSpace(p.ContactName)
 	p.ContactEmail = strings.TrimSpace(p.ContactEmail)
@@ -78,9 +84,9 @@ func (s Service) merchantProfile(ctx context.Context, raw []byte, save bool) (an
 		return nil, status.Error(codes.Aborted, "profile changed; reload")
 	}
 	if current.Version == 0 {
-		_, e = tx.ExecContext(ctx, "INSERT INTO merchant_profile(merchant_id,legal_name,contact_name,contact_email,contact_phone,remark) VALUES(?,?,?,?,?,?)", mid, p.LegalName, p.ContactName, p.ContactEmail, p.ContactPhone, p.Remark)
+		_, e = tx.ExecContext(ctx, "INSERT INTO merchant_profile(merchant_id,legal_name,contact_name,contact_email,contact_phone,remark,industry,merchant_type,default_fee_bp) VALUES(?,?,?,?,?,?,?,?,?)", mid, p.LegalName, p.ContactName, p.ContactEmail, p.ContactPhone, p.Remark, p.Industry, p.MerchantType, p.DefaultFeeBP)
 	} else {
-		_, e = tx.ExecContext(ctx, "UPDATE merchant_profile SET legal_name=?,contact_name=?,contact_email=?,contact_phone=?,remark=?,version=version+1 WHERE merchant_id=?", p.LegalName, p.ContactName, p.ContactEmail, p.ContactPhone, p.Remark, mid)
+		_, e = tx.ExecContext(ctx, "UPDATE merchant_profile SET legal_name=?,contact_name=?,contact_email=?,contact_phone=?,remark=?,industry=?,merchant_type=?,default_fee_bp=?,version=version+1 WHERE merchant_id=?", p.LegalName, p.ContactName, p.ContactEmail, p.ContactPhone, p.Remark, p.Industry, p.MerchantType, p.DefaultFeeBP, mid)
 	}
 	if e != nil {
 		return nil, e

@@ -9,6 +9,7 @@ import {
   signingMaterial,
   type RefundRequest
 } from './hmac'
+import CopyButton from '../shared/CopyButton.vue'
 import DataWorkspace from '../shared/DataWorkspace.vue'
 import Overview from '../shared/Overview.vue'
 import RefundCreate from './RefundCreate.vue'
@@ -523,7 +524,7 @@ onUnmounted(() => disconnect(true))
             @click="makePreview"
             >生成签名</n-button
           ><n-alert v-if="error" type="error">{{ error }}</n-alert
-          ><n-modal
+          ><n-modal class="secondary-dialog"
             v-model:show="previewOpen"
             preset="card"
             title="签名调试结果"
@@ -531,11 +532,11 @@ onUnmounted(() => disconnect(true))
             ><n-alert type="success" class="page-notice"
               >本地签名已生成；未发送请求、未进行服务端验签，不代表真实交易成功。</n-alert
             ><template v-if="preview"
-              ><p>规范化字符串（Canonical String）</p>
+              ><div class="section-head"><strong>规范化字符串（Canonical String）</strong><CopyButton :value="preview.canonical" /></div>
               <pre class="response-pre">{{ preview.canonical }}</pre>
-              <p>请求体 SHA-256</p>
+              <div class="section-head"><strong>请求体 SHA-256</strong><CopyButton :value="preview.canonical.split('\n')[5]" /></div>
               <pre class="response-pre">{{ preview.canonical.split('\n')[5] }}</pre>
-              <p>生成签名（HMAC-SHA256）</p>
+              <div class="section-head"><strong>生成签名（HMAC-SHA256）</strong><CopyButton :value="preview.signature" /></div>
               <pre class="response-pre">{{ preview.signature }}</pre></template
             ><template #footer
               ><n-space justify="end"

@@ -143,7 +143,7 @@ onUnmounted(() => {
       }}</n-button>
     </div>
   </section>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="show"
     preset="card"
     title="申请退款"

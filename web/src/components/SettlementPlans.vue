@@ -243,7 +243,7 @@ onMounted(init)
       >当前账号只有查看权限，没有结算计划复核/预占权限。</n-alert
     >
   </section>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="show"
     preset="card"
     :title="decision === 'PREPARE' ? '复核并准备出款' : '驳回结算计划'"
@@ -254,7 +254,7 @@ onMounted(init)
       >操作对象：商户 {{ merchantId }} · 策略版本 {{ selected?.policy_version }} · 建议金额
       {{ money(selected?.suggested_minor) }}。金额来自已保存快照，不允许在此修改。</n-alert
     >
-    <p>复核依据 / 驳回原因</p>
+<div class="secondary-summary"><dl><dt>商户</dt><dd>{{ merchants.find(m=>Number(m.id)===merchantId)?.name || merchantId }}</dd><dt>计划日期</dt><dd>{{ selected?.due_at }}</dd><dt>建议金额</dt><dd>{{ money(selected?.suggested_minor) }}</dd><dt>策略版本</dt><dd>{{ selected?.policy_version }}</dd></dl></div><p>复核依据 / 驳回原因</p>
     <n-input
       v-model:value="reason"
       type="textarea"

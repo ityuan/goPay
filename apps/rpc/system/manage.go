@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/mail"
 	"net/url"
 	"strings"
 
@@ -105,13 +106,14 @@ func validConfigValue(key string, raw json.RawMessage) bool {
 }
 
 type Role struct {
+	Description string   `json:"description"`
 	ID          uint64   `json:"id"`
 	Name        string   `json:"name"`
 	Permissions []string `json:"permissions"`
 }
 
 func (s Service) roleList(ctx context.Context) (any, error) {
-	rows, e := s.DB.QueryContext(ctx, "SELECT id,name,permissions FROM sys_role ORDER BY id LIMIT 500")
+	rows, e := s.DB.QueryContext(ctx, "SELECT id,name,permissions,description FROM sys_role ORDER BY id LIMIT 500")
 	if e != nil {
 		return nil, e
 	}
@@ -120,7 +122,7 @@ func (s Service) roleList(ctx context.Context) (any, error) {
 	for rows.Next() {
 		var v Role
 		var b []byte
-		if e = rows.Scan(&v.ID, &v.Name, &b); e != nil {
+		if e = rows.Scan(&v.ID, &v.Name, &b, &v.Description); e != nil {
 			return nil, e
 		}
 		if e = json.Unmarshal(b, &v.Permissions); e != nil {
@@ -137,7 +139,7 @@ func (s Service) roleSave(ctx context.Context, raw []byte) (any, error) {
 		return nil, e
 	}
 	v.Name = strings.TrimSpace(v.Name)
-	if v.Name == "" || len(v.Name) > 64 {
+	if len(v.Description) > 256 || v.Name == "" || len(v.Name) > 64 {
 		return nil, rpcwire.Bad("invalid role name")
 	}
 	allowed := map[string]bool{}
@@ -157,27 +159,30 @@ func (s Service) roleSave(ctx context.Context, raw []byte) (any, error) {
 		return nil, e
 	}
 	if v.ID == 0 {
-		res, e := s.DB.ExecContext(ctx, "INSERT INTO sys_role(name,permissions) VALUES(?,?)", v.Name, string(b))
+		res, e := s.DB.ExecContext(ctx, "INSERT INTO sys_role(name,permissions,description) VALUES(?,?,?)", v.Name, string(b), v.Description)
 		if e != nil {
 			return nil, e
 		}
 		id, e := res.LastInsertId()
 		return map[string]int64{"id": id}, e
 	}
-	_, e = s.DB.ExecContext(ctx, "UPDATE sys_role SET name=?,permissions=? WHERE id=?", v.Name, string(b), v.ID)
+	_, e = s.DB.ExecContext(ctx, "UPDATE sys_role SET name=?,permissions=?,description=? WHERE id=?", v.Name, string(b), v.Description, v.ID)
 	return map[string]uint64{"id": v.ID}, e
 }
 
 type AdminRow struct {
-	ID       uint64 `json:"id"`
-	Username string `json:"username"`
-	RoleID   *int64 `json:"role_id"`
-	Root     bool   `json:"root"`
-	Status   int    `json:"status"`
+	DisplayName string `json:"display_name"`
+	Phone       string `json:"phone"`
+	Email       string `json:"email"`
+	ID          uint64 `json:"id"`
+	Username    string `json:"username"`
+	RoleID      *int64 `json:"role_id"`
+	Root        bool   `json:"root"`
+	Status      int    `json:"status"`
 }
 
 func (s Service) adminList(ctx context.Context) (any, error) {
-	rows, e := s.DB.QueryContext(ctx, "SELECT id,username,role_id,is_root,status FROM sys_admin ORDER BY id LIMIT 500")
+	rows, e := s.DB.QueryContext(ctx, "SELECT id,username,role_id,is_root,status,display_name,phone,email FROM sys_admin ORDER BY id LIMIT 500")
 	if e != nil {
 		return nil, e
 	}
@@ -185,7 +190,7 @@ func (s Service) adminList(ctx context.Context) (any, error) {
 	out := []AdminRow{}
 	for rows.Next() {
 		var v AdminRow
-		if e = rows.Scan(&v.ID, &v.Username, &v.RoleID, &v.Root, &v.Status); e != nil {
+		if e = rows.Scan(&v.ID, &v.Username, &v.RoleID, &v.Root, &v.Status, &v.DisplayName, &v.Phone, &v.Email); e != nil {
 			return nil, e
 		}
 		out = append(out, v)
@@ -195,14 +200,20 @@ func (s Service) adminList(ctx context.Context) (any, error) {
 
 func (s Service) adminSave(ctx context.Context, raw []byte) (any, error) {
 	var v struct {
-		ID       uint64 `json:"id"`
-		Username string `json:"username"`
-		Password string `json:"password"`
-		RoleID   uint64 `json:"role_id"`
-		Status   int    `json:"status"`
+		DisplayName string `json:"display_name"`
+		Phone       string `json:"phone"`
+		Email       string `json:"email"`
+		ID          uint64 `json:"id"`
+		Username    string `json:"username"`
+		Password    string `json:"password"`
+		RoleID      uint64 `json:"role_id"`
+		Status      int    `json:"status"`
 	}
 	if e := rpcwire.Decode(raw, &v); e != nil {
 		return nil, e
+	}
+	if !validAdminContact(v.DisplayName, v.Phone, v.Email) {
+		return nil, rpcwire.Bad("invalid administrator contact information")
 	}
 	if v.RoleID == 0 || (v.Status != 0 && v.Status != 1) {
 		return nil, rpcwire.Bad("invalid role or status")
@@ -219,7 +230,7 @@ func (s Service) adminSave(ctx context.Context, raw []byte) (any, error) {
 		if !usernamePattern.MatchString(v.Username) {
 			return nil, rpcwire.Bad("invalid username")
 		}
-		res, e := s.DB.ExecContext(ctx, "INSERT INTO sys_admin(username,password_hash,role_id,status) VALUES(?,?,?,?)", v.Username, hash, v.RoleID, v.Status)
+		res, e := s.DB.ExecContext(ctx, "INSERT INTO sys_admin(username,password_hash,role_id,status,display_name,phone,email) VALUES(?,?,?,?,?,?,?)", v.Username, hash, v.RoleID, v.Status, v.DisplayName, v.Phone, v.Email)
 		if e != nil {
 			return nil, e
 		}
@@ -241,9 +252,9 @@ func (s Service) adminSave(ctx context.Context, raw []byte) (any, error) {
 		return nil, status.Error(codes.PermissionDenied, "installation root account is protected")
 	}
 	if hash != "" {
-		_, e = tx.ExecContext(ctx, "UPDATE sys_admin SET role_id=?,status=?,password_hash=?,token_version=token_version+1,failed_count=0,locked_until=NULL WHERE id=?", v.RoleID, v.Status, hash, v.ID)
+		_, e = tx.ExecContext(ctx, "UPDATE sys_admin SET display_name=?,phone=?,email=?,role_id=?,status=?,password_hash=?,token_version=token_version+1,failed_count=0,locked_until=NULL WHERE id=?", v.DisplayName, v.Phone, v.Email, v.RoleID, v.Status, hash, v.ID)
 	} else {
-		_, e = tx.ExecContext(ctx, "UPDATE sys_admin SET role_id=?,status=?,token_version=token_version+1 WHERE id=?", v.RoleID, v.Status, v.ID)
+		_, e = tx.ExecContext(ctx, "UPDATE sys_admin SET display_name=?,phone=?,email=?,role_id=?,status=?,token_version=token_version+1 WHERE id=?", v.DisplayName, v.Phone, v.Email, v.RoleID, v.Status, v.ID)
 	}
 	if e != nil {
 		return nil, e
@@ -252,4 +263,20 @@ func (s Service) adminSave(ctx context.Context, raw []byte) (any, error) {
 		return nil, e
 	}
 	return map[string]uint64{"id": v.ID}, nil
+}
+
+func validAdminContact(name, phone, email string) bool {
+	if len(name) > 64 || len(phone) > 32 || len(email) > 254 {
+		return false
+	}
+	if strings.ContainsAny(phone, "\r\n") {
+		return false
+	}
+	if email != "" {
+		a, e := mail.ParseAddress(email)
+		if e != nil || a.Address != email {
+			return false
+		}
+	}
+	return true
 }

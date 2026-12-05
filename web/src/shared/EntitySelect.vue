@@ -19,7 +19,7 @@ const options = computed(() => [...new Map(rows.value.map(row => {
   const id = Number(row.id ?? row.channel_id)
   const name = row.name ?? row.channel_name ?? ''
   const code = row.code ?? row.channel_code ?? row.merchant_code ?? ''
-  return [id, { label: [name, code, '#' + id].filter(Boolean).join(' · '), value: id }] as const
+  return [id, { label: (props.kind === 'channel' ? [name, code] : [name, code, '#' + id]).filter(Boolean).join(' · ') || '名称暂不可用', value: id }] as const
 }).filter(([id]) => Number.isSafeInteger(id) && id > 0)).values()])
 async function refresh() {
   if (loading.value) return

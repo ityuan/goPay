@@ -103,7 +103,7 @@ useOperationNotice(notice)
     ></n-space
   >
   <n-alert v-if="error" type="error" class="page-notice">{{ error }}</n-alert
-  ><n-card v-if="form" :title="form.code + ' · ' + form.name" class="management-card">
+  ><n-card v-if="form" :title="form.code + ' · ' + form.name" class="management-card secondary-surface">
     <n-tabs v-model:value="tab" type="line">
       <n-tab-pane name="base" tab="基本信息"
         ><n-form label-placement="top" class="long-form-grid"
@@ -166,7 +166,7 @@ useOperationNotice(notice)
     </n-tabs></n-card
   >
   <p v-else-if="loading" class="muted">正在加载商户资料…</p>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="confirm"
     preset="card"
     title="确认停用商户"
@@ -174,7 +174,7 @@ useOperationNotice(notice)
     :mask-closable="false"
     :closable="false"
     ><n-alert type="warning">停用后不能新增收款，已有订单继续按服务端状态处理。</n-alert>
-    <p>{{ original?.code }} · {{ original?.name }}</p>
+    <div class="secondary-summary"><dl><dt>商户编号</dt><dd>{{ original?.code }}</dd><dt>商户名称</dt><dd>{{ original?.name }}</dd></dl></div><section class="secondary-section"><h3>停用影响</h3><ul class="secondary-hint"><li>停止新增收款和新的通道准入。</li><li>历史订单继续按原状态流转，可查询和对账。</li><li>重新启用后恢复新增交易资格。</li></ul></section>
     <template #footer
       ><n-space justify="end"
         ><n-button :disabled="busy" @click="confirm = false">取消</n-button

@@ -8,6 +8,7 @@ const props = defineProps<{ merchantId: number }>()
 const rows = ref<Row[]>([]),
   username = ref(''),
   password = ref(''),
+  passwordAgain = ref(''),
   busy = ref(false),
   error = ref(''),
   notice = ref(''),
@@ -27,6 +28,7 @@ async function load() {
 }
 async function save() {
   if (busy.value) return
+  if (password.value !== passwordAgain.value || new TextEncoder().encode(password.value).length < 12) { error.value = '两次密码需一致，且至少 12 字节'; return }
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -44,6 +46,7 @@ async function save() {
     confirm.value = false
   } finally {
     password.value = ''
+    passwordAgain.value = ''
     busy.value = false
   }
 }
@@ -61,18 +64,19 @@ useOperationNotice(notice)
       ><n-form-item label="所有者账号"
         ><n-input v-model:value="username" :disabled="!!owner || busy" /></n-form-item
       ><n-form-item label="新密码（至少 12 字节）"
-        ><n-input v-model:value="password" type="password" :disabled="busy" /></n-form-item></n-form
-    ><n-button type="primary" :disabled="!username || !password || busy" @click="confirm = true">{{
+        ><n-input v-model:value="password" type="password" show-password-on="click" :disabled="busy" /></n-form-item
+      ><n-form-item label="确认新密码"><n-input v-model:value="passwordAgain" type="password" show-password-on="click" :disabled="busy" /></n-form-item></n-form
+    ><n-button type="primary" :disabled="!username || !password || password !== passwordAgain || busy" @click="confirm = true">{{
       owner ? '重置所有者密码' : '开通所有者账号'
     }}</n-button
-    ><n-modal
+    ><n-modal class="secondary-dialog"
       :show="confirm"
       preset="card"
       title="确认账号变更"
       style="width: min(460px, 94vw)"
       :closable="false"
       :mask-closable="false"
-      ><p>请通过安全的独立渠道向商户交付密码。现有会话将失效。</p>
+      ><n-alert type="warning">重置后，旧密码和现有登录会话立即失效。请通过安全渠道交付新密码。</n-alert><div class="secondary-summary"><dl><dt>商户 ID</dt><dd>{{ merchantId }}</dd><dt>所有者账号</dt><dd>{{ username }}</dd></dl></div>
       <template #footer
         ><n-space justify="end"
           ><n-button :disabled="busy" @click="confirm = false">取消</n-button

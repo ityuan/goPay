@@ -8,7 +8,8 @@ import {
   NButton,
   NSpace,
   NDivider,
-  NInput,
+  NTimePicker,
+  NTag,
   NAlert,
   NText
 } from 'naive-ui'
@@ -119,7 +120,7 @@ watch(
 </script>
 <template>
   <n-alert v-if="merchant" type="info">仅控制当前商户与当前通道，平台限制始终同时生效。</n-alert>
-  <n-form label-placement="top" style="max-width: 850px">
+  <n-form label-placement="top" class="secondary-surface" style="max-width: 850px">
     <n-divider title-placement="left">日限额</n-divider>
     <n-form-item label="启用日限额"><n-switch v-model:value="form.daily" /></n-form-item>
     <n-form-item v-if="form.daily" label="每日准入金额上限（元）"
@@ -137,15 +138,30 @@ watch(
         ><n-input-number v-model:value="form.singleMax" :min="0" :precision="2" /></n-form-item
     ></n-space>
     <n-divider title-placement="left">每日交易时段</n-divider>
-    <n-space v-for="(p, i) in form.periods" :key="i" style="margin-bottom: 8px"
-      ><n-input v-model:value="p.start" placeholder="HH:mm" /><n-text>至</n-text
-      ><n-input v-model:value="p.end" placeholder="HH:mm" /><n-button
-        quaternary
-        type="error"
-        @click="form.periods.splice(i, 1)"
-        >移除</n-button
-      ></n-space
-    >
+    <div v-for="(p, i) in form.periods" :key="i" class="period-row">
+      <span class="secondary-hint">时段 {{ i + 1 }}</span>
+      <n-time-picker
+        :formatted-value="p.start"
+        value-format="HH:mm"
+        format="HH:mm"
+        :clearable="false"
+        @update:formatted-value="v => (p.start = v ?? '')"
+        aria-label="开始时间"
+      />
+      <span class="secondary-hint">至</span>
+      <n-time-picker
+        :formatted-value="p.end"
+        value-format="HH:mm"
+        format="HH:mm"
+        :clearable="false"
+        @update:formatted-value="v => (p.end = v ?? '')"
+        aria-label="结束时间"
+      />
+      <n-tag v-if="p.start > p.end" type="info" size="small" round>次日</n-tag>
+      <n-button quaternary type="error" aria-label="删除该时段" @click="form.periods.splice(i, 1)"
+        >删除</n-button
+      >
+    </div>
     <n-button dashed @click="form.periods.push({ start: '00:00', end: '01:00' })"
       >添加时段</n-button
     >
@@ -167,3 +183,16 @@ watch(
     <n-alert v-if="error" type="error">{{ error }}</n-alert>
   </n-form>
 </template>
+
+<style scoped>
+.period-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.period-row .n-time-picker {
+  width: 132px;
+}
+</style>

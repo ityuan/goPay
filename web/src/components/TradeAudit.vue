@@ -165,7 +165,7 @@ onUnmounted(() => {
         size="small"
     /></template>
   </section>
-  <n-modal
+  <n-modal class="secondary-dialog"
     :show="queryOpen"
     preset="card"
     title="确认可信上游查单"

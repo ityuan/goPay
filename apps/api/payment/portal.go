@@ -14,6 +14,7 @@ import (
 
 	"github.com/ityuan/goPay/apps/rpc/merchant"
 	"github.com/ityuan/goPay/apps/rpc/trade"
+	"github.com/ityuan/goPay/pkg/presentation"
 	"github.com/ityuan/goPay/pkg/rpcwire"
 )
 
@@ -245,6 +246,7 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 			fail(w, e)
 			return
 		}
+		out = presentation.ChannelNames(ctx, out, g.Channel)
 		write(w, 200, out, "success")
 		return
 	}
@@ -357,5 +359,6 @@ func (g Gateway) portal(w http.ResponseWriter, r *http.Request) {
 		fail(w, e)
 		return
 	}
+	out = presentation.ChannelNames(ctx, out, g.Channel)
 	write(w, 200, out, "success")
 }
