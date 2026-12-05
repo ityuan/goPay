@@ -13,11 +13,11 @@ import (
 const maxSettlementCSVBytes = 10 << 20
 
 type SettlementCSVImport struct {
-	BatchNo      string    `json:"batch_no"`
-	ChannelID    uint64    `json:"channel_id"`
-	Currency     string    `json:"currency"`
+	BatchNo       string    `json:"batch_no"`
+	ChannelID     uint64    `json:"channel_id"`
+	Currency      string    `json:"currency"`
 	StatementDate time.Time `json:"statement_date"`
-	CSVContent   string    `json:"csv_content"`
+	CSVContent    string    `json:"csv_content"`
 }
 
 // parseSettlementCSV parses the provider-neutral GoPay statement format.
@@ -71,11 +71,11 @@ func parseSettlementCSV(content string) ([]SettlementLine, error) {
 		}
 		value := func(name string) string { return strings.TrimSpace(record[columns[name]]) }
 		line := SettlementLine{
-			TransactionType: strings.ToUpper(value("transaction_type")),
-			ProviderTradeNo: value("provider_trade_no"),
+			TransactionType:  strings.ToUpper(value("transaction_type")),
+			ProviderTradeNo:  value("provider_trade_no"),
 			ProviderRefundNo: value("provider_refund_no"),
-			PayNo: value("pay_no"),
-			Currency: strings.ToUpper(value("currency")),
+			PayNo:            value("pay_no"),
+			Currency:         strings.ToUpper(value("currency")),
 		}
 		amount, parseErr := strconv.ParseInt(value("amount"), 10, 64)
 		if parseErr != nil || amount <= 0 {

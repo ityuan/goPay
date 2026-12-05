@@ -1,17 +1,134 @@
 <script setup lang="ts">
-import {computed,onMounted,ref} from 'vue'
-import {NAlert,NButton,NDataTable,NInput,NModal,NSpace,type DataTableColumns} from 'naive-ui'
-import {api} from '../api'
+import { computed, onMounted, ref } from 'vue'
+import {
+  NAlert,
+  NButton,
+  NDataTable,
+  NInput,
+  NModal,
+  NSpace,
+  type DataTableColumns
+} from 'naive-ui'
+import { api } from '../api'
 import TradeAudit from './TradeAudit.vue'
-import type {Row} from '../shared/operations'
-const props=defineProps<{eventKey:string;canManage?:boolean;canQuery?:boolean}>()
-const emit=defineEmits<{changed:[]}>()
-const item=ref<Row|null>(null),action=ref(''),reason=ref(''),request=ref(''),busy=ref(false),error=ref('')
-const actions=computed(()=>{switch(item.value?.state){case 'OPEN':return [{code:'claim',name:'认领'}];case 'INVESTIGATING':return [{code:'note',name:'调查记录'},{code:'escalate',name:'提交复核'}];case 'ESCALATED':return [{code:'review',name:'独立复核'},{code:'claim',name:'重新认领'}];case 'REVIEWED':return [{code:'reopen',name:'重新打开'}];default:return []}})
-const columns:DataTableColumns<Row>=[{title:'操作人',key:'actor_id'},{title:'动作',key:'action'},{title:'说明',key:'reason',minWidth:160},{title:'新状态',key:'to_state'},{title:'时间',key:'created_at',minWidth:180}]
-async function load(){try{item.value=await api<Row>('exception.get',{event_key:props.eventKey})}catch(e){error.value=(e as Error).message}}
-function begin(a:string){action.value=a;reason.value='';request.value=crypto.randomUUID().replaceAll('-','');error.value=''}
-async function submit(){if(!item.value||busy.value||!reason.value.trim())return;busy.value=true;error.value='';try{await api('exception.process',{event_key:props.eventKey,version:item.value.version,request_key:request.value,action:action.value,reason:reason.value.trim()});action.value='';await load();emit('changed')}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
+import type { Row } from '../shared/operations'
+const props = defineProps<{ eventKey: string; canManage?: boolean; canQuery?: boolean }>()
+const emit = defineEmits<{ changed: [] }>()
+const item = ref<Row | null>(null),
+  action = ref(''),
+  reason = ref(''),
+  request = ref(''),
+  busy = ref(false),
+  error = ref('')
+const actions = computed(() => {
+  switch (item.value?.state) {
+    case 'OPEN':
+      return [{ code: 'claim', name: '认领' }]
+    case 'INVESTIGATING':
+      return [
+        { code: 'note', name: '调查记录' },
+        { code: 'escalate', name: '提交复核' }
+      ]
+    case 'ESCALATED':
+      return [
+        { code: 'review', name: '独立复核' },
+        { code: 'claim', name: '重新认领' }
+      ]
+    case 'REVIEWED':
+      return [{ code: 'reopen', name: '重新打开' }]
+    default:
+      return []
+  }
+})
+const columns: DataTableColumns<Row> = [
+  { title: '操作人', key: 'actor_id' },
+  { title: '动作', key: 'action' },
+  { title: '说明', key: 'reason', minWidth: 160 },
+  { title: '新状态', key: 'to_state' },
+  { title: '时间', key: 'created_at', minWidth: 180 }
+]
+async function load() {
+  try {
+    item.value = await api<Row>('exception.get', { event_key: props.eventKey })
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+function begin(a: string) {
+  action.value = a
+  reason.value = ''
+  request.value = crypto.randomUUID().replaceAll('-', '')
+  error.value = ''
+}
+async function submit() {
+  if (!item.value || busy.value || !reason.value.trim()) return
+  busy.value = true
+  error.value = ''
+  try {
+    await api('exception.process', {
+      event_key: props.eventKey,
+      version: item.value.version,
+      request_key: request.value,
+      action: action.value,
+      reason: reason.value.trim()
+    })
+    action.value = ''
+    await load()
+    emit('changed')
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
 onMounted(load)
 </script>
-<template><section class="detail-summary"><h3>异常调查与复核</h3><n-alert type="info">独立调查流程仅记录人员、状态与理由，不代表资金问题已解决。资金纠正须经可信退款、对账、调账或冲正流程；不得人工写入支付成功。</n-alert><n-alert v-if="error" type="error">{{error}}</n-alert><template v-if="item"><p>状态 {{item.state}} · 处理人 {{item.assignee||'未认领'}} · 版本 {{item.version}}</p><n-space v-if="canManage"><n-button v-for="a in actions" :key="a.code" @click="begin(a.code)">{{a.name}}</n-button><n-button @click="load">刷新</n-button></n-space><n-data-table :data="item.events" :columns="columns" :pagination="{pageSize:10}" size="small"/><TradeAudit :key="item.pay_no" kind="payment" :reference="item.pay_no" :payment-status="item.payment_status" :can-query="canQuery"/></template></section><n-modal :show="!!action" preset="card" title="确认异常处置" style="width:min(480px,94vw)" :closable="false" :mask-closable="false"><n-input v-model:value="reason" type="textarea" :maxlength="512" placeholder="调查依据、处理记录或后续责任" :disabled="busy"/><n-alert v-if="error" type="error">{{error}}</n-alert><template #footer><n-space justify="end"><n-button :disabled="busy" @click="action=''">取消</n-button><n-button type="primary" :loading="busy" :disabled="!reason.trim()" @click="submit">确认</n-button></n-space></template></n-modal></template>
+<template>
+  <section class="detail-summary">
+    <h3>异常调查与复核</h3>
+    <n-alert type="info"
+      >独立调查流程仅记录人员、状态与理由，不代表资金问题已解决。资金纠正须经可信退款、对账、调账或冲正流程；不得人工写入支付成功。</n-alert
+    ><n-alert v-if="error" type="error">{{ error }}</n-alert
+    ><template v-if="item"
+      ><p>
+        状态 {{ item.state }} · 处理人 {{ item.assignee || '未认领' }} · 版本 {{ item.version }}
+      </p>
+      <n-space v-if="canManage"
+        ><n-button v-for="a in actions" :key="a.code" @click="begin(a.code)">{{ a.name }}</n-button
+        ><n-button @click="load">刷新</n-button></n-space
+      ><n-data-table
+        :data="item.events"
+        :columns="columns"
+        :pagination="{ pageSize: 10 }"
+        size="small" /><TradeAudit
+        :key="item.pay_no"
+        kind="payment"
+        :reference="item.pay_no"
+        :payment-status="item.payment_status"
+        :can-query="canQuery"
+    /></template>
+  </section>
+  <n-modal
+    :show="!!action"
+    preset="card"
+    title="确认异常处置"
+    style="width: min(480px, 94vw)"
+    :closable="false"
+    :mask-closable="false"
+    ><n-input
+      v-model:value="reason"
+      type="textarea"
+      :maxlength="512"
+      placeholder="调查依据、处理记录或后续责任"
+      :disabled="busy"
+    /><n-alert v-if="error" type="error">{{ error }}</n-alert
+    ><template #footer
+      ><n-space justify="end"
+        ><n-button :disabled="busy" @click="action = ''">取消</n-button
+        ><n-button type="primary" :loading="busy" :disabled="!reason.trim()" @click="submit"
+          >确认</n-button
+        ></n-space
+      ></template
+    ></n-modal
+  >
+</template>

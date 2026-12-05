@@ -15,25 +15,25 @@ import (
 )
 
 type QuotaEvent struct {
-	PayNo     string    `json:"pay_no"`
-	ChannelID uint64    `json:"channel_id"`
-	FeeBP     int       `json:"fee_bp"`
-	TradeNo   string    `json:"trade_no"`
-	OrderNo   string    `json:"order_no"`
-	MerchantID uint64   `json:"merchant_id"`
-	Amount    int64     `json:"amount"`
-	Currency  string    `json:"currency"`
-	PaidAt    time.Time `json:"paid_at"`
-	State     string    `json:"state"`
+	PayNo      string    `json:"pay_no"`
+	ChannelID  uint64    `json:"channel_id"`
+	FeeBP      int       `json:"fee_bp"`
+	TradeNo    string    `json:"trade_no"`
+	OrderNo    string    `json:"order_no"`
+	MerchantID uint64    `json:"merchant_id"`
+	Amount     int64     `json:"amount"`
+	Currency   string    `json:"currency"`
+	PaidAt     time.Time `json:"paid_at"`
+	State      string    `json:"state"`
 }
 
 type outboxDeadLetter struct {
-	EventID       string    `json:"event_id"`
-	EventType     string    `json:"event_type"`
-	ErrorCode     string    `json:"error_code"`
-	ErrorMessage  string    `json:"error_message"`
-	Attempts      uint32    `json:"attempts"`
-	FailedAt      time.Time `json:"failed_at"`
+	EventID      string    `json:"event_id"`
+	EventType    string    `json:"event_type"`
+	ErrorCode    string    `json:"error_code"`
+	ErrorMessage string    `json:"error_message"`
+	Attempts     uint32    `json:"attempts"`
+	FailedAt     time.Time `json:"failed_at"`
 }
 
 func validateQuotaEvent(kind string, v QuotaEvent) error {

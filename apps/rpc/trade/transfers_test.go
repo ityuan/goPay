@@ -5,7 +5,7 @@ import "testing"
 func TestTransferTransitionRequiresIndependentReviewAndLocksTerminalStates(t *testing.T) {
 	tests := []struct {
 		name, state, action, requester, actor, want string
-		ok bool
+		ok                                          bool
 	}{
 		{"requester cannot approve own transfer", "REQUESTED", "review", "merchant_1", "merchant_1", "REQUESTED", false},
 		{"independent operator can review", "REQUESTED", "review", "merchant_1", "admin_2", "REVIEWED_WAITING_EXECUTOR", true},

@@ -76,12 +76,12 @@ func TestRefundWorkerLedgerRetryIsIdempotent(t *testing.T) {
 	bizNo := seedSucceededPaymentForRefund(t, tradeDB, merchantID, merchantOrderNo, 1000)
 
 	refund, err := (Service{DB: tradeDB}).CreateRefund(ctx, CreateRefundRequest{
-		MerchantID: merchantID,
-		IdempotencyKey: "ci_refund_worker_" + suffix,
-		MerchantOrderNo: merchantOrderNo,
+		MerchantID:       merchantID,
+		IdempotencyKey:   "ci_refund_worker_" + suffix,
+		MerchantOrderNo:  merchantOrderNo,
 		MerchantRefundNo: "CI_REFUND_WORKER_" + suffix,
-		Amount: 400,
-		Reason: "refund worker recovery integration",
+		Amount:           400,
+		Reason:           "refund worker recovery integration",
 	})
 	if err != nil {
 		t.Fatal("create refund", err)
@@ -243,12 +243,12 @@ func TestRefundRetryPersistsAfterCancellationAndFencesStaleLease(t *testing.T) {
 	merchantOrderNo := "CI_REFUND_LEASE_" + suffix
 	seedSucceededPaymentForRefund(t, db, merchantID, merchantOrderNo, 1000)
 	refund, err := (Service{DB: db}).CreateRefund(ctx, CreateRefundRequest{
-		MerchantID: merchantID,
-		IdempotencyKey: "ci_refund_lease_" + suffix,
-		MerchantOrderNo: merchantOrderNo,
+		MerchantID:       merchantID,
+		IdempotencyKey:   "ci_refund_lease_" + suffix,
+		MerchantOrderNo:  merchantOrderNo,
 		MerchantRefundNo: "CI_REFUND_LEASE_" + suffix,
-		Amount: 100,
-		Reason: "lease fencing integration",
+		Amount:           100,
+		Reason:           "lease fencing integration",
 	})
 	if err != nil {
 		t.Fatal(err)

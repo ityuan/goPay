@@ -22,16 +22,16 @@ func seedSucceededPaymentForRefund(t *testing.T, db *sql.DB, merchantID uint64, 
 	defer cancel()
 
 	created, err := (Service{DB: db}).Create(ctx, CreateRequest{
-		MerchantID: merchantID,
+		MerchantID:     merchantID,
 		IdempotencyKey: "ci_seed_" + merchantOrderNo,
 		Payment: CreatePayment{
 			MerchantOrderNo: merchantOrderNo,
-			Subject: "Refund concurrency test",
-			Amount: amount,
-			Currency: "CNY",
-			PaymentMethod: "alipay",
-			NotifyURL: "https://example.com/notify",
-			ExpireSeconds: 900,
+			Subject:         "Refund concurrency test",
+			Amount:          amount,
+			Currency:        "CNY",
+			PaymentMethod:   "alipay",
+			NotifyURL:       "https://example.com/notify",
+			ExpireSeconds:   900,
 		},
 	})
 	if err != nil {
@@ -56,13 +56,13 @@ func seedSucceededPaymentForRefund(t *testing.T, db *sql.DB, merchantID uint64, 
 		t.Fatal("dispatch payment", err)
 	}
 	if err = executor.RecordFact(ctx, VerifiedFact{
-		PayNo: attempt.PayNo,
+		PayNo:     attempt.PayNo,
 		ChannelID: attempt.ChannelID,
-		Amount: amount,
-		Currency: "CNY",
-		TradeNo: "TRADE_" + merchantOrderNo,
-		PaidAt: time.Now().UTC().Truncate(time.Microsecond),
-		Event: domain.VerifiedSuccess,
+		Amount:    amount,
+		Currency:  "CNY",
+		TradeNo:   "TRADE_" + merchantOrderNo,
+		PaidAt:    time.Now().UTC().Truncate(time.Microsecond),
+		Event:     domain.VerifiedSuccess,
 	}); err != nil {
 		t.Fatal("record payment success", err)
 	}
@@ -95,12 +95,12 @@ func TestConcurrentRefundIdempotencyAndAmountReservation(t *testing.T) {
 	// Concurrent retries with the same idempotency key must all return the
 	// exact same refund rather than leaking duplicate-key errors.
 	same := CreateRefundRequest{
-		MerchantID: merchantID,
-		IdempotencyKey: "ci_refund_same_key_123",
-		MerchantOrderNo: merchantOrderNo,
+		MerchantID:       merchantID,
+		IdempotencyKey:   "ci_refund_same_key_123",
+		MerchantOrderNo:  merchantOrderNo,
 		MerchantRefundNo: "CI_REFUND_SAME",
-		Amount: 100,
-		Reason: "concurrent idempotency",
+		Amount:           100,
+		Reason:           "concurrent idempotency",
 	}
 	const retryCount = 8
 	var views [retryCount]RefundView
@@ -169,12 +169,12 @@ func TestConcurrentRefundIdempotencyAndAmountReservation(t *testing.T) {
 	// Exactly the remaining 300 cents may still be refunded; one more cent
 	// must be rejected.
 	remaining := CreateRefundRequest{
-		MerchantID: merchantID,
-		IdempotencyKey: "ci_refund_remaining_123",
-		MerchantOrderNo: merchantOrderNo,
+		MerchantID:       merchantID,
+		IdempotencyKey:   "ci_refund_remaining_123",
+		MerchantOrderNo:  merchantOrderNo,
 		MerchantRefundNo: "CI_REFUND_REMAINING",
-		Amount: 300,
-		Reason: "remaining balance",
+		Amount:           300,
+		Reason:           "remaining balance",
 	}
 	if _, err = svc.CreateRefund(ctx, remaining); err != nil {
 		t.Fatal("refund remaining amount", err)
