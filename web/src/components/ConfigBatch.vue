@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { useOperationNotice } from '../shared/operationMessages'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { NAlert, NButton, NCard, NInput, NModal, NSpace, NTag } from 'naive-ui'
+import { NAlert, NButton, NCard, NInput, NInputNumber, NModal, NSpace, NTag } from 'naive-ui'
 import { api, has, type Identity } from '../api'
 import { mutableConfigs } from '../pages'
+import {configSpecs,initialConfigDraft,validateConfigDraft,readableConfigValue,type ConfigDraft} from './systemConfigForm'
 type Config = { key: string; group: string; value: unknown; version: number }
 const props = defineProps<{ identity: Identity; group: string }>()
 const rows = ref<Config[]>([]),
-  draft = ref<Record<string, string>>({}),
+  draft = ref<Record<string, ConfigDraft>>({}),
   loading = ref(false),
   busy = ref(false),
   error = ref(''),
@@ -15,10 +16,10 @@ const rows = ref<Config[]>([]),
   review = ref(false),
   prepared = ref<{ key: string; value: unknown; version: number }[]>([])
 const writable = computed(() => has(props.identity, 'system:config:write'))
-const isEditable = (key: string) => mutableConfigs.includes(key)
+const isEditable = (key: string) => mutableConfigs.includes(key) && !!configSpecs[key]
 const changed = computed(() =>
   rows.value.filter(
-    r => isEditable(r.key) && draft.value[r.key] !== (JSON.stringify(r.value, null, 2) ?? 'null')
+    r => isEditable(r.key) && JSON.stringify(draft.value[r.key]) !== JSON.stringify(r.value)
   )
 )
 const names: Record<string, string> = {
@@ -27,15 +28,22 @@ const names: Record<string, string> = {
   security: '安全配置',
   notify: '通知配置'
 }
-const labels: Record<string, string> = {
-  'site.name': '平台名称',
-  'business.timezone': '业务时区',
-  'transfer.enabled': '转账开关',
-  'payment.callback_base': '回调地址',
-  'payment.expire_seconds': '支付有效期（秒）',
-  'security.session_minutes': '登录会话有效期（分钟）',
-  'notify.retry_seconds': '通知重试间隔（秒）'
+const label = (key:string) => configSpecs[key]?.label ?? key
+const validationShown=ref(false)
+const inputDisabled=computed(()=>busy.value||loading.value||review.value)
+function fieldError(key:string){
+ if(!validationShown.value||!changed.value.some(r=>r.key===key))return ''
+ try{validateConfigDraft(key,draft.value[key]);return ''}catch(e){return (e as Error).message}
 }
+function textValue(key:string){return typeof draft.value[key]==='string'?draft.value[key] as string:''}
+function numberValue(key:string){return typeof draft.value[key]==='number'?draft.value[key] as number:null}
+function intervals(key:string){return Array.isArray(draft.value[key])?draft.value[key] as (number|null)[]:[]}
+function addInterval(key:string){
+ const values=intervals(key);if(values.length>=12)return
+ const last=values[values.length-1];draft.value[key]=[...values,typeof last==='number'&&last<86400?Math.min(86400,last*2):null]
+}
+function removeInterval(key:string,index:number){draft.value[key]=intervals(key).filter((_,i)=>i!==index)}
+
 let disposed = false
 async function load() {
   if (loading.value || busy.value) return
@@ -45,9 +53,10 @@ async function load() {
   try {
     const data = await api<Config[]>('config.list')
     if (!disposed) {
+      validationShown.value=false
       rows.value = data.filter(r => r.group === props.group && r.key !== 'payment.enabled')
       draft.value = Object.fromEntries(
-        rows.value.map(r => [r.key, JSON.stringify(r.value, null, 2) ?? 'null'])
+        rows.value.map(r => [r.key, initialConfigDraft(r.key,r.value)])
       )
     }
   } catch (e) {
@@ -59,15 +68,16 @@ async function load() {
 function requestSave() {
   if (busy.value || loading.value || !writable.value || !changed.value.length) return
   error.value = ''
+  validationShown.value=true
   try {
     prepared.value = changed.value.map(r => ({
       key: r.key,
-      value: JSON.parse(draft.value[r.key]),
+      value: validateConfigDraft(r.key,draft.value[r.key]),
       version: r.version
     }))
     review.value = true
-  } catch {
-    error.value = '存在无效 JSON，请修正后保存'
+  } catch (e) {
+    error.value = (e as Error).message
   }
 }
 async function save() {
@@ -99,6 +109,7 @@ useOperationNotice(notice)
 </script>
 <template>
   <n-card :title="names[group] ?? '系统配置'" class="management-card">
+    <p v-if="group === 'payment'" class="muted">支付有效期是新订单的默认值及上限，保存后对新订单生效；已创建订单保留原到期时间。</p>
     <n-alert type="info" class="page-notice"
       >仅可修改服务端允许的配置；转账开关及业务时区保持只读。直接保存当前分类，无需发布。</n-alert
     >
@@ -108,24 +119,46 @@ useOperationNotice(notice)
         <thead>
           <tr>
             <th>配置项</th>
-            <th>配置值（JSON）</th>
+            <th>配置值</th>
             <th>权限</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="r in rows" :key="r.key">
             <td>
-              {{ labels[r.key] ?? r.key }}<br /><span class="muted">{{ r.key }}</span>
+              {{ label(r.key) }}<br /><span class="muted">{{ r.key }}</span>
             </td>
             <td>
-              <n-input
-                v-if="writable && isEditable(r.key)"
-                v-model:value="draft[r.key]"
-                type="textarea"
-                :autosize="{ minRows: 1, maxRows: 5 }"
-                :disabled="busy || loading || review"
-              />
-              <pre v-else class="response-pre">{{ JSON.stringify(r.value, null, 2) }}</pre>
+              <template v-if="writable && isEditable(r.key)">
+                <n-input v-if="configSpecs[r.key]?.kind === 'text'" :value="textValue(r.key)"
+                  :input-props="{ id: 'config-'+r.key, 'aria-label': label(r.key) }"
+                  :maxlength="configSpecs[r.key].maxlength" :placeholder="configSpecs[r.key].placeholder"
+                  :disabled="inputDisabled" :status="fieldError(r.key)?'error':undefined"
+                  @update:value="value => draft[r.key]=value" />
+                <n-input-number v-else-if="configSpecs[r.key]?.kind === 'number'" :value="numberValue(r.key)"
+                  :input-props="{ id: 'config-'+r.key, 'aria-label': label(r.key) }"
+                  :min="configSpecs[r.key].min" :max="configSpecs[r.key].max" :precision="0"
+                  :disabled="inputDisabled" :status="fieldError(r.key)?'error':undefined"
+                  class="config-number" @update:value="value => draft[r.key]=value">
+                  <template #suffix>{{ configSpecs[r.key].unit }}</template>
+                </n-input-number>
+                <div v-else-if="configSpecs[r.key]?.kind === 'intervals'" class="retry-editor">
+                  <div v-for="(interval,index) in intervals(r.key)" :key="index" class="retry-row">
+                    <label :for="'retry-'+index">第 {{ index+1 }} 次</label>
+                    <n-input-number :value="interval" :input-props="{ id: 'retry-'+index, 'aria-label': '第'+(index+1)+'次重试间隔' }"
+                      :min="1" :max="86400" :precision="0" :disabled="inputDisabled"
+                      @update:value="value => intervals(r.key)[index]=value"><template #suffix>秒</template></n-input-number>
+                    <n-button quaternary size="small" :disabled="inputDisabled || intervals(r.key).length<=1"
+                      :aria-label="'移除第'+(index+1)+'次重试间隔'" @click="removeInterval(r.key,index)">移除</n-button>
+                  </div>
+                  <n-button size="small" :disabled="inputDisabled || intervals(r.key).length>=12" @click="addInterval(r.key)">添加重试间隔</n-button>
+                  <span class="muted">已配置 {{ intervals(r.key).length }} / 12 项</span>
+                </div>
+              </template>
+              <n-tag v-else-if="typeof r.value === 'boolean'" :type="r.value?'success':'default'" size="small">{{ readableConfigValue(r.key,r.value) }}</n-tag>
+              <span v-else class="config-readable">{{ readableConfigValue(r.key,r.value) }}</span>
+              <p v-if="configSpecs[r.key]?.help" class="config-help">{{ configSpecs[r.key].help }}</p>
+              <p v-if="fieldError(r.key)" class="config-validation" role="alert">{{ fieldError(r.key) }}</p>
             </td>
             <td>
               <n-tag size="small" :type="writable && isEditable(r.key) ? 'success' : 'default'">{{
@@ -139,7 +172,7 @@ useOperationNotice(notice)
     <p v-if="loading" class="muted">正在读取配置…</p>
     <p v-else-if="!rows.length" class="muted">暂无配置</p>
     <n-space justify="end" style="margin-top: 16px"
-      ><n-button :loading="loading" :disabled="busy" @click="load">重新读取</n-button
+      ><n-button :loading="loading" :disabled="busy || review" @click="load">重新读取</n-button
       ><n-button
         v-if="writable"
         type="primary"
@@ -175,14 +208,12 @@ useOperationNotice(notice)
           </thead>
           <tbody>
             <tr v-for="r in prepared" :key="r.key">
-              <td>{{ labels[r.key] ?? r.key }}</td>
+              <td>{{ label(r.key) }}</td>
               <td>
-                <pre class="response-pre">{{
-                  JSON.stringify(rows.find(x => x.key === r.key)?.value, null, 2)
-                }}</pre>
+                <span class="config-readable">{{ readableConfigValue(r.key,rows.find(x=>x.key===r.key)?.value) }}</span>
               </td>
               <td>
-                <pre class="response-pre">{{ JSON.stringify(r.value, null, 2) }}</pre>
+                <span class="config-readable">{{ readableConfigValue(r.key,r.value) }}</span>
               </td>
             </tr>
           </tbody>
@@ -218,4 +249,13 @@ useOperationNotice(notice)
   overflow-wrap: anywhere;
   margin: 0;
 }
+.config-number { max-width: 300px; }
+.config-help { margin: 6px 0 0; color: #526a5c; font-size: 12px; line-height: 1.7; }
+.config-validation { margin: 6px 0 0; color: #b42318; font-size: 12px; }
+.config-readable { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.retry-editor { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.retry-row { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 410px; }
+.retry-row label { flex: 0 0 56px; font-size: 12px; color: #526a5c; }
+.retry-row .n-input-number { flex: 1; min-width: 0; }
+.retry-editor > .muted { font-size: 12px; }
 </style>

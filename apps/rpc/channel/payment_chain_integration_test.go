@@ -111,6 +111,7 @@ func TestPaymentChainMySQL(t *testing.T) {
 		return []map[string]any{
 			{"key": "business.timezone", "value": "UTC"},
 			{"key": "payment.enabled", "value": false},
+			{"key": "payment.expire_seconds", "value": 900},
 			{"key": "payment.callback_base", "value": "https://example.invalid"},
 			{"key": "notify.retry_seconds", "value": []int{10, 30}},
 		}, nil

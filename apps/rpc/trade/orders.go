@@ -71,7 +71,7 @@ func validHTTPS(raw string) bool {
 
 func (r CreateRequest) validate() error {
 	p := r.Payment
-	if r.MerchantID == 0 || !idemCode.MatchString(r.IdempotencyKey) || !orderCode.MatchString(p.MerchantOrderNo) || strings.TrimSpace(p.Subject) == "" || len(p.Subject) > 128 || p.Amount <= 0 || p.Amount > 9007199254740991 || p.Currency != "CNY" || !orderCode.MatchString(p.PaymentMethod) || len(p.PaymentMethod) > 64 || !validHTTPS(p.NotifyURL) || p.ReturnURL != "" && !validHTTPS(p.ReturnURL) || p.ExpireSeconds < 60 || p.ExpireSeconds > 86400 {
+	if r.MerchantID == 0 || !idemCode.MatchString(r.IdempotencyKey) || !orderCode.MatchString(p.MerchantOrderNo) || strings.TrimSpace(p.Subject) == "" || len(p.Subject) > 128 || p.Amount <= 0 || p.Amount > 9007199254740991 || p.Currency != "CNY" || !orderCode.MatchString(p.PaymentMethod) || len(p.PaymentMethod) > 64 || !validHTTPS(p.NotifyURL) || p.ReturnURL != "" && !validHTTPS(p.ReturnURL) || (p.ExpireSeconds != 0 && p.ExpireSeconds < 60) || p.ExpireSeconds > 86400 {
 		return rpcwire.Bad("invalid payment request")
 	}
 	scene := p.PaymentScene
@@ -209,6 +209,11 @@ func (s Service) createOnce(ctx context.Context, r CreateRequest, hash [32]byte)
 			return empty, conflict
 		}
 	} else if e == sql.ErrNoRows {
+		expiry, e := s.paymentExpiry(ctx, p.ExpireSeconds)
+		if e != nil {
+			return empty, e
+		}
+		p.ExpireSeconds = expiry
 		id, e := auth.Random(18)
 		if e != nil {
 			return empty, e

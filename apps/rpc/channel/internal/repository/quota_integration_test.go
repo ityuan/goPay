@@ -42,14 +42,16 @@ func TestConcurrentQuotaLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range []uint64{1, 2} {
+	// Dedicated merchant IDs avoid colliding with concurrently running admin fixtures.
+	const merchantA, merchantB uint64 = 999810001, 999810002
+	for _, m := range []uint64{merchantA, merchantB} {
 		if _, err = db.ExecContext(ctx, "INSERT INTO merchant_payment_channel(merchant_id,channel_id,trade_limit,status) VALUES(?,?,?,1)", m, id, mLimit); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// All inserted rows are test fixtures in a disposable CI schema.
 	s := QuotaStore{DB: db, Zone: time.UTC}
-	requests := []Request{{PayNo: key + "_a", MerchantID: 1, ChannelID: uint64(id), Amount: 70}, {PayNo: key + "_b", MerchantID: 2, ChannelID: uint64(id), Amount: 70}}
+	requests := []Request{{PayNo: key + "_a", MerchantID: merchantA, ChannelID: uint64(id), Amount: 70}, {PayNo: key + "_b", MerchantID: merchantB, ChannelID: uint64(id), Amount: 70}}
 	var errs [2]error
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -100,7 +102,7 @@ func TestConcurrentQuotaLifecycle(t *testing.T) {
 	if err = db.QueryRowContext(ctx, "SELECT pending_amount FROM channel_pending_quota WHERE channel_id=? AND merchant_id=0", id).Scan(&pending); err != nil || pending != 0 {
 		t.Fatalf("pending=%d err=%v", pending, err)
 	}
-	if _, err = s.Reserve(ctx, Request{PayNo: key + "_c", MerchantID: 1, ChannelID: uint64(id), Amount: 1}); err == nil {
+	if _, err = s.Reserve(ctx, Request{PayNo: key + "_c", MerchantID: merchantA, ChannelID: uint64(id), Amount: 1}); err == nil {
 		t.Fatal("over-limit late success must stop new admission")
 	}
 }
